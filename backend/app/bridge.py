@@ -12,6 +12,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from .external import KEYS
+from .household import direct_read
 
 log = logging.getLogger(__name__)
 
@@ -67,7 +68,7 @@ class Bridge:
                     stdio_client(params) as streams,
                     ClientSession(*streams) as session,
                 ):
-                    async with asyncio.timeout(15):
+                    async with asyncio.timeout(65):
                         await session.initialize()
                         available = (await session.list_tools()).tools
                         if {t.name for t in available} != ALLOWED or not all(
@@ -79,7 +80,10 @@ class Bridge:
                     self.ready.set()
                     await self.reset.wait()
             except Exception as exc:
-                log.warning("MCP session unavailable (%s)", type(exc).__name__)
+                cause = exc
+                while isinstance(cause, BaseExceptionGroup):
+                    cause = cause.exceptions[0]
+                log.warning("MCP session unavailable (%s)", type(cause).__name__)
             finally:
                 self.ready.clear()
                 self.session = None
@@ -96,8 +100,9 @@ class Bridge:
         )
         session = None
         try:
-            async with asyncio.timeout(20):
+            async with asyncio.timeout(65):
                 await self.ready.wait()
+            async with asyncio.timeout(20):
                 session = self.session
                 result = await session.call_tool(name, args, meta=meta)
         except Exception as exc:
@@ -130,6 +135,10 @@ class ToolRouter:
             raise HTTPException(403, "tool_not_allowed")
         worker = self.household if name in HOUSEHOLD else self.external
         self.start(worker)
+        # Never block household reads behind a cold stdio boot. The same
+        # authenticated Supabase client, RLS and field projections apply.
+        if worker is self.household and not worker.ready.is_set():
+            return await direct_read(ctx[1], name, args)
         return await worker.call(ctx, name, **args)
 
     async def close(self):

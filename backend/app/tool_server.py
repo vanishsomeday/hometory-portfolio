@@ -6,6 +6,7 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
 from .external import lookup
+from .household import search_params, snapshot
 from .session import database
 
 server = FastMCP("household", log_level="ERROR")
@@ -31,20 +32,14 @@ async def read(ctx: Context, function: str, params: dict):
 async def get_inventory(ctx: Context) -> dict[str, Any]:
     """Read the signed-in household's current stock, cooking preferences and weekly spend."""
     data = await read(ctx, "food_home", {})
-    return {
-        "stock": [
-            {k: s[k] for k in ("name", "quantity", "unit")} for s in data["stock"]
-        ],
-        "preferences": data["preferences"],
-        "spent": data["spent"],
-    }
+    return snapshot(data, True)
 
 
 @server.tool(annotations=READ_ONLY)
 async def get_budget(ctx: Context) -> dict[str, Any]:
     """Read weekly food spending and delivery preferences without purchase details."""
     data = await read(ctx, "food_home", {})
-    return {"stock": [], "preferences": data["preferences"], "spent": data["spent"]}
+    return snapshot(data, False)
 
 
 @server.tool(annotations=READ_ONLY)
@@ -52,14 +47,7 @@ async def search_guides(
     terms: list[str], features: list[float], ctx: Context
 ) -> dict[str, Any]:
     """Search reviewed household guidance using approved keywords and concept weights."""
-    if (
-        len(terms) > 16
-        or any(len(term) > 20 for term in terms)
-        or len(features) != 8
-        or not all(0 <= f <= 1 for f in features)
-    ):
-        raise ValueError("bad search")
-    return await read(ctx, "search_guides", {"terms": terms, "features": features})
+    return await read(ctx, "search_guides", search_params(terms, features))
 
 
 @server.tool(
