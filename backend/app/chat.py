@@ -75,7 +75,10 @@ def contextual(body, message):
         )
         and not any(label in (body.message or "") for t in turns for label in t.choices)
     )
+    delivery = options.route(body) == "delivery"
     for turn in turns:
+        if delivery and turn.kind == "inventory":
+            continue
         if refine and turn.kind in ("delivery", "recipe") and not turn.selected:
             history.append({"kind": turn.kind, "question": turn.question})
             continue
@@ -133,7 +136,9 @@ async def work(uid, token, body, q, message, sources):
                 plan, usage = await harness.timed_plan(message, slots)
                 result = plan.model_dump()
             elif mode == "delivery" and options.restricted_delivery(body):
-                pair, usage = await harness.restricted_menu(message)
+                pair, usage = await harness.restricted_menu(
+                    message, noodles=options.noodles_only(body)
+                )
                 result = pair.model_dump()
             elif mode == "cook":
                 recipe, usage = await harness.cook_recipe(message)
@@ -313,7 +318,7 @@ async def chat(
         data = await bridge.call(ctx, "get_budget" if budget else "get_inventory")
         local = food.direct(clean, data)
         if not local:
-            message = food.prompt(message, data)
+            message = food.prompt(message, data, delivery=mode == "delivery")
     if local:
         q.put_nowait(event("component", local.model_dump()))
         q.put_nowait(event("completed", {"status": "completed"}))

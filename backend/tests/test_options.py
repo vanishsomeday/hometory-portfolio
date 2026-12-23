@@ -172,13 +172,15 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             await ask({"request_id": str(uuid4()), "action": "cook"}, 2)
             await ask({"request_id": str(uuid4()), "action": "delivery"}, 4)
             assert len(calls) == 4
-            for prompt in calls[1:]:
+            for prompt in calls[1:3]:
                 assert "소면" not in prompt
                 assert all(
                     word in prompt
                     for word in ("감자", "담백한 맛", "고수", "냄비", "6500")
                 )
 
+            assert all(word not in calls[3] for word in ("감자", "냄비", "stock"))
+            assert all(word in calls[3] for word in ("담백한 맛", "고수", "6500"))
             history = [
                 dict(
                     kind="delivery",
@@ -370,3 +372,34 @@ def test_reject_conditional_delivery():
     assert [x["label"] for x in pool.filtered().data["options"]] == ["B", "D"]
     pool.second.detail = "변경 필요"
     assert pool.filtered().state == "needs_input"
+
+
+def test_noodles_survive_refinement():
+    from app.chat import contextual
+
+    body = harness.Input(
+        request_id=uuid4(),
+        message="맵지 않고 국물 없는 걸로",
+        history=[
+            dict(kind="inventory", question="냉장고에 뭐 있지", answer="즉석밥"),
+            dict(kind="delivery", question="면요리 먹고 싶어", answer="골라줘"),
+        ],
+    )
+    assert options.noodles_only(body)
+    assert "즉석밥" not in contextual(body, body.message)
+    pool = harness.DeliveryPool(
+        question="메뉴",
+        first=dict(label="두부 간장 덮밥", detail="간장"),
+        second=dict(label="비빔국수", detail="순한 면"),
+        more=dict(
+            first=dict(label="볶음면", detail="간장"),
+            second=dict(label="비빔밥", detail="두부"),
+        ),
+    )
+    assert [o["label"] for o in pool.filtered(noodles=True).data["options"]] == [
+        "비빔국수",
+        "볶음면",
+    ]
+    assert not options.noodles_only(
+        body.model_copy(update={"message": "면 말고 밥으로"})
+    )

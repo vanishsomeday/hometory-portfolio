@@ -233,3 +233,18 @@ def restricted_delivery(body):
             "빼고|제외|없이|없는|안매|맵지|못먹", "".join((body.message or "").split())
         )
     )
+
+
+def noodles_only(body):
+    for q in [body.message or ""] + [
+        t.question for t in reversed(active_history(body)) if t.kind == "delivery"
+    ]:
+        text = "".join(q.split())
+        if re.search(
+            "면(요리)?(말고|빼|제외|싫|대신)|밥으로|밥도|밥이나|면이나|면또는|면과밥|면이랑밥",
+            text,
+        ):
+            return False
+        if re.search("면요리|면종류|면으로|국수|파스타", text):
+            return True
+    return False
