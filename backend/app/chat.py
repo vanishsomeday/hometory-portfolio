@@ -79,8 +79,6 @@ async def respond(body, ctx, q, usage):
     if isinstance(action, dialogue.Reply):
         return action.response.render()
     if isinstance(action, dialogue.Read):
-        if action.tool == "meal_selection":
-            return harness.card("meal_selection", "오늘은 어떻게 먹을까요?")
         if action.tool == "get_monthly_foods":
             result = await bridge.call(ctx, action.tool, params={})
             q.put_nowait(event("tool", {"name": action.tool}))

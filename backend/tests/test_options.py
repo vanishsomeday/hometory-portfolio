@@ -10,6 +10,24 @@ from app.bridge import bridge
 from app.main import app
 
 
+def decision_args(**overrides):
+    return (
+        dict(
+            request="",
+            related_turns=[],
+            exclude_previous=False,
+            use_recipe_sources=False,
+            minutes=None,
+            interval=None,
+            origin="",
+            topics=[],
+            explain=False,
+            response=None,
+        )
+        | overrides
+    )
+
+
 def question(text):
     return harness.Input(message=text, request_id=uuid4())
 
@@ -101,7 +119,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
                     "choices": [
                         {
                             "finish_reason": "stop",
-                            "message": {"content": json.dumps(dict(action=action))},
+                            "message": {"content": json.dumps(decision_args(**action))},
                         }
                     ]
                 },
@@ -493,7 +511,7 @@ def test_insufficient_candidates_keep_context():
 )
 def test_reject_untrusted_arguments(action):
     with pytest.raises(ValueError):
-        dialogue.Decision(action=action)
+        dialogue.Decision(**decision_args(**action)).resolve()
 
 
 def test_usage_and_private_context(monkeypatch):
@@ -514,7 +532,7 @@ def test_usage_and_private_context(monkeypatch):
     async def structured(message, system, schema):
         assert "비공개" not in message and "거울" in message
         return schema(
-            action=dialogue.Schedule(
+            **decision_args(
                 tool="timed_plan", request="거울 청소", minutes=10, interval=5
             )
         ), dict(prompt_tokens=50, completion_tokens=20)
