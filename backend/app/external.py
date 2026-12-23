@@ -1,0 +1,340 @@
+"""Read-only provider adapters. No personal data in the shared result cache."""
+
+import asyncio
+import logging
+import os
+import re
+from datetime import date, datetime, timedelta, timezone
+from statistics import median
+from urllib.parse import quote
+
+import httpx
+from pydantic import BaseModel, Field
+
+KEYS = ("DATA_GO_KR_KEY", "FOODSAFETY_KEY", "TMAP_KEY")
+KST = timezone(timedelta(hours=9))
+REGIONS = {
+    "서울": "1101",
+    "부산": "2100",
+    "대구": "2200",
+    "인천": "2300",
+    "광주": "2401",
+    "대전": "2501",
+    "울산": "2601",
+    "수원": "3111",
+    "강릉": "3214",
+    "춘천": "3211",
+    "청주": "3311",
+    "전주": "3511",
+    "포항": "3711",
+    "제주": "3911",
+    "의정부": "3113",
+    "순천": "3613",
+    "안동": "3714",
+    "창원": "3814",
+    "용인": "3145",
+    "세종": "2701",
+    "성남": "3112",
+    "고양": "3138",
+    "천안": "3411",
+    "김해": "3818",
+}
+cache = {}
+
+
+class Price(BaseModel):
+    day: date
+    region: str = Field(max_length=10)
+    category: int = Field(ge=100, le=600, multiple_of=100)
+    name: str = Field(min_length=1, max_length=60)
+    variety: str = Field(min_length=1, max_length=50)
+    grade: str = Field(min_length=1, max_length=10)
+    grams: float = Field(gt=0, le=1000000)
+    amount: int = Field(gt=0, le=999999999)
+
+
+class Walk(BaseModel):
+    minutes: int = Field(ge=5, le=240)
+    origin: str = Field(default="", max_length=100)
+    lat: float | None = Field(default=None, ge=33, le=39)
+    lon: float | None = Field(default=None, ge=124, le=132)
+
+
+async def public(key, loader):
+    if key not in cache:
+        data = await loader()
+        if data:
+            if len(cache) >= 64:
+                cache.pop(next(iter(cache)))
+            cache[key] = data
+        return data
+    return cache[key]
+
+
+async def recipes(client, key, ingredient):
+    if not re.fullmatch("[가-힣]{1,15}", ingredient):
+        return []
+    url = f"https://openapi.foodsafetykorea.go.kr/api/{quote(key, safe='')}/COOKRCP01/json/1/5/RCP_PARTS_DTLS={quote(ingredient)}"
+    rows = (await client.get(url)).raise_for_status().json()["COOKRCP01"]
+    if rows.get("RESULT", {}).get("CODE") == "INFO-200":
+        return []
+    return [
+        {
+            "name": r["RCP_NM"][:60],
+            "parts": r["RCP_PARTS_DTLS"][:240],
+            "method": r["RCP_WAY2"][:30],
+        }
+        for r in rows["row"]
+        if ingredient in r["RCP_PARTS_DTLS"]
+    ][:3]
+
+
+def unpack(r):
+    r.raise_for_status()
+    if r.status_code == 204:
+        return [], 0
+    body = r.json()
+    body = body.get("response", body)
+    header = body.get("header", {})
+    if str(header.get("resultCode", "")) in {"03", "204"}:
+        return [], 0
+    if str(header.get("resultCode", "")) not in {
+        "0",
+        "00",
+        "000",
+        "0000",
+        "200",
+        "NORMAL_SERVICE",
+    }:
+        raise ValueError
+    body = body["body"]
+    rows = body.get("items") or []
+    if isinstance(rows, dict):
+        rows = rows.get("item") or []
+    if isinstance(rows, dict):
+        rows = [rows]
+    return rows, int(body.get("totalCount", len(rows)))
+
+
+async def seasonal(client, key, today):
+    month = today.strftime("%m")
+    page = await client.get(
+        "https://www.nongsaro.go.kr/mfood/kfi/foodMonth/list",
+        params={"menuId": "PS03599", "month": month, "tabCode": 1},
+    )
+    candidates = list(
+        dict.fromkeys(
+            re.findall(
+                r'<img[^>]+/cms_contents/854/[^>]*title="([가-힣 ]{1,25})"',
+                page.raise_for_status().text,
+            )
+        )
+    )
+    if not candidates:
+        raise ValueError
+    # A name is required by the portal. Confirm the first candidate against this month's public list.
+    r = await client.get(
+        "https://apis.data.go.kr/1390803/allbaroFoodMonth/foodList",
+        params={
+            "serviceKey": key,
+            "format": "json",
+            "srchMonth": month,
+            "srchFdmtNm": candidates[0],
+        },
+    )
+    rows, _ = unpack(r)
+    confirmed = [x["fdmtNm"] for x in rows if x.get("fdmtNm") in candidates]
+    if not confirmed:
+        return []
+    return list(dict.fromkeys(confirmed + candidates))[:30]
+
+
+def prices(rows, p, day):
+    markets = {}
+    for row in rows:
+        if tuple(
+            str(row.get(k, "")).strip() for k in ("item_nm", "vrty_nm", "grd_nm")
+        ) != (p.name, p.variety, p.grade):
+            continue
+        if str(row["exmn_ymd"]).replace("-", "") != day.strftime("%Y%m%d"):
+            continue
+        if str(row["sgg_cd"]) != REGIONS[p.region]:
+            continue
+        unit = str(row["unit"]).strip().lower()
+        if not re.fullmatch(r"(?:[0-9.,]+\s*)?(kg|g|그램|킬로그램)", unit):
+            continue
+        market = row.get("mrkt_cd")
+        value = str(row.get("exmn_dd_cnvs_prc", "")).replace(",", "")
+        if market and re.fullmatch(r"\d+(?:\.\d+)?", value) and float(value) > 0:
+            markets.setdefault(market, []).append(float(value))
+    return [median(v) for v in markets.values()]
+
+
+async def retail(client, key, p, today):
+    if p.day > today or p.region not in REGIONS:
+        return []
+
+    async def fetch():
+        params = {
+            "serviceKey": key,
+            "numOfRows": 1000,
+            "returnType": "JSON",
+            "cond[exmn_ymd::LTE]": p.day.strftime("%Y%m%d"),
+            "cond[exmn_ymd::GTE]": (p.day - timedelta(days=7)).strftime("%Y%m%d"),
+            "cond[sgg_cd::EQ]": REGIONS[p.region],
+            "cond[ctgry_cd::EQ]": p.category,
+        }
+        rows = []
+        for page in range(1, 21):
+            r = await client.get(
+                "https://apis.data.go.kr/B552845/periodRetail/price",
+                params={**params, "pageNo": page},
+            )
+            batch, total = unpack(r)
+            rows.extend(batch)
+            if len(rows) >= total:
+                return rows
+            if not batch:
+                break
+        raise ValueError("incomplete price data")
+
+    rows = await public((today, p.day, p.region, p.category), fetch)
+    for offset in range(8):
+        day = p.day - timedelta(days=offset)
+        vals = prices(rows, p, day)
+        if vals:
+            ref = median(vals)
+            paid = p.amount * 1000 / p.grams
+            return [
+                dict(
+                    day=day.isoformat(),
+                    reference=round(ref),
+                    paid=round(paid),
+                    difference=round(p.amount - ref * p.grams / 1000),
+                    percent=round((paid / ref - 1) * 100, 1),
+                )
+            ]
+    return []
+
+
+TMAP = "https://apis.openapi.sk.com/tmap/"
+
+
+async def walking(client, key, p):
+    headers = {"appKey": key}
+
+    async def search(term, **params):
+        r = await client.get(
+            TMAP + "pois",
+            headers=headers,
+            params=dict(
+                version=1,
+                searchKeyword=term,
+                reqCoordType="WGS84GEO",
+                resCoordType="WGS84GEO",
+                **params,
+            ),
+        )
+        return r.raise_for_status().json()["searchPoiInfo"]["pois"]["poi"]
+
+    def point(row):
+        return (
+            float(row["frontLon"] or row["noorLon"]),
+            float(row["frontLat"] or row["noorLat"]),
+        )
+
+    if p.origin.strip():
+        found = await search(p.origin.strip(), count=1)
+        if not found:
+            return []
+        start = point(found[0])
+        name = found[0]["name"]
+    else:
+        start = (p.lon, p.lat)
+        name = "현재 위치"
+    parks = await search(
+        "공원",
+        centerLon=start[0],
+        centerLat=start[1],
+        radius=5,
+        searchtypCd="R",
+        count=3,
+    )
+
+    async def leg(a, b):
+        r = await client.post(
+            TMAP + "routes/pedestrian",
+            params={"version": 1},
+            headers=headers,
+            json=dict(
+                startX=a[0],
+                startY=a[1],
+                endX=b[0],
+                endY=b[1],
+                startName="A",
+                endName="B",
+                reqCoordType="WGS84GEO",
+                resCoordType="WGS84GEO",
+            ),
+        )
+        prop = r.raise_for_status().json()["features"][0]["properties"]
+        return int(prop["totalTime"]), int(prop["totalDistance"])
+
+    async def route(park):
+        end = point(park)
+        out, back = await asyncio.gather(leg(start, end), leg(end, start))
+        return dict(
+            origin=name,
+            name=park["name"],
+            minutes=round((out[0] + back[0]) / 60),
+            meters=out[1] + back[1],
+        )
+
+    results = await asyncio.gather(
+        *(route(x) for x in parks[:3]), return_exceptions=True
+    )
+    return sorted(
+        [r for r in results if isinstance(r, dict) and r["meters"] > 0],
+        key=lambda r: abs(p.minutes - r["minutes"]),
+    )
+
+
+async def lookup(kind, params):
+    # httpx info logs contain request URLs, including query credentials.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    today = datetime.now(KST).date()
+    key = os.getenv(
+        "DATA_GO_KR_KEY" if kind in ("KAMIS", "NONGSARO") else kind + "_KEY"
+    )
+    if not key:
+        return {"status": "unconfigured", "items": []}
+    try:
+        async with (
+            asyncio.timeout(5 if kind == "FOODSAFETY" else 15),
+            httpx.AsyncClient(timeout=4) as client,
+        ):
+            if kind == "FOODSAFETY":
+                items = await recipes(client, key, params["ingredient"])
+            elif kind == "KAMIS":
+                items = await retail(client, key, Price(**params), today)
+            elif kind == "NONGSARO":
+                items = await public(
+                    today.strftime("%Y-%m"), lambda: seasonal(client, key, today)
+                )
+            else:
+                items = await walking(client, key, Walk(**params))
+        return {
+            "status": "ok" if items else "empty",
+            "items": items,
+            "day": today.isoformat(),
+        }
+    except (
+        httpx.HTTPError,
+        TimeoutError,
+        ValueError,
+        KeyError,
+        IndexError,
+        TypeError,
+        AttributeError,
+    ):
+        return {"status": "unavailable", "items": []}

@@ -50,4 +50,13 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 POST /chat은 생활 안내에 type=guide를 사용한다. sources 배열은 검색 결과 최대 2개로 구성된다. 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. excerpt는 기관 문서의 한국어 요약이다. 생성 작업은 답변과 출처를 같은 작업 결과에 보관한다. 짧은 주제 조회는 작업을 생성하지 않는다. 근거가 부족하면 needs_input으로 추가 정보를 요청한다.
 
-서버가 get_inventory, get_budget, search_guides만 stdio로 호출한다. 사용자 인증 후 공통 지식의 태그와 주제 가중치에 한해 최대 128개 검색 결과를 5분간 재사용한다. 요청 원문과 개인 데이터는 검색 캐시에 넣지 않는다. 도구 연결 및 조회 오류는 503을 반환한다. 거래, 사용량 차감, 취향 저장은 기존 경로를 유지한다.
+서버가 get_inventory, get_budget, search_guides와 아래 외부 조회 도구 네 개를 stdio로 호출한다. 사용자 인증 후 공통 지식의 태그와 주제 가중치에 한해 최대 128개 검색 결과를 5분간 재사용한다. 요청 원문과 개인 데이터는 검색 캐시에 넣지 않는다. 도구 연결 및 조회 오류는 503을 반환한다. 거래, 사용량 차감, 취향 저장은 기존 경로를 유지한다.
+
+## 외부 조회 계약
+
+팀 인증이 필요하다. 공통 응답은 status(ok, empty, unconfigured, unavailable), items, 조회일 day(선택, 한국 날짜)로 구성한다. 실패하면 빈 배열을 반환한다. 사용자별 결과는 공유하거나 DB에 쓰지 않는다.
+
+- GET /external/month → get_monthly_foods. 농사로 월별 공개 목록에서 재료명을 중복 제거하고 첫 후보의 이름과 월을 공공데이터포털 allbaroFoodMonth/foodList에 보내 일치 여부를 확인한다. 나머지 후보의 출처는 농사로 목록이다. 월별 공개 목록만 프로세스 메모리에 보관하고 계정의 최신 재고와 이름이 일치하는 항목을 응답에서 제외한다.
+- POST /external/price → get_retail_prices. day(YYYY-MM-DD), region(조사 도시), category(100~600 부류 코드), name, variety, grade, grams(총중량), amount(할인 후 총액)를 받는다. 공공데이터포털 periodRetail/price에 도시, 분류, 구매일과 이전 7일의 날짜 조건을 전달한다. 페이지당 1,000건으로 전체 응답을 확인한다. 공개 조회 결과는 한국 날짜가 바뀌면 재사용하지 않는다. 동일 조건의 g·kg 상품에 대해 기관이 제공한 kg 환산가를 시장별로 모아 중앙값 reference, 결제 단가 paid, 총액 차액 difference, 차이율 percent, 실제 기준일 day를 반환한다.
+- POST /external/walk → get_walk_routes. minutes(5~240)와 origin(장소명) 또는 lat, lon을 받는다. 장소명 검색 시 첫 결과를 출발점으로 표시한다. 주변 검색 1회, 장소명 입력 시 검색 1회 추가, [보행자 경로](https://tmap-skopenapi.readme.io/reference/보행자-경로안내)는 최대 3곳에 각 2회다. 양방향이 모두 유효한 코스의 시간과 거리를 합산해 목표 시간 순으로 정렬한다. 출발지와 경로는 캐시하지 않는다.
+- find_recipes는 신규 cook 작업에서만 대표 재료명 하나로 COOKRCP01을 조회한다. 최대 세 건의 메뉴명, 재료, 조리 방식을 참고 정보로 제공하며 레시피를 저장하지 않는다. 키가 없거나 조회가 실패하면 기존 AI 추천을 유지한다.

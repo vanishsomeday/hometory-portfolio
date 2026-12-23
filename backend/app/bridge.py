@@ -10,7 +10,19 @@ from fastapi import HTTPException
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-ALLOWED = frozenset({"get_inventory", "get_budget", "search_guides"})
+from .external import KEYS
+
+ALLOWED = frozenset(
+    {
+        "get_inventory",
+        "get_budget",
+        "search_guides",
+        "get_retail_prices",
+        "get_monthly_foods",
+        "find_recipes",
+        "get_walk_routes",
+    }
+)
 
 
 class Bridge:
@@ -26,7 +38,7 @@ class Bridge:
             args=["-B", "-m", "app.tool_server"],
             env={
                 k: os.environ[k]
-                for k in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")
+                for k in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", *KEYS)
                 if k in os.environ
             },
         )

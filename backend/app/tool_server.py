@@ -5,6 +5,7 @@ from typing import Any
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
+from .external import lookup
 from .session import database
 
 server = FastMCP("household", log_level="ERROR")
@@ -59,6 +60,42 @@ async def search_guides(
     ):
         raise ValueError("bad search")
     return await read(ctx, "search_guides", {"terms": terms, "features": features})
+
+
+@server.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True, destructiveHint=False, openWorldHint=True
+    )
+)
+async def get_retail_prices(params: dict) -> dict[str, Any]:
+    return await lookup("KAMIS", params)
+
+
+@server.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True, destructiveHint=False, openWorldHint=True
+    )
+)
+async def get_monthly_foods(params: dict) -> dict[str, Any]:
+    return await lookup("NONGSARO", params)
+
+
+@server.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True, destructiveHint=False, openWorldHint=True
+    )
+)
+async def find_recipes(params: dict) -> dict[str, Any]:
+    return await lookup("FOODSAFETY", params)
+
+
+@server.tool(
+    annotations=ToolAnnotations(
+        readOnlyHint=True, destructiveHint=False, openWorldHint=True
+    )
+)
+async def get_walk_routes(params: dict) -> dict[str, Any]:
+    return await lookup("TMAP", params)
 
 
 if __name__ == "__main__":
