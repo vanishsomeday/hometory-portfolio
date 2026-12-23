@@ -2,44 +2,123 @@ import SwiftUI
 
 @main
 struct Team5App: App {
-    @StateObject private var model = HomeViewModel(check: serverURL.map { url in
-        { try await HealthClient(baseURL: url).check() }
-    })
+  @AppStorage("useLocalAPI") private var useLocal = false
 
-    private static var serverURL: URL? {
-        if let value = ProcessInfo.processInfo.environment["TEAM5_API_URL"],
-           let url = URL(string: value), url.scheme == "https", url.host != nil {
-            return url
-        }
-        #if DEBUG && targetEnvironment(simulator)
-        return URL(string: "http://127.0.0.1:8000")
-        #else
-        return nil
-        #endif
+  private var base: URL {
+    #if DEBUG && targetEnvironment(simulator)
+      if useLocal { return URL(string: "http://127.0.0.1:8000")! }
+    #endif
+    #if DEBUG
+      if let value = ProcessInfo.processInfo.environment["TEAM5_API_URL"],
+        let url = URL(string: value), url.scheme == "https", url.host != nil,
+        url.user == nil, url.password == nil, url.query == nil, url.fragment == nil
+      {
+        return url
+      }
+    #endif
+    return TeamAPI.production
+  }
+
+  var body: some Scene {
+    WindowGroup {
+      RootView(base: base).id(base)
     }
+  }
+}
 
-    var body: some Scene {
-        WindowGroup {
-            NavigationStack {
-                List {
-                    Section {
-                        LabeledContent {
-                            if model.state == .checking { ProgressView() }
-                        } label: {
-                            Text(model.state.rawValue)
-                        }
-                        if model.state == .failed {
-                            Button("다시 연결") { Task { await model.connect() } }
-                        }
-                    } footer: {
-                        if model.state == .checking {
-                            Text("첫 연결은 1분 정도 걸릴 수 있어요.")
-                        }
-                    }
+struct RootView: View {
+  let base: URL
+  @StateObject private var health: HomeViewModel
+  @StateObject private var chat: ChatModel
+  @State private var email = ""
+  @State private var password = ""
+  @State private var settings = false
+  @AppStorage("useLocalAPI") private var useLocal = false
+
+  init(base: URL) {
+    self.base = base
+    _health = StateObject(
+      wrappedValue: HomeViewModel { try await HealthClient(baseURL: base).check() })
+    _chat = StateObject(wrappedValue: ChatModel(base: base))
+  }
+
+  var body: some View {
+    VStack(spacing: 0) {
+      HStack(spacing: 10) {
+        Rectangle().fill(Color(white: 0.85)).frame(width: 28, height: 26).accessibilityHidden(true)
+        Text("AI Team5").font(.system(size: 18, weight: .bold))
+        Spacer()
+        Button {
+          settings = true
+        } label: {
+          Image(systemName: "person.crop.circle").font(.title2).frame(width: 44, height: 44)
+        }.accessibilityLabel("계정과 서버")
+      }.padding(.horizontal, 19)
+      Divider()
+      if chat.signedIn {
+        ChatView(model: chat)
+      } else {
+        ScrollView {
+          VStack(alignment: .leading, spacing: 16) {
+            Text("오늘의 살림").font(.system(size: 27, weight: .bold))
+            Text("등록된 계정으로 로그인해 주세요.").foregroundStyle(.secondary)
+            TextField("이메일", text: $email)
+              .keyboardType(.emailAddress).textContentType(.username)
+              .autocorrectionDisabled().textInputAutocapitalization(.never)
+              .padding().background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 12))
+            SecureField("비밀번호", text: $password).textContentType(.password)
+              .padding().background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 12))
+            Button {
+              let secret = password
+              password = ""
+              Task { await chat.login(email, password: secret) }
+            } label: {
+              Text(chat.busy ? "연결 중…" : "로그인").bold().foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 50).background(.black, in: Capsule())
+            }.disabled(chat.busy || password.isEmpty || email.isEmpty)
+            if let issue = chat.issue { Text(issue).foregroundStyle(.red) }
+            HStack {
+              if health.state == .checking { ProgressView() }
+              Text(health.state.rawValue).font(.footnote).foregroundStyle(.secondary)
+              if health.state == .failed {
+                Button("다시 연결") {
+                  Task {
+                    await health.connect()
+                    await chat.restore()
+                  }
                 }
-                .navigationTitle("오늘")
+              }
             }
-            .task { await model.connect() }
+            if health.state == .checking { Text("첫 연결은 1분 정도 걸릴 수 있어요.").font(.footnote) }
+          }.padding(22)
         }
+      }
     }
+    .tint(.black).preferredColorScheme(.light)
+    .task {
+      await health.connect()
+      if health.state == .ready { await chat.restore() }
+    }
+    .sheet(isPresented: $settings) {
+      NavigationStack {
+        Form {
+          Section("서버") {
+            Text(base.absoluteString).textSelection(.enabled)
+            Text(health.state.rawValue)
+            #if DEBUG && targetEnvironment(simulator)
+              Toggle("로컬 개발 서버", isOn: $useLocal).disabled(chat.busy || chat.signedIn)
+            #endif
+          }
+          if chat.signedIn {
+            Button("로그아웃", role: .destructive) {
+              settings = false
+              email = ""
+              Task { await chat.logout() }
+            }.disabled(chat.busy)
+          }
+        }.navigationTitle("계정과 서버").navigationBarTitleDisplayMode(.inline)
+          .toolbar { Button("닫기") { settings = false } }
+      }.presentationDetents([.medium])
+    }
+  }
 }

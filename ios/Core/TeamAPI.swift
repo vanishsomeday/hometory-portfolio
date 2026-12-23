@@ -1,0 +1,145 @@
+import Foundation
+import Security
+
+struct UserSession: Codable {
+  let access_token: String
+  let refresh_token: String
+  let expires_in: Int
+}
+
+struct SessionStore {
+  let host: String
+  private var query: [String: Any] {
+    [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: "AI-Team5.session.v1",
+      kSecAttrAccount as String: host,
+    ]
+  }
+
+  func load() -> UserSession? {
+    var q = query
+    q[kSecReturnData as String] = true
+    var value: CFTypeRef?
+    guard SecItemCopyMatching(q as CFDictionary, &value) == errSecSuccess,
+      let data = value as? Data
+    else { return nil }
+    return try? JSONDecoder().decode(UserSession.self, from: data)
+  }
+
+  func save(_ session: UserSession) throws {
+    let attrs: [String: Any] = [
+      kSecValueData as String: try JSONEncoder().encode(session),
+      kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+    ]
+    var result = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+    if result == errSecItemNotFound {
+      result = SecItemAdd(query.merging(attrs) { _, new in new } as CFDictionary, nil)
+    }
+    if result != errSecSuccess { throw APIError.storage }
+  }
+
+  func clear() { SecItemDelete(query as CFDictionary) }
+}
+
+struct Card: Decodable, Identifiable {
+  struct Action: Decodable, Identifiable { let id, label: String }
+  let id = UUID()
+  let version: Int
+  let type, state, message: String
+  let actions: [Action]
+  enum CodingKeys: CodingKey { case version, type, state, message, actions }
+}
+
+enum APIError: LocalizedError {
+  case http(Int)
+  case invalid, storage, provider
+  var errorDescription: String? {
+    switch self {
+    case .http(401), .http(403): "계정 또는 로그인 상태를 확인해 주세요."
+    case .http(429): "요청 한도에 도달했어요. 잠시 후 다시 확인해 주세요."
+    case .http(409): "같은 요청이 이미 처리 중이에요."
+    case .storage: "기기에서 세션을 저장하지 못했어요."
+    case .provider: "AI 응답을 받지 못했어요. 지출과 재고는 그대로예요."
+    default: "서버 응답을 확인할 수 없어요."
+    }
+  }
+}
+
+struct TeamAPI {
+  static let production = URL(string: "https://ai-team5-api.onrender.com")!
+  let base: URL
+
+  private func request(_ path: String, token: String?, body: [String: String]?) throws -> URLRequest
+  {
+    var req = URLRequest(
+      url: base.appendingPathComponent(path), cachePolicy: .reloadIgnoringLocalCacheData,
+      timeoutInterval: 100)
+    if let token { req.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+    if let body {
+      req.httpMethod = "POST"
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      req.httpBody = try JSONEncoder().encode(body)
+    }
+    return req
+  }
+
+  private func validate(_ response: URLResponse) throws {
+    guard let http = response as? HTTPURLResponse else { throw APIError.invalid }
+    guard (200...299).contains(http.statusCode) else { throw APIError.http(http.statusCode) }
+  }
+
+  func data(_ path: String, token: String? = nil, body: [String: String]? = nil) async throws
+    -> Data
+  {
+    let (bytes, res) = try await URLSession.shared.data(
+      for: request(path, token: token, body: body))
+    try validate(res)
+    return bytes
+  }
+
+  func session(_ path: String, body: [String: String]) async throws -> UserSession {
+    let raw = try await data(path, body: body)
+    return try JSONDecoder().decode(UserSession.self, from: raw)
+  }
+
+  func result(_ key: UUID, token: String) async throws -> Card? {
+    struct Job: Decodable {
+      let status: String
+      let result: Card?
+    }
+    let raw = try await data("jobs/" + key.uuidString, token: token)
+    let job = try JSONDecoder().decode(Job.self, from: raw)
+    if job.status == "failed" { throw APIError.provider }
+    if let card = job.result, card.version != 1 { throw APIError.invalid }
+    return job.result
+  }
+
+  func stream(_ body: [String: String], token: String, delta: @MainActor (String) -> Void)
+    async throws -> Card
+  {
+    var req = try request("chat", token: token, body: body)
+    req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+    let (bytes, res) = try await URLSession.shared.bytes(for: req)
+    try validate(res)
+    var event = ""
+    for try await line in bytes.lines {
+      try Task.checkCancellation()
+      if line.hasPrefix("event: ") { event = String(line.dropFirst(7)) }
+      guard line.hasPrefix("data: ") else { continue }
+      let raw = Data(line.dropFirst(6).utf8)
+      switch event {
+      case "text_delta":
+        let text = try JSONDecoder().decode([String: String].self, from: raw)
+        await delta(text["text"] ?? "")
+      case "component":
+        let card = try JSONDecoder().decode(Card.self, from: raw)
+        guard card.version == 1 else { throw APIError.invalid }
+        return card
+      case "error": throw APIError.provider
+      default: continue
+      }
+    }
+    throw APIError.invalid
+  }
+}
