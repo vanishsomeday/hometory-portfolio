@@ -1,6 +1,7 @@
 """Bounded Korean household retrieval. Only public, normalized concepts are cached."""
 
 import json
+import re
 import time
 from collections import OrderedDict
 from urllib.parse import urlparse
@@ -34,53 +35,33 @@ def plan(message: str):
     text = "".join(message.split()).rstrip("?.!")
     if not text:
         return None
+    # Share one vocabulary between intent matching and retrieval. Only canonical
+    # tags are sent to the database, never the user's raw query.
+    concepts = [
+        (
+            [tag for tag in tags.split() if tag in text],
+            any(a in text for a in aliases.split()),
+        )
+        for tags, aliases in TOPICS
+    ]
+    # Bare nouns like a window or a knife are not requests for guidance.
     household = any(
-        x in text
-        for x in (
-            "결로",
-            "습도",
-            "물방울",
-            "환기",
-            "곰팡이",
-            "누수",
-            "침수",
-            "가습기",
-            "창틀",
-            "창가",
-            "이슬",
-            "성에",
-            "김서",
-            "김이서",
-            "습기",
-            "물이맺",
-            "눅눅",
-            "물이새",
-            "젖은벽",
-            "젖은가구",
-            "온습도계",
+        alias or any(tag not in {"창문", "유리창", "건조"} for tag in tags)
+        for i in (0, 1, 7)
+        for tags, alias in [concepts[i]]
+    )
+    food = bool(
+        re.search(
+            "보관|교차오염|세척|위생|해동|밀폐|소비기한|유통기한|저장법|어디에둬|어디다둬|냉동칸|도마|칼씻|식중독|냉장고정리",
+            text,
         )
     )
-    food = any(
-        x in text
-        for x in (
-            "보관",
-            "교차오염",
-            "세척",
-            "위생",
-            "해동",
-            "밀폐",
-            "소비기한",
-            "유통기한",
-            "저장법",
-            "어디에둬",
-            "어디다둬",
-            "냉동칸",
-            "도마",
-            "칼씻",
-            "식중독",
-            "냉장고정리",
+    if any(tags or alias for tags, alias in concepts[2:7]):
+        food = food or bool(
+            re.search(
+                "어디.{0,4}(두|넣|놔|놓)|같이써|같이사용|갈무리|정리법|어떻게씻", text
+            )
         )
-    )
     if not household and not food:
         return None
     # Do not claim shelf life or a diagnosis from general storage/ventilation notes.
@@ -102,14 +83,8 @@ def plan(message: str):
         )
     ):
         return (), ()
-    terms = []
-    features = []
-    for tags, synonyms in TOPICS:
-        matches = [tag for tag in tags.split() if tag in text]
-        terms.extend(matches)
-        features.append(
-            float(bool(matches) or any(s in text for s in synonyms.split()))
-        )
+    terms = [tag for matches, _ in concepts for tag in matches]
+    features = [float(bool(matches) or alias) for matches, alias in concepts]
     if (
         not household
         and not any(features[3:])

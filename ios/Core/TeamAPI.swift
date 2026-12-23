@@ -59,6 +59,7 @@ struct Card: Codable, Identifiable {
     let detail: String?
   }
   struct Details: Codable {
+    var constraints: [String]? = nil
     var minutes: Int? = nil
     var origin: String? = nil
     let recipe: Recipe?
@@ -108,25 +109,45 @@ enum APIError: LocalizedError {
 }
 
 struct ConversationEntry: Encodable, Sendable {
+  private static func describe(_ option: Card.Option) -> String {
+    guard let r = option.recipe else { return option.label + " · " + (option.detail ?? "") }
+    return [
+      option.label, "\(r.minutes)분", "보유 " + r.available.joined(separator: ", "),
+      "추가 " + r.extra.joined(separator: ", "), r.prepare, r.cook, r.finish,
+    ].joined(separator: " · ")
+  }
   let question, answer, kind: String
+  let constraints: [String]?
   let choices: [String]
   let selected: String?
   let minutes: Int?
-  init(question: String, reply: Card, index: Int?, walk: String? = nil, minutes: Int? = nil) {
+  init(
+    question: String, reply: Card, index: Int?, walk: String? = nil, minutes: Int? = nil,
+    reference: String? = nil
+  ) {
     func clipped(_ text: String, limit: Int) -> String { String(text.unicodeScalars.prefix(limit)) }
     kind = reply.type
     self.question = kind == "walk" ? "산책 경로 요청" : clipped(question, limit: 400)
-    answer = clipped(reply.message, limit: 350)
+    let names = ["첫번째", "두번째", "세번째", "네번째"]
+    let compact = reference?.filter { !$0.isWhitespace } ?? ""
+    let referenced = reply.options.indices.filter { i in
+      compact.contains(names[i]) || compact.contains("\(i+1)번")
+        || compact.contains(reply.options[i].label.filter { !$0.isWhitespace })
+    }
+    if referenced.count == 1, let i = referenced.first {
+      let option = reply.options[i]
+      answer =
+        clipped(reply.message, limit: 150) + "\n언급한 후보 정보: "
+        + clipped(Self.describe(option), limit: 500)
+    } else {
+      answer = clipped(reply.message, limit: 350)
+    }
+    constraints = reply.data?.constraints
     choices = reply.options.map { clipped($0.label, limit: 60) }
     self.minutes = minutes ?? reply.data?.minutes
     if let index, reply.options.indices.contains(index) {
       let option = reply.options[index]
-      var detail = option.detail ?? ""
-      if let recipe = option.recipe {
-        detail = (recipe.available + recipe.extra + [recipe.prepare, recipe.cook, recipe.finish])
-          .joined(separator: " · ")
-      }
-      selected = clipped(option.label + " · " + detail, limit: 450)
+      selected = clipped(Self.describe(option), limit: 450)
     } else {
       selected = walk.map { clipped($0, limit: 450) }
     }

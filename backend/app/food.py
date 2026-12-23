@@ -5,7 +5,7 @@ import json
 import os
 import re
 import time
-from datetime import UTC, date, datetime, timedelta
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -13,6 +13,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from .jobs import lookup_job
 from .session import current, database
 
 router = APIRouter()
@@ -211,26 +212,7 @@ async def process(uid, token, key, jpeg):
 
 
 async def lookup(ctx, key):
-    uid, client = ctx
-    r = await client.get(
-        "/rest/v1/jobs",
-        params={
-            "user_id": f"eq.{uid}",
-            "kind": "eq.receipt",
-            "request_key": f"eq.{key}",
-            "select": "request_hash,status,result,created_at",
-        },
-    )
-    r.raise_for_status()
-    row = next(iter(r.json()), None)
-    if (
-        row
-        and row["status"] == "running"
-        and datetime.now(UTC) - datetime.fromisoformat(row["created_at"])
-        > timedelta(minutes=2)
-    ):
-        row["status"] = "failed"
-    return row
+    return await lookup_job(ctx, key, "receipt")
 
 
 @router.get("/receipts/{key}")

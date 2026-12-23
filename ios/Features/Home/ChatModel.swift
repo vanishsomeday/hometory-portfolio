@@ -10,9 +10,10 @@ final class ChatModel: ObservableObject {
     var selected: Int?
     var walkSummary: String?
     var walkMinutes: Int?
-    var context: ConversationEntry {
+    func context(reference: String?) -> ConversationEntry {
       ConversationEntry(
-        question: question, reply: reply, index: selected, walk: walkSummary, minutes: walkMinutes)
+        question: question, reply: reply, index: selected, walk: walkSummary, minutes: walkMinutes,
+        reference: reference)
     }
   }
   @Published private var firstTurn = 0
@@ -29,14 +30,14 @@ final class ChatModel: ObservableObject {
   func select(_ index: Int?, for id: UUID) {
     guard !busy, let last = turns.last, last.id == id else { return }
     turns[turns.count - 1].selected = index
-    persistJournal()
+    persistJournal(changed: turns.count - 1)
   }
   func recordWalk(_ summary: String, minutes: Int, origin: String, id: UUID) {
     guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
     if turns.last?.id == id { lastOrigin = origin }
     turns[index].walkSummary = summary
     turns[index].walkMinutes = minutes
-    persistJournal()
+    persistJournal(changed: index)
   }
   @Published private(set) var signedIn = false
   @Published private(set) var busy = false
@@ -51,13 +52,8 @@ final class ChatModel: ObservableObject {
     var date: Date
     var done = false
   }
-  private struct Journal: Codable {
-    var turns: [Turn]
-    var reminders: [Reminder]
-    var firstTurn: Int?
-  }
   @Published var reminders: [Reminder] = []
-  private var journalURL: URL?
+  private var journal: JournalStore?
   private func restoreJournal(_ token: String) {
     // Use sub only to partition local files after the server has issued the session.
     let parts = token.split(separator: ".")
@@ -71,31 +67,20 @@ final class ChatModel: ObservableObject {
     else { return }
     let path = URL.applicationSupportDirectory.appending(
       path: "\(store.host)-\(uid.uuidString).json")
-    guard path != journalURL else { return }
-    journalURL = path
-    if let bytes = try? Data(contentsOf: path),
-      let journal = try? JSONDecoder().decode(Journal.self, from: bytes)
-    {
-      turns = journal.turns
-      firstTurn = min(turns.count, max(0, journal.firstTurn ?? 0))
-      reminders = journal.reminders
-    }
-  }
-  func persistJournal() {
-    guard let url = journalURL else { return }
+    guard path != journal?.legacy else { return }
     do {
-      try FileManager.default.createDirectory(
-        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try JSONEncoder().encode(
-        Journal(
-          turns: turns.map { turn in
-            guard turn.reply.type == "walk" else { return turn }
-            var safe = turn
-            safe.walkSummary = nil
-            return safe
-          }, reminders: reminders, firstTurn: firstTurn)
-      ).write(
-        to: url, options: [.atomic, .completeFileProtection])
+      let store = JournalStore(legacy: path)
+      let restored = try store.restore()
+      turns = restored.turns
+      reminders = restored.reminders
+      firstTurn = min(turns.count, max(0, restored.firstTurn ?? 0))
+      journal = store
+    } catch { issue = "토리로그를 읽지 못해 원본을 보존했습니다. 기기를 잠금 해제한 뒤 다시 로그인해 주세요." }
+  }
+  func persistJournal(changed: Int? = nil) {
+    guard let journal else { return }
+    do {
+      try journal.save(turns, reminders: reminders, firstTurn: firstTurn, changed: changed)
     } catch { issue = "이 기기에 토리로그와 달력을 저장할 수 없어요." }
   }
   private(set) var lastOrigin = ""
@@ -124,7 +109,7 @@ final class ChatModel: ObservableObject {
     signedIn = false
     partial = ""
     lastOrigin = ""
-    journalURL = nil
+    journal = nil
     reminders = []
     firstTurn = 0
     turns = []
@@ -270,7 +255,9 @@ final class ChatModel: ObservableObject {
       let access = try await token()
       pending = id
       UserDefaults.standard.set(id.uuidString, forKey: pendingKey)
-      let history = conversation.suffix(8).map(\.context)
+      let history = conversation.suffix(8).map {
+        $0.context(reference: $0.id == conversation.last?.id ? text : nil)
+      }
       let card = try await api.stream(body, token: access, history: history) { self.partial += $0 }
       if card.type == "walk" {
         if let origin = card.data?.origin, !origin.isEmpty {
