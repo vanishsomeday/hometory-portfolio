@@ -267,7 +267,7 @@ struct ReceiptView: View {
           }
           if let jpeg, let ui = UIImage(data: jpeg) {
             Image(uiImage: ui).resizable().scaledToFit().frame(maxHeight: 210)
-            Text("개인정보와 카드번호를 가려 주세요. 분석을 누르면 사진을 서버와 OpenAI로 보냅니다. 채팅과 합산해 하루 10회까지 사용할 수 있어요.")
+            Text("개인정보와 카드번호를 가려 주세요. 분석을 누르면 사진을 서버와 OpenAI로 보냅니다.")
               .font(.footnote)
             Button("AI로 분석하기") { Task { await upload(jpeg) } }
           }
