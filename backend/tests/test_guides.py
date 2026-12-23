@@ -139,6 +139,7 @@ def test_stdio_isolation(monkeypatch):
 
         async with server:
             b.start(b.household)
+            await asyncio.wait_for(b.household.ready.wait(), 20)
             try:
                 with pytest.raises(HTTPException) as error:
                     await b.call(ctx("first"), "confirm_food")
@@ -213,5 +214,39 @@ def test_transport_isolation(monkeypatch):
         assert await router.call(None, "get_walk_routes") == "get_walk_routes"
         assert not router.household.reset.is_set()
         assert router.external.allowed.isdisjoint(router.household.allowed)
+
+    asyncio.run(run())
+
+
+def test_cold_start_uses_only_authenticated_projection(monkeypatch):
+    from app.bridge import ToolRouter
+
+    router = ToolRouter()
+    monkeypatch.setattr(router, "start", lambda worker: None)
+
+    def rpc(req):
+        assert req.headers["Authorization"] == "Bearer test"
+        assert req.url.path == "/rest/v1/rpc/food_home"
+        return httpx.Response(
+            200,
+            json=dict(
+                ledger=["private"],
+                spent=99,
+                preferences={},
+                stock=[dict(name="test", quantity=1, unit="개", id="private")],
+            ),
+        )
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(rpc),
+            base_url="https://test.invalid",
+            headers={"Authorization": "Bearer test"},
+        ) as c:
+            assert (await router.call((None, c), "get_budget"))["stock"] == []
+            stock = await router.call((None, c), "get_inventory")
+            assert "private" not in str(stock) and stock["spent"] == 99
+            with pytest.raises(HTTPException):
+                await router.call((None, c), "confirm_food")
 
     asyncio.run(run())
