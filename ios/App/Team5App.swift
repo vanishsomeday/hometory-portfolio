@@ -44,20 +44,19 @@ struct RootView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      HStack(spacing: 10) {
-        Rectangle().fill(Color(white: 0.85)).frame(width: 28, height: 26).accessibilityHidden(true)
-        Text("AI Team5").font(.system(size: 18, weight: .bold))
-        Spacer()
-        Button {
-          settings = true
-        } label: {
-          Image(systemName: "person.crop.circle").font(.title2).frame(width: 44, height: 44)
-        }.accessibilityLabel("계정과 서버")
-      }.padding(.horizontal, 19)
-      Divider()
       if chat.signedIn {
-        ChatView(model: chat, settingsOpen: settings)
+        HouseholdView(model: chat, settings: $settings)
       } else {
+        HStack {
+          Image("HouseMark").resizable().scaledToFit().frame(width: 60, height: 60)
+          Text("차곡").font(.title.bold())
+          Spacer()
+          Button {
+            settings = true
+          } label: {
+            Image(systemName: "person.crop.circle").font(.title2).frame(width: 44, height: 44)
+          }.accessibilityLabel("계정과 서버")
+        }.padding(.horizontal, 16)
         ScrollView {
           VStack(alignment: .leading, spacing: 16) {
             Text("오늘의 살림").font(.system(size: 27, weight: .bold))
@@ -83,8 +82,10 @@ struct RootView: View {
               }
             } label: {
               Text(chat.busy ? "연결 중…" : "로그인").bold().foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 50).background(.black, in: Capsule())
-            }.disabled(chat.busy || password.isEmpty || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .frame(maxWidth: .infinity, minHeight: 50).background(Color.apricot, in: Capsule())
+            }.disabled(
+              chat.busy || password.isEmpty
+                || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if let issue = chat.issue { Text(issue).foregroundStyle(.red) }
             HStack {
               if health.state == .checking { ProgressView() }
@@ -103,7 +104,7 @@ struct RootView: View {
         }
       }
     }
-    .tint(.black).preferredColorScheme(.light)
+    .background(Color.paper.ignoresSafeArea()).tint(.black).preferredColorScheme(.light)
     .task {
       await health.connect()
       if health.state == .ready { await chat.restore() }

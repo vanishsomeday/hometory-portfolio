@@ -2,7 +2,8 @@ import SwiftUI
 
 @MainActor
 final class ChatModel: ObservableObject {
-  struct Turn: Identifiable {
+  struct Turn: Identifiable, Codable {
+    var date = Date()
     let id: UUID
     let question: String
     let reply: Card
@@ -13,6 +14,50 @@ final class ChatModel: ObservableObject {
   @Published private(set) var partial = ""
   @Published var issue: String?
   @Published var pending: UUID?
+  struct Reminder: Identifiable, Codable {
+    var id = UUID()
+    var title: String
+    var category: String
+    var date: Date
+    var done = false
+  }
+  private struct Journal: Codable {
+    var turns: [Turn]
+    var reminders: [Reminder]
+  }
+  @Published var reminders: [Reminder] = []
+  private var journalURL: URL?
+  private func restoreJournal(_ token: String) {
+    // Use sub only to partition local files after the server has issued the session.
+    let parts = token.split(separator: ".")
+    guard parts.count == 3 else { return }
+    var raw = String(parts[1]).replacingOccurrences(of: "-", with: "+").replacingOccurrences(
+      of: "_", with: "/")
+    while raw.count % 4 != 0 { raw += "=" }
+    guard let data = Data(base64Encoded: raw),
+      let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+      let sub = payload["sub"] as? String, let uid = UUID(uuidString: sub)
+    else { return }
+    let path = URL.applicationSupportDirectory.appending(
+      path: "\(store.host)-\(uid.uuidString).json")
+    guard path != journalURL else { return }
+    journalURL = path
+    if let bytes = try? Data(contentsOf: path),
+      let journal = try? JSONDecoder().decode(Journal.self, from: bytes)
+    {
+      turns = journal.turns
+      reminders = journal.reminders
+    }
+  }
+  func persistJournal() {
+    guard let url = journalURL else { return }
+    do {
+      try FileManager.default.createDirectory(
+        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+      try JSONEncoder().encode(Journal(turns: turns, reminders: reminders)).write(
+        to: url, options: [.atomic, .completeFileProtection])
+    } catch { issue = "이 기기에 토리로그와 달력을 저장할 수 없어요." }
+  }
   private var active: UserSession?
   private var expires = Date.distantPast
   private let api: TeamAPI
@@ -27,6 +72,7 @@ final class ChatModel: ObservableObject {
   private func accept(_ session: UserSession) throws {
     try store.save(session)
     active = session
+    restoreJournal(session.access_token)
     expires = Date().addingTimeInterval(Double(session.expires_in) - 60)
     signedIn = true
   }
@@ -36,6 +82,8 @@ final class ChatModel: ObservableObject {
     active = nil
     signedIn = false
     partial = ""
+    journalURL = nil
+    reminders = []
     turns = []
     pending = nil
     UserDefaults.standard.removeObject(forKey: pendingKey)
@@ -133,6 +181,7 @@ final class ChatModel: ObservableObject {
     do {
       if let card = try await api.result(id, token: try await token()) {
         turns.append(Turn(id: id, question: "이전 요청", reply: card))
+        persistJournal()
         issue = nil
         dismissPending()
       } else {
@@ -162,6 +211,7 @@ final class ChatModel: ObservableObject {
       UserDefaults.standard.set(id.uuidString, forKey: pendingKey)
       let card = try await api.stream(body, token: access) { self.partial += $0 }
       turns.append(Turn(id: id, question: text, reply: card))
+      persistJournal()
       dismissPending()
       return true
     } catch APIError.http(let code) {

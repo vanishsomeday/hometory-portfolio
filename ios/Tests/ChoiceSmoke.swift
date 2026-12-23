@@ -8,6 +8,10 @@ struct ChoiceSmoke {
       #"{"version":1,"type":"recipe","state":"ready","message":"두부 간장 소면","actions":[],"data":{"recipe":{"title":"두부 간장 소면","minutes":15,"available":["두부 반 모","소면 1인분","간장 1큰술"],"extra":[],"prepare":"두부를 먹기 좋게 썰어 주세요.","cook":"소면을 삶고 찬물에 헹궈 주세요.","finish":"두부를 얹고 간장에 비벼 주세요."}}}"#
     let recipe = try JSONDecoder().decode(Card.self, from: Data(sample.utf8)).data!.recipe!
     precondition(recipe.minutes == 15)
+    let restored = try JSONDecoder().decode(
+      Card.self,
+      from: JSONEncoder().encode(try JSONDecoder().decode(Card.self, from: Data(sample.utf8))))
+    precondition(restored.data?.recipe?.title == recipe.title)
     let answer =
       #"{"version":1,"type":"comparison","state":"ready","message":"선택","actions":[],"data":{"options":[{"label":"주방","detail":"싱크대 정리"},{"label":"욕실","detail":"타일 닦기"}]}}"#
     let paired = try JSONDecoder().decode(Card.self, from: Data(answer.utf8))
