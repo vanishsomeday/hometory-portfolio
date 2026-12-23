@@ -56,7 +56,26 @@ final class ChatModel: ObservableObject {
   }
 
   func restore() async {
-    guard !busy, !signedIn, let session = store.load() else { return }
+    guard !busy, !signedIn else { return }
+    guard let session = store.load() else {
+      #if DEBUG && os(iOS) && !targetEnvironment(simulator)
+        // A paired development Mac can supply a session for this launch only.
+        let key = "TEAM5_INITIAL_REFRESH"
+        guard api.base == TeamAPI.production, let raw = getenv(key) else { return }
+        let refresh = String(cString: raw)
+        unsetenv(key)
+        guard !refresh.isEmpty else { return }
+        busy = true
+        defer { busy = false }
+        do {
+          let next = try await api.session("auth/refresh", body: ["refresh_token": refresh])
+          forget()
+          try accept(next)
+          issue = nil
+        } catch { issue = error.localizedDescription }
+      #endif
+      return
+    }
     busy = true
     defer { busy = false }
     active = session
@@ -69,7 +88,8 @@ final class ChatModel: ObservableObject {
   }
 
   func login(_ email: String, password: String) async {
-    guard !busy else { return }
+    guard !busy, !signedIn else { return }
+    let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
     busy = true
     issue = nil
     defer { busy = false }
@@ -78,6 +98,8 @@ final class ChatModel: ObservableObject {
         "auth/login", body: ["email": email, "password": password])
       forget()
       try accept(session)
+    } catch APIError.http(401) {
+      issue = "팀 계정 이메일과 비밀번호가 일치하지 않아요. 입력 내용을 확인해 주세요."
     } catch { issue = error.localizedDescription }
   }
 

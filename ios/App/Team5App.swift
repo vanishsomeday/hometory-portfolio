@@ -61,7 +61,15 @@ struct RootView: View {
         ScrollView {
           VStack(alignment: .leading, spacing: 16) {
             Text("오늘의 살림").font(.system(size: 27, weight: .bold))
-            Text("등록된 계정으로 로그인해 주세요.").foregroundStyle(.secondary)
+            Text("팀에서 발급한 이메일과 비밀번호로 로그인해 주세요.").foregroundStyle(.secondary)
+            #if DEBUG
+              if base == TeamAPI.production {
+                Button("시연 계정 이메일 입력") {
+                  email = "demo@team5.example.invalid"
+                  password = ""
+                }.disabled(chat.busy)
+              }
+            #endif
             TextField("이메일", text: $email)
               .keyboardType(.emailAddress).textContentType(.username)
               .autocorrectionDisabled().textInputAutocapitalization(.never)
@@ -69,13 +77,14 @@ struct RootView: View {
             SecureField("비밀번호", text: $password).textContentType(.password)
               .padding().background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 12))
             Button {
-              let secret = password
-              password = ""
-              Task { await chat.login(email, password: secret) }
+              Task {
+                await chat.login(email, password: password)
+                if chat.signedIn { password = "" }
+              }
             } label: {
               Text(chat.busy ? "연결 중…" : "로그인").bold().foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 50).background(.black, in: Capsule())
-            }.disabled(chat.busy || password.isEmpty || email.isEmpty)
+            }.disabled(chat.busy || password.isEmpty || email.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             if let issue = chat.issue { Text(issue).foregroundStyle(.red) }
             HStack {
               if health.state == .checking { ProgressView() }
