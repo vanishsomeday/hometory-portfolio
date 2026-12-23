@@ -8,6 +8,14 @@ struct ChoiceSmoke {
       #"{"version":1,"type":"recipe","state":"ready","message":"두부 간장 소면","actions":[],"data":{"recipe":{"title":"두부 간장 소면","minutes":15,"available":["두부 반 모","소면 1인분","간장 1큰술"],"extra":[],"prepare":"두부를 먹기 좋게 썰어 주세요.","cook":"소면을 삶고 찬물에 헹궈 주세요.","finish":"두부를 얹고 간장에 비벼 주세요."}}}"#
     let recipe = try JSONDecoder().decode(Card.self, from: Data(sample.utf8)).data!.recipe!
     precondition(recipe.minutes == 15)
+    let answer =
+      #"{"version":1,"type":"comparison","state":"ready","message":"선택","actions":[],"data":{"options":[{"label":"주방","detail":"싱크대 정리"},{"label":"욕실","detail":"타일 닦기"}]}}"#
+    let paired = try JSONDecoder().decode(Card.self, from: Data(answer.utf8))
+    precondition(ChatChoice.contextual(paired.id, paired).map(\.label) == ["주방", "욕실"])
+    precondition(paired.options[1].detail == "타일 닦기")
+    let single = answer.replacingOccurrences(of: #",{"label":"욕실","detail":"타일 닦기"}"#, with: "")
+    let rejected = try JSONDecoder().decode(Card.self, from: Data(single.utf8))
+    precondition(rejected.options.isEmpty)
     let old = #"{"version":1,"type":"recipe","state":"ready","message":"이전 답변","actions":[]}"#
     let legacy = try JSONDecoder().decode(Card.self, from: Data(old.utf8))
     precondition(legacy.data == nil && legacy.sources == nil)
@@ -32,13 +40,23 @@ struct ChoiceSmoke {
         print(Int(size.width), group.count, side, height)
       }
     }
-    if CommandLine.arguments.count == 2 {
+    if CommandLine.arguments.count >= 2 {
+      var grid = ChatChoice.home
+      var sampleRecipe = recipe
+      if CommandLine.arguments.count == 3 {
+        let card = try JSONDecoder().decode(
+          Card.self, from: Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[2])))
+        grid = ChatChoice.contextual(card.id, card)
+        precondition(grid.count == 4 && Set(grid.map(\.label)).count == 4)
+        sampleRecipe = card.options[1].recipe!
+        precondition(sampleRecipe.title == grid[1].label)
+      }
       _ = NSApplication.shared
       let screen = CGSize(width: 393, height: 700)
       let preview = HStack(alignment: .top, spacing: 0) {
-        ChoiceGrid(choices: ChatChoice.home, space: screen) { _ in }.frame(width: 393)
-        ChoiceGrid(choices: ChatChoice.meals, space: screen) { _ in }.frame(width: 393)
-        RecipeCard(recipe: recipe).frame(width: 349).padding(.horizontal, 22)
+        ChoiceGrid(choices: grid, space: screen) { _ in }.frame(width: 393)
+        ChoiceGrid(choices: Array(grid.prefix(2)), space: screen) { _ in }.frame(width: 393)
+        RecipeCard(recipe: sampleRecipe).frame(width: 349).padding(.horizontal, 22)
       }.padding(.vertical, 16).background(Color.white).environment(\.colorScheme, .light)
       let renderer = ImageRenderer(content: preview)
       guard let image = renderer.cgImage,

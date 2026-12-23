@@ -16,7 +16,7 @@
 
 ## 이벤트
 
-SSE는 progress, text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 허용된 버튼은 cook, delivery다. 식사 선택 화면에는 이번 주 식비를 표시한다. cook과 delivery는 개인화된 모델 작업을 생성한다.
+SSE는 progress, text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 허용된 버튼은 cook, delivery다. 식사 선택 화면에는 이번 주 식비를 표시한다. cook과 delivery는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
 
 모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. 작업 결과는 개인 데이터이며 원문 질문 대신 해시를 보관한다. 응답 보존 기간은 추가 결정이 필요하다.
 
@@ -40,9 +40,11 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 품목은 name, quantity, unit, amount, food, stock, location과 선택 필드 original을 사용한다. 할인 후 행 합계는 원 단위이고 수량은 소수 셋째 자리까지 허용한다. 최대 30행이다. 직접 입력은 새 UUID, 사진은 분석 UUID를 사용한다. 같은 ID의 다른 내용은 거절한다. 동일 영수증을 다른 UUID로 촬영한 경우에는 별도 거래가 될 수 있다. 식사 추천에는 최근 재고 최대 30건과 명시적으로 저장한 취향, 주간 잔액을 제공한다.
 
-## 요리 추천 카드
+## 질문별 선택 카드
 
-cook은 중간 text_delta 없이 완성된 component를 보낸다. type은 recipe이고 data.recipe에 title, minutes, available, extra, prepare, cook, finish가 들어간다. 시간은 분 단위 양의 정수, 재료는 문자열 배열이다. 마지막 세 필드는 준비·조리·마무리 문장이다. 서버가 모델 응답을 검증해 순서가 고정된 message도 만든다. 이전 결과에 data.recipe가 없으면 앱에서 message를 표시한다. 일반 채팅 및 배달 추천은 기존 스트리밍 방식을 유지한다.
+추천과 비교는 중간 text_delta 없이 완성된 component를 보낸다. data.options는 서로 다른 label을 가진 2개 또는 4개의 항목이다. 요리는 각 항목의 recipe에 title, minutes, available, extra, prepare, cook, finish를 넣는다. 배달과 일반 비교의 항목에는 detail을 담는다. 탭은 해당 대화의 항목을 화면에 표시하기만 한다. 이전 단일 data.recipe도 읽을 수 있다.
+
+조건이 없는 기본 요리 요청은 현재 재고에 맞는 저장 조리법이 두 가지 이상이면 즉시 응답한다. 선호·제외 재료·도구가 지정됐거나 추가 조건이 있으면 모델이 한 번에 두 후보를 만든다. 후보 선택과 전환은 네트워크 요청이나 재고 변경을 발생시키지 않는다.
 
 ## 근거와 도구
 

@@ -3,13 +3,14 @@ import hashlib
 import json
 import os
 import time
+from typing import Annotated
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import food, guides, harness
+from . import food, guides, harness, options
 from .bridge import bridge
 from .session import current
 
@@ -57,9 +58,13 @@ async def work(uid, token, body, q, message, sources):
         text = ""
         kind = "chat"
         async with asyncio.timeout(50):
-            if body.action == "cook":
+            mode = None if sources else options.route(body)
+            if mode == "cook":
                 recipe, usage = await harness.cook_recipe(message)
                 result = recipe.model_dump()
+            elif mode in ("advice", "delivery"):
+                pair, usage = await harness.alternatives(message, mode)
+                result = pair.model_dump()
             else:
                 generated = (
                     harness.generate(message, guide=True)
@@ -130,7 +135,12 @@ async def work(uid, token, body, q, message, sources):
 
 
 @router.post("/chat")
-async def chat(body: harness.Input, ctx=Depends(current)):
+async def chat(
+    body: harness.Input,
+    ctx=Depends(current),
+    *,
+    local_only: Annotated[bool, Header(alias="X-Local-Only")] = False,
+):
     uid, client = ctx
     q = asyncio.Queue()
     q.put_nowait(event("progress", {"request_id": str(body.request_id)}))
@@ -142,6 +152,7 @@ async def chat(body: harness.Input, ctx=Depends(current)):
     )
     clean = message.rstrip(" .!?")
     sources = []
+    mode = options.route(body)
     query = guides.plan(clean) if body.message and not local else None
     if query is not None:
         sources = await guides.retrieve(ctx, query)
@@ -156,7 +167,7 @@ async def chat(body: harness.Input, ctx=Depends(current)):
         not local
         and not sources
         and (
-            body.action
+            mode in ("cook", "delivery")
             or any(
                 word in clean
                 for word in (
@@ -186,13 +197,15 @@ async def chat(body: harness.Input, ctx=Depends(current)):
             )
         )
     ):
-        budget = body.action == "delivery" or clean in (
+        budget = mode == "delivery" or clean in (
             "식비",
             "가계부",
             "이번 주 식비",
         )
         data = await bridge.call(ctx, "get_budget" if budget else "get_inventory")
         local = food.direct(clean, data)
+        if not local and mode == "cook":
+            local = options.pantry(body, data)
         if not local:
             message = food.prompt(message, data)
     if local:
@@ -200,6 +213,8 @@ async def chat(body: harness.Input, ctx=Depends(current)):
         q.put_nowait(event("completed", {"status": "completed"}))
         q.put_nowait(None)
     else:
+        if local_only:
+            raise HTTPException(409, "model_required")
         digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
 
         async def replay(row):

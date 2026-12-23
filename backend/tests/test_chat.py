@@ -96,7 +96,7 @@ def test_sessions_and_stream(monkeypatch):
     assert request("POST", "/auth/refresh", refresh_token="refresh").status_code == 200
     assert request("GET", "/me", "expired").status_code == 401
     assert request("GET", "/me", "stranger").status_code == 403
-    r = request("POST", "/chat", "test", message="배고파", request_id=str(uuid4()))
+    r = request("POST", "/chat", "test", message="식사 선택", request_id=str(uuid4()))
     assert r.headers["content-type"].startswith("text/event-stream")
     assert "event: completed" in r.text
     assert (

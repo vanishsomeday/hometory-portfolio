@@ -53,7 +53,22 @@ struct Card: Decodable, Identifiable {
     let available, extra: [String]
     let prepare, cook, finish: String
   }
-  struct Details: Decodable { let recipe: Recipe? }
+  struct Option: Decodable {
+    let label: String
+    let recipe: Recipe?
+    let detail: String?
+  }
+  struct Details: Decodable {
+    let recipe: Recipe?
+    let options: [Option]?
+  }
+  var options: [Option] {
+    guard let list = data?.options, [2, 4].contains(list.count),
+      Set(list.map(\.label)).count == list.count,
+      list.allSatisfy({ !$0.label.isEmpty && ($0.recipe != nil || $0.detail?.isEmpty == false) })
+    else { return [] }
+    return list
+  }
   struct Source: Decodable, Identifiable {
     let chunk_id: UUID
     var id: UUID { chunk_id }
