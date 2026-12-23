@@ -56,7 +56,7 @@ struct RootView: View {
       }.padding(.horizontal, 19)
       Divider()
       if chat.signedIn {
-        ChatView(model: chat)
+        ChatView(model: chat, settingsOpen: settings)
       } else {
         ScrollView {
           VStack(alignment: .leading, spacing: 16) {
