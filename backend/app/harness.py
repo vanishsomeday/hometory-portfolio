@@ -273,9 +273,17 @@ class ChoicePair(AlternativePair):
 class DeliveryPool(ChoicePair):
     more: AlternativePair
 
-    def filtered(self):
+    def filtered(self, *, noodles=False):
         eligible = []
         for item in [self.first, self.second, *self.more.items()]:
+            if noodles and (
+                not re.search(
+                    "면|국수|우동|파스타|스파게티|누들|소바|야키소바|팟타이|마제소바|라멘",
+                    item.label,
+                )
+                or re.search("덮밥|볶음밥|주먹밥|비빔밥", item.label)
+            ):
+                continue
             detail = "".join(item.detail.split())
             if re.search(
                 r"(빼|덜어|제외|변경|바꿔|조절|대체|빼달|빼주|요청|추가주문|가능여부|확인필요|따로주문)",
@@ -380,16 +388,18 @@ async def alternatives(message, mode):
     return pair.as_card("comparison"), usage
 
 
-async def restricted_menu(message):
+async def restricted_menu(message, *, noodles=False):
     system = (
-        MENU_CONTEXT
+        "배달 전문점에서 주문할 음식만 추천한다. 예산과 취향을 고려하고 제외 식품은 피한다. 재고와 조리도구는 무관하다. 이전 사용자 발화에서 정한 음식 종류는 명시적으로 바꾸기 전까지 필수다."
         + """
 배달 메뉴 내부 검토용으로 서로 다른 4개 후보를 first,second,more.first,more.second에 작성한다.
 사용자가 누적한 모든 음식 종류와 제외 조건을 기본 조리법 자체로 만족해야 한다. 국물 없는 면은 비비거나 볶는 요리만, 맵지 않은 음식은 처음부터 순한 요리만 고른다. 주문 변경이나 특수 요청에 의존하는 후보는 금지한다.
 label에는 기본 맛과 조리법을 알 수 있는 정확한 메뉴명을, detail에는 기본 재료와 조건에 맞는 이유만 한 문장으로 쓴다. question은 개수나 후보 이름 없이 짧게 안내한다. 실제 가게나 배달 가능 여부는 단정하지 않는다."""
     )
+    if noodles:
+        system += "\n필수: 네 후보 모두 면 요리여야 하며 메뉴명에 면 종류를 명시한다. 밥은 제안하지 않는다."
     pool, usage = await structured(message, system, DeliveryPool)
-    return pool.filtered(), usage
+    return pool.filtered(noodles=noodles), usage
 
 
 async def timed_plan(message, slots):
