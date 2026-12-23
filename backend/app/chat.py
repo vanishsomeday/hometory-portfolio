@@ -56,7 +56,103 @@ async def with_recipes(ctx, message, stock):
     return message
 
 
-async def work(uid, token, body, q, message, sources, decision):
+def count_usage(total, usage):
+    for key in ("prompt_tokens", "completion_tokens"):
+        total[key] = total.get(key, 0) + (usage.get(key) or 0)
+
+
+async def respond(body, ctx, q, usage):
+    action, tokens = await dialogue.decide(body)
+    count_usage(usage, tokens)
+    q.put_nowait(
+        event(
+            "plan",
+            {"tool": action.tool, "source": "button" if body.action else "model"},
+        )
+    )
+
+    async def read(name):
+        data = await bridge.call(ctx, name)
+        q.put_nowait(event("tool", {"name": name}))
+        return data
+
+    if isinstance(action, dialogue.Reply):
+        return action.response.render()
+    if isinstance(action, dialogue.Read):
+        if action.tool == "meal_selection":
+            return harness.card("meal_selection", "오늘은 어떻게 먹을까요?")
+        if action.tool == "get_monthly_foods":
+            result = await bridge.call(ctx, action.tool, params={})
+            q.put_nowait(event("tool", {"name": action.tool}))
+            if result["status"] not in ("ok", "snapshot") or not result.get("items"):
+                return harness.card("chat", "이달의 식재료 자료를 확인하지 못했어요.")
+            source = (
+                "농촌진흥청 저장 자료"
+                if result["status"] == "snapshot"
+                else "농촌진흥청"
+            )
+            return harness.card(
+                "chat", source + " · 이달의 식재료\n" + ", ".join(result["items"][:30])
+            )
+        return food.direct(
+            "식비" if action.tool == "get_budget" else "재고", await read(action.tool)
+        )
+    if isinstance(action, dialogue.Walk):
+        if not 5 <= action.minutes <= 240:
+            return harness.card(
+                "chat", "산책 시간은 왕복 5분에서 240분 사이로 정해 주세요."
+            )
+        origin = action.origin.strip()
+        if origin not in body.message or len(origin) > 100:
+            origin = ""
+        return harness.Card(
+            type="walk",
+            state="needs_input",
+            data=dict(minutes=action.minutes, origin=origin),
+            message=f"왕복 {action.minutes}분을 기준으로 주변 공원까지 가는 길과 돌아오는 길을 비교할게요. 출발지를 확인해 주세요.",
+        )
+    if isinstance(action, dialogue.Guide):
+        sources = await guides.retrieve(ctx, guides.query(action.topics))
+        if not sources or not action.explain:
+            return guides.guide_card(sources)
+        text = ""
+        async for name, value in harness.generate(
+            guides.grounded(action.question, sources), guide=True
+        ):
+            if name == "usage":
+                count_usage(usage, value)
+            elif name == "text_delta":
+                text += value
+                q.put_nowait(event(name, {"text": value}))
+        return harness.Card(type="guide", message=text.strip(), sources=sources)
+    if isinstance(action, dialogue.Schedule):
+        slots = dialogue.time_slots(action.minutes, action.interval)
+        if not slots:
+            return harness.card(
+                "chat",
+                "하루 안에서 2~12개 구간으로 나눌 수 있도록 총 시간과 간격을 알려 주세요.",
+            )
+        card, tokens = await harness.timed_plan(action.request, slots)
+    elif isinstance(action, dialogue.Meal):
+        delivery = action.tool == "delivery"
+        data = await read("get_budget" if delivery else "get_inventory")
+        context, excluded = dialogue.meal_context(body, action)
+        message = food.prompt(context, data, delivery=delivery)
+        if not delivery:
+            if action.use_recipe_sources:
+                message = await with_recipes(ctx, message, data["stock"])
+            card, tokens = await harness.cook_recipe(message)
+        elif action.related_turns or action.exclude_previous:
+            card, tokens = await harness.refine_menu(message, excluded)
+        else:
+            card, tokens = await harness.alternatives(message, "delivery")
+    else:
+        raise harness.ProviderError("invalid_plan")
+    count_usage(usage, tokens)
+    return card
+
+
+async def work(uid, token, body, q):
     from .session import database
 
     start = time.monotonic()
@@ -64,42 +160,11 @@ async def work(uid, token, body, q, message, sources, decision):
     result = None
     reason = "model_unavailable"
     try:
-        text = ""
-        kind = "chat"
-        async with asyncio.timeout(50):
-            mode = decision.mode
-            if decision.slots:
-                result_card, usage = await harness.timed_plan(message, decision.slots)
-                result = result_card.model_dump()
-            elif mode == "cook":
-                recipe, usage = await harness.cook_recipe(message)
-                result = recipe.model_dump()
-            elif mode == "delivery" and decision.constraints:
-                pair, usage = await harness.refine_menu(message, decision.exclude)
-                result = pair.model_dump()
-            elif mode in ("advice", "delivery"):
-                pair, usage = await harness.alternatives(message, mode)
-                result = pair.model_dump()
-            else:
-                generated = (
-                    harness.generate(message, guide=True)
-                    if sources
-                    else harness.generate(message)
-                )
-                async for name, value in generated:
-                    if name == "kind":
-                        kind = "delivery" if body.action == "delivery" else value
-                    elif name == "usage":
-                        usage = value
-                    else:
-                        text += value
-                        q.put_nowait(event("text_delta", {"text": value}))
-                if sources:
-                    result = harness.Card(
-                        type="guide", message=text.strip(), sources=sources
-                    ).model_dump()
-                else:
-                    result = harness.card(kind, text.strip()).model_dump()
+        async with asyncio.timeout(50), database(token) as client:
+            card = await respond(body, (uid, client), q, usage)
+            result = card.model_dump()
+    except HTTPException:
+        reason = "tool_unavailable"
     except harness.ProviderError as exc:
         reason = str(exc)
     except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError):
@@ -116,7 +181,9 @@ async def work(uid, token, body, q, message, sources, decision):
                 },
                 headers={"Prefer": "return=representation"},
                 json={
-                    "result": result,
+                    "result": result | {"data": result["data"] | {"origin": ""}}
+                    if result and result["type"] == "walk"
+                    else result,
                     "status": state,
                     "completed_at": "now",
                     "error_code": None if result else reason,
@@ -160,41 +227,11 @@ async def chat(
     q = asyncio.Queue()
     q.put_nowait(event("progress", {"request_id": str(body.request_id)}))
     local = harness.local(body)
-    message = body.message or (
-        "집에서 만들 요리를 추천해 줘"
-        if body.action == "cook"
-        else "배달 메뉴 추천해 줘"
-    )
-    clean = message.rstrip(" .!?")
-    sources = []
-    decision = dialogue.plan(body)
-    mode = decision.mode
-    if mode == "walk":
-        details = decision.walk
-        local = harness.Card(
-            type="walk",
-            state="needs_input",
-            data=details,
-            message=f"왕복 {details['minutes']}분을 기준으로 주변 공원까지 가는 길과 돌아오는 길을 비교할게요. 출발지를 확인해 주세요.",
-        )
-    if decision.read:
-        snapshot = await bridge.call(ctx, decision.tool)
-        local = food.direct("식비" if decision.read == "budget" else "재고", snapshot)
-    query = decision.query
-    if query is not None:
-        sources = await guides.retrieve(ctx, query)
-        if not sources or guides.quick_lookup(clean):
-            local = guides.guide_card(sources)
-        else:
-            message = guides.grounded(
-                dialogue.contextual(body, message, decision), sources
-            )
+    if body.message in ("재고", "냉장고", "식비", "가계부", "이번 주 식비"):
+        tool = "get_inventory" if body.message in ("재고", "냉장고") else "get_budget"
+        local = food.direct(body.message, await bridge.call(ctx, tool))
     if local and local.type == "meal_selection":
-        snapshot = await food.home(ctx)
-        local.message += "\n" + food.direct("식비", snapshot).message
-    if not local and decision.tool:
-        data = await bridge.call(ctx, decision.tool)
-        message = food.prompt(message, data, delivery=mode == "delivery")
+        local.message += "\n" + food.direct("식비", await food.home(ctx)).message
     if local:
         q.put_nowait(event("component", local.model_dump()))
         q.put_nowait(event("completed", {"status": "completed"}))
@@ -202,8 +239,6 @@ async def chat(
     else:
         if local_only:
             raise HTTPException(409, "model_required")
-        if not sources:
-            message = dialogue.contextual(body, message, decision)
         # Keep request hashes compatible with clients predating the constraints field.
         omitted = {
             i: {"constraints"} for i, t in enumerate(body.history) if not t.constraints
@@ -255,12 +290,8 @@ async def chat(
                 raise HTTPException(429, "daily_limit")
             else:
                 r.raise_for_status()
-                if mode == "cook":
-                    message = await with_recipes(ctx, message, data["stock"])
                 token = client.headers["Authorization"].split(" ", 1)[1]
-                task = asyncio.create_task(
-                    work(uid, token, body, q, message, sources, decision)
-                )
+                task = asyncio.create_task(work(uid, token, body, q))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
 

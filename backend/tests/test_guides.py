@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from app import guides, harness, session
+from app import dialogue, guides, harness, session
 from app.bridge import Bridge, bridge
 from app.main import app
 
@@ -20,13 +20,16 @@ SOURCE = {
 }
 
 
-def test_plan():
-    assert guides.plan("계란밥 요리 추천") is None
-    assert guides.plan("재고") is None
-    assert guides.plan("달걀 며칠 보관 가능해?") == ((), ())
-    assert guides.plan("창가에 이슬이 맺혀")[1][0] == 1
-    assert guides.plan("날고기 보관법")[1][5] == 1
-    assert guides.plan("계란 보관법")[1][4] == 1
+@pytest.mark.parametrize(
+    "index,topic",
+    list(
+        enumerate(["window", "air", "storage", "shelf", "egg", "raw", "board", "water"])
+    ),
+)
+def test_topic(index, topic):
+    terms, weights = guides.query([topic])
+    assert weights[index] == 1 and terms
+    assert guides.query([]) == ((), ())
 
 
 def test_guides_cache_and_chat(monkeypatch):
@@ -56,8 +59,8 @@ def test_guides_cache_and_chat(monkeypatch):
         if req.method == "POST":
             rows.append(dict(json.loads(req.content), id=str(uuid4())))
         if req.method == "PATCH":
-            rows[0].update(json.loads(req.content))
-        return httpx.Response(200, json=rows)
+            rows[-1].update(json.loads(req.content))
+        return httpx.Response(200, json=[] if req.method == "GET" else rows[-1:])
 
     def db(token=None):
         return httpx.AsyncClient(
@@ -66,6 +69,17 @@ def test_guides_cache_and_chat(monkeypatch):
             headers={"Authorization": "Bearer fake"},
         )
 
+    decisions = iter(
+        [(["window"], False), (["window"], False), (["window"], True), ([], False)]
+    )
+
+    async def decide(body):
+        topics, explain = next(decisions)
+        return dialogue.Guide(
+            tool="search_guides", topics=topics, question=body.message, explain=explain
+        ), {}
+
+    monkeypatch.setattr(dialogue, "decide", decide)
     monkeypatch.setattr(bridge, "call", lookup)
     monkeypatch.setattr(session, "database", db)
     monkeypatch.setattr(harness, "generate", model)
@@ -87,7 +101,7 @@ def test_guides_cache_and_chat(monkeypatch):
                 )
 
             assert (await ask("결로 예방법"))["sources"] == [SOURCE]
-            assert not rows
+            assert len(rows) == 1
             assert (await ask("결로 예방법"))["message"] == SOURCE["excerpt"]
             assert (await ask("결로 어떻게 예방해?"))["message"] == "답변"
             assert len(calls) == 1 and "예방법" not in json.dumps(
@@ -191,13 +205,6 @@ def test_stop_during_mcp_start():
             assert not instance.ready.is_set() and instance.session is None
 
     asyncio.run(run())
-
-
-def test_related_vocabulary():
-    assert guides.plan("계란은 어디 넣어?")[1][4] == 1
-    assert guides.plan("날고기랑 칼 같이 써?")[1][6] == 1
-    assert guides.plan("공기 순환 어떻게 해?")[1][1] == 1
-    assert guides.plan("건조기 추천해줘") is None
 
 
 def test_transport_isolation(monkeypatch):
