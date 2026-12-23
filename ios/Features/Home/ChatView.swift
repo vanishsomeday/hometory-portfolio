@@ -10,12 +10,16 @@ struct ChatView: View {
   @StateObject private var speech = ChatSpeech()
   @Environment(\.scenePhase) private var scenePhase
 
+  @State private var selected: [UUID: Int] = [:]
   @State private var shortcuts = false
   @State private var cooking = false
 
   private var choices: [ChatChoice] {
     guard !focus, speech.phase == .idle, !model.busy, model.pending == nil else { return [] }
     if shortcuts || model.turns.isEmpty { return ChatChoice.home }
+    if let turn = model.turns.last, !turn.reply.options.isEmpty {
+      return selected[turn.id] == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
+    }
     let ids = Set(model.turns.last?.reply.actions.map(\.id) ?? [])
     return ids == ["cook", "delivery"] ? ChatChoice.meals : []
   }
@@ -34,8 +38,32 @@ struct ChatView: View {
                 Text(turn.question).fontWeight(.medium).padding(12)
                   .background(Color(white: 0.94), in: RoundedRectangle(cornerRadius: 16))
                   .frame(maxWidth: .infinity, alignment: .trailing)
-                if turn.reply.type == "recipe", let recipe = turn.reply.data?.recipe {
+                if let index = selected[turn.id], turn.reply.options.indices.contains(index) {
+                  let option = turn.reply.options[index]
+                  VStack(alignment: .leading, spacing: 12) {
+                    if let recipe = option.recipe {
+                      RecipeCard(recipe: recipe)
+                    } else {
+                      Text(option.label).font(.title3.bold())
+                      Text(option.detail ?? "").textSelection(.enabled)
+                    }
+                    if turn.id == model.turns.last?.id {
+                      Button {
+                        focus = false
+                        speech.cancel()
+                        shortcuts = false
+                        selected[turn.id] = nil
+                      } label: {
+                        Label("다른 후보 보기", systemImage: "square.grid.2x2").font(.subheadline.bold())
+                          .frame(minHeight: 44)
+                      }
+                    }
+                  }.id(turn.id)
+                } else if turn.reply.type == "recipe", let recipe = turn.reply.data?.recipe {
                   RecipeCard(recipe: recipe).id(turn.id)
+                } else if !turn.reply.options.isEmpty && turn.id != model.turns.last?.id {
+                  Text(turn.reply.options.map(\.label).joined(separator: " · ")).foregroundStyle(
+                    .secondary)
                 } else {
                   Text(turn.reply.message).font(
                     turn.reply.type == "meal_selection" ? .title3.bold() : .body
@@ -65,6 +93,11 @@ struct ChatView: View {
                 proxy.scrollTo(last.id, anchor: .top)
               } else {
                 proxy.scrollTo("end", anchor: .bottom)
+              }
+            }
+            .onChange(of: selected) {
+              if let last = model.turns.last, selected[last.id] != nil {
+                proxy.scrollTo(last.id, anchor: .top)
               }
             }
             .onChange(of: choices) {
@@ -168,12 +201,16 @@ struct ChatView: View {
     case .receipt: panel = .receipt
     case .stock: panel = .stock
     case .taste: panel = .taste
-    case .meal: submit("오늘 뭐 먹지")
+    case .meal: submit("식사 선택")
+    case .option(let id, let index, _, _):
+      guard let turn = model.turns.last, turn.id == id, turn.reply.options.indices.contains(index)
+      else { return }
+      selected[id] = index
     case .cook, .delivery:
       Task {
         cooking = choice == .cook
         defer { cooking = false }
-        _ = await model.send(choice.rawValue, action: choice == .cook ? "cook" : "delivery")
+        _ = await model.send(choice.label, action: choice == .cook ? "cook" : "delivery")
       }
     }
   }

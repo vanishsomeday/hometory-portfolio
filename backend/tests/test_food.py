@@ -93,7 +93,7 @@ def test_food_routes(monkeypatch):
 
     async def cook(message):
         calls.append(message)
-        return harness.Recipe(
+        dish = harness.Recipe(
             title="두부 소면",
             minutes=10,
             available=["소면", "두부"],
@@ -101,7 +101,20 @@ def test_food_routes(monkeypatch):
             prepare="준비",
             cook="삶기",
             finish="담기",
-        ).as_card(), {}
+        )
+        return harness.recipe_choices(
+            [dish, dish.model_copy(update={"title": "계란밥"})]
+        ), {}
+
+    async def alternatives(message, mode):
+        calls.append(message)
+        return harness.ChoicePair(
+            question="골라 보세요",
+            first={"label": "두부 소면", "detail": "국수"},
+            second={"label": "비빔밥", "detail": "밥"},
+        ).as_card("delivery"), {}
+
+    monkeypatch.setattr(harness, "alternatives", alternatives)
 
     tools = []
 
@@ -154,12 +167,9 @@ def test_food_routes(monkeypatch):
                     card = json.loads(
                         r.text.split("event: component\ndata: ")[1].splitlines()[0]
                     )
-                    assert card["data"]["recipe"]["minutes"] == 10
-                    assert card["message"].splitlines()[-3:] == [
-                        "1. 준비",
-                        "2. 삶기",
-                        "3. 담기",
-                    ]
+                    suggestions = card["data"]["options"]
+                    assert [x["label"] for x in suggestions] == ["두부 소면", "계란밥"]
+                    assert suggestions[0]["recipe"]["minutes"] == 10
                 assert "고수" in calls[-1] and "22000" in calls[-1]
             r = await client.post(
                 "/chat", json={"request_id": str(uuid4()), "message": "재고"}
@@ -188,14 +198,21 @@ def test_recipe_contract(monkeypatch):
         assert body["max_completion_tokens"] == 300
         shape = body["response_format"]["json_schema"]
         assert shape["strict"] and not shape["schema"]["additionalProperties"]
-        assert set(shape["schema"]["required"]) == set(recipe)
+        assert set(shape["schema"]["required"]) == {"first", "second"}
         return httpx.Response(
             200,
             json={
                 "choices": [
                     {
                         "finish_reason": "stop",
-                        "message": {"content": json.dumps(recipe)},
+                        "message": {
+                            "content": json.dumps(
+                                {
+                                    "first": recipe,
+                                    "second": recipe | {"title": "달걀죽"},
+                                }
+                            )
+                        },
                     }
                 ],
                 "usage": {"completion_tokens": 85},
@@ -211,11 +228,10 @@ def test_recipe_contract(monkeypatch):
     )
     card, usage = asyncio.run(harness.cook_recipe("요리"))
     assert len(calls) == 1 and usage["completion_tokens"] == 85
-    assert card.data == {"recipe": recipe}
-    assert (
-        card.message.startswith("계란밥 · 약 10분")
-        and "추가 재료  없음" in card.message
-    )
+    assert card.data["options"][0]["recipe"] == recipe
+    assert card.data["options"][1]["label"] == "달걀죽"
+    with pytest.raises(harness.ProviderError):
+        harness.recipe_choices([harness.Recipe(**recipe)] * 2)
     for patch in (
         {"minutes": 0},
         {"cook": " "},

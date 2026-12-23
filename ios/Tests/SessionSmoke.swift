@@ -13,7 +13,7 @@ struct SessionSmoke {
     let token = second.access_token
     _ = try await api.data("me", token: token)
     let reply = try await api.stream(
-      ["message": "배고파", "request_id": UUID().uuidString], token: token
+      ["message": "식사 선택", "request_id": UUID().uuidString], token: token
     ) { _ in }
     precondition(reply.type == "meal_selection" && reply.actions.map(\.id) == ["cook", "delivery"])
     _ = try await api.data("food", token: token)

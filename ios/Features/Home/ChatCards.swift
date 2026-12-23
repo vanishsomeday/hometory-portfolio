@@ -1,14 +1,25 @@
 import SwiftUI
 
-enum ChatChoice: String, Identifiable {
-  case meal = "오늘 뭐 먹지"
-  case receipt = "영수증"
-  case stock = "내 살림"
-  case taste = "내 취향"
-  case cook = "집에서 요리"
-  case delivery = "배달로 먹기"
-
+enum ChatChoice: Hashable, Identifiable {
+  case meal, receipt, stock, taste, cook, delivery
+  case option(UUID, Int, String, Int?)
   var id: Self { self }
+  var label: String {
+    switch self {
+    case .meal: "식사 선택"
+    case .receipt: "영수증"
+    case .stock: "내 살림"
+    case .taste: "내 취향"
+    case .cook: "집에서 요리"
+    case .delivery: "배달로 먹기"
+    case .option(_, _, let title, _): title
+    }
+  }
+  static func contextual(_ id: UUID, _ card: Card) -> [Self] {
+    card.options.enumerated().map { index, option in
+      .option(id, index, option.label, option.recipe?.minutes)
+    }
+  }
   static let home: [Self] = [.stock, .taste, .meal, .receipt]
   static let meals: [Self] = [.cook, .delivery]
 
@@ -20,6 +31,8 @@ enum ChatChoice: String, Identifiable {
     case .taste: "slider.horizontal.3"
     case .cook: "frying.pan"
     case .delivery: "bag"
+    case .option(_, let index, _, let minutes):
+      minutes == nil ? "\(index+1).circle" : "fork.knife"
     }
   }
 }
@@ -59,7 +72,11 @@ struct ChoiceGrid: View {
                   }
                   Spacer(minLength: 0)
                 }
-                Text(choice.rawValue).font(.headline).minimumScaleFactor(0.65).lineLimit(2)
+                if case .option(_, _, _, let minutes?) = choice, side >= 110 {
+                  Label("약 \(minutes)분", systemImage: "clock").font(.caption).foregroundStyle(
+                    .secondary)
+                }
+                Text(choice.label).font(.headline).minimumScaleFactor(0.65).lineLimit(2)
               }
               .padding(min(18, side * 0.1))
               .frame(width: side, height: side, alignment: .bottomLeading)
@@ -69,7 +86,7 @@ struct ChoiceGrid: View {
                 in: RoundedRectangle(cornerRadius: min(22, side * 0.16), style: .continuous)
               )
               .contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(choice.rawValue)
+            }.buttonStyle(.plain).accessibilityLabel(choice.label)
           }
         }
       }
