@@ -5,9 +5,12 @@ private struct Lookup<Item: Decodable & Sendable>: Decodable, Sendable {
   let status: String
   let items: [Item]
   let day: String?
+  let confirmed: [String]?
+  let as_of: String?
   var notice: String {
     switch status {
     case "ok": return ""
+    case "snapshot": return "실시간 확인이 어려워 농사로 공개 목록을 표시합니다."
     case "unconfigured": return "서버에 조회용 키가 아직 등록되지 않았어요."
     case "empty": return "조건에 맞는 자료가 없어요."
     default: return "제공기관에 연결하지 못했어요. 잠시 후 다시 시도해 주세요."
@@ -29,7 +32,10 @@ struct MonthlyView: View {
           LabeledContent("이번 주 남은 식비", value: "\((budget-home.spent).formatted())원")
         }
         if let result {
-          if let day = result.day { Text("조회일 · " + day).font(.footnote) }
+          if let day = result.as_of { Text("농사로 목록 기준일 · " + day).font(.footnote) }
+          if let day = result.day, let names = result.confirmed, !names.isEmpty {
+            Text("포털 확인 · " + day + " · " + names.joined(separator: ", ")).font(.footnote)
+          }
           if !result.notice.isEmpty { Text(result.notice) }
           ForEach(result.items, id: \.self) { Text($0) }
         }
@@ -60,7 +66,7 @@ struct MarketView: View {
     let percent: Double
   }
   struct Query: Encodable, Equatable {
-    var day = "", name = "", region = "", variety = "", grade = ""
+    var day = "", name = "", region = "서울", variety = "", grade = ""
     var category = 200
     var grams: Double?
     var amount: Int?

@@ -1,16 +1,21 @@
 """Read-only provider adapters. No personal data in the shared result cache."""
 
 import asyncio
+import json
 import logging
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from statistics import median
 from urllib.parse import quote
 
 import httpx
 from pydantic import BaseModel, Field
 
+MONTHLY = json.loads(
+    Path(__file__).with_name("monthly.json").read_text(encoding="utf-8")
+)
 KEYS = ("DATA_GO_KR_KEY", "FOODSAFETY_KEY", "TMAP_KEY")
 KST = timezone(timedelta(hours=9))
 REGIONS = {
@@ -103,6 +108,8 @@ def unpack(r):
         "00",
         "000",
         "0000",
+        "000000",
+        "00000000",
         "200",
         "NORMAL_SERVICE",
     }:
@@ -118,21 +125,7 @@ def unpack(r):
 
 async def seasonal(client, key, today):
     month = today.strftime("%m")
-    page = await client.get(
-        "https://www.nongsaro.go.kr/mfood/kfi/foodMonth/list",
-        params={"menuId": "PS03599", "month": month, "tabCode": 1},
-    )
-    candidates = list(
-        dict.fromkeys(
-            re.findall(
-                r'<img[^>]+/cms_contents/854/[^>]*title="([가-힣 ]{1,25})"',
-                page.raise_for_status().text,
-            )
-        )
-    )
-    if not candidates:
-        raise ValueError
-    # A name is required by the portal. Confirm the first candidate against this month's public list.
+    candidates = MONTHLY["months"][month]
     r = await client.get(
         "https://apis.data.go.kr/1390803/allbaroFoodMonth/foodList",
         params={
@@ -145,8 +138,14 @@ async def seasonal(client, key, today):
     rows, _ = unpack(r)
     confirmed = [x["fdmtNm"] for x in rows if x.get("fdmtNm") in candidates]
     if not confirmed:
-        return []
-    return list(dict.fromkeys(confirmed + candidates))[:30]
+        raise ValueError
+    return {
+        "status": "ok",
+        "items": list(dict.fromkeys(confirmed + candidates)),
+        "day": today.isoformat(),
+        "confirmed": confirmed,
+        "as_of": MONTHLY["as_of"],
+    }
 
 
 def prices(rows, p, day):
@@ -318,7 +317,7 @@ async def lookup(kind, params):
             elif kind == "KAMIS":
                 items = await retail(client, key, Price(**params), today)
             elif kind == "NONGSARO":
-                items = await public(
+                return await public(
                     today.strftime("%Y-%m"), lambda: seasonal(client, key, today)
                 )
             else:
@@ -337,4 +336,11 @@ async def lookup(kind, params):
         TypeError,
         AttributeError,
     ):
+        if kind == "NONGSARO":
+            return {
+                "status": "snapshot",
+                "items": MONTHLY["months"][today.strftime("%m")],
+                "as_of": MONTHLY["as_of"],
+                "confirmed": [],
+            }
         return {"status": "unavailable", "items": []}

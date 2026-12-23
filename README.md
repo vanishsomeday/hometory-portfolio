@@ -62,3 +62,5 @@ Docker 빌드 컨텍스트는 `backend/`입니다. GitHub Actions의 Verify back
 - 영수증 검토 중 품목별 소매 시세 비교를 열어 조사 지역, 분류, 품종, 등급, 총중량을 확인합니다. 비교 결과는 영수증 합계나 재고를 변경하지 않습니다.
 - 집에서 요리 추천 시 식약처 검색 결과가 있으면 AI가 참고합니다. 메뉴는 매번 재고와 취향을 반영해 AI가 2개 또는 4개 생성합니다.
 - 서버 전용 환경변수는 [식품안전나라](https://www.foodsafetykorea.go.kr/api/newDatasetDetail.do?svc_no=COOKRCP01) `FOODSAFETY_KEY`, [기간별 소매가격](https://www.data.go.kr/data/15156065/openapi.do)과 [이달의 식재료](https://www.data.go.kr/data/15168024/openapi.do) 공통 `DATA_GO_KR_KEY`, [TMAP](https://openapi.sk.com/products/calc?menuSeq=5&svcSeq=4) `TMAP_KEY`입니다. 각 서비스는 개별 활성화됩니다. 키가 없어도 기존 추천과 영수증 저장은 동작합니다.
+
+[농사로 월별 공개 목록](https://www.nongsaro.go.kr/mfood/kfi/foodMonth/list?menuId=PS03599&month=12&tabCode=1)의 재료명과 기준일은 `backend/app/monthly.json`에서 관리합니다. 이달의 첫 후보를 포털에 조회하며 포털에서 확인한 재료명은 화면에 별도로 표시합니다. 포털 장애 시 목록 기준일과 함께 농사로 자료만 표시합니다.
