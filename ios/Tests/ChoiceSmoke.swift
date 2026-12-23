@@ -4,6 +4,10 @@ import SwiftUI
 @main
 struct ChoiceSmoke {
   @MainActor static func main() throws {
+    precondition(FoodInput.validDay("2024-02-29") && !FoodInput.validDay("2025-02-29"))
+    precondition(!FoodInput.validDay("2025-1-01"))
+    precondition(FoodInput.validQuantity(1.001) && !FoodInput.validQuantity(0.0001))
+    precondition(!FoodInput.validQuantity(.infinity) && !FoodInput.validQuantity(1_000_000))
     let sample =
       #"{"version":1,"type":"recipe","state":"ready","message":"두부 간장 소면","actions":[],"data":{"recipe":{"title":"두부 간장 소면","minutes":15,"available":["두부 반 모","소면 1인분","간장 1큰술"],"extra":[],"prepare":"두부를 먹기 좋게 썰어 주세요.","cook":"소면을 삶고 찬물에 헹궈 주세요.","finish":"두부를 얹고 간장에 비벼 주세요."}}}"#
     let recipe = try JSONDecoder().decode(Card.self, from: Data(sample.utf8)).data!.recipe!
@@ -19,11 +23,13 @@ struct ChoiceSmoke {
     precondition(paired.options[1].detail == "타일 닦기")
     let entry = ConversationEntry(question: "청소", reply: paired, index: 1)
     precondition(entry.selected == "욕실 · 타일 닦기" && entry.choices == ["주방", "욕실"])
-    let walk = #"{"version":1,"type":"walk","state":"needs_input","message":"경로","actions":[],"data":{"origin":"비공개","minutes":45}}"#
+    let walk =
+      #"{"version":1,"type":"walk","state":"needs_input","message":"경로","actions":[],"data":{"origin":"비공개","minutes":45}}"#
     let route = try JSONDecoder().decode(Card.self, from: Data(walk.utf8))
     let previous = ConversationEntry(question: "비공개", reply: route, index: nil)
     let encoded = try JSONEncoder().encode(previous)
-    precondition(previous.minutes == 45 && !String(decoding: encoded, as: UTF8.self).contains("비공개"))
+    precondition(
+      previous.minutes == 45 && !String(decoding: encoded, as: UTF8.self).contains("비공개"))
     let single = answer.replacingOccurrences(of: #",{"label":"욕실","detail":"타일 닦기"}"#, with: "")
     let rejected = try JSONDecoder().decode(Card.self, from: Data(single.utf8))
     precondition(rejected.options.isEmpty)

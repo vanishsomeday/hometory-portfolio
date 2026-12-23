@@ -153,3 +153,24 @@ def test_single_model_call_and_replay(monkeypatch):
     )
     assert request("GET", "/jobs/" + key, "test").json()["status"] == "completed"
     assert calls == ["안녕"]
+
+
+def test_recover_stale_request(monkeypatch):
+    from datetime import UTC, datetime, timedelta
+
+    from app import chat
+
+    async def run():
+        async def find(ctx, key):
+            return dict(
+                status="running",
+                request_hash="private",
+                created_at=(datetime.now(UTC) - timedelta(seconds=key)).isoformat(),
+            )
+
+        monkeypatch.setattr(chat, "find", find)
+        recent = await chat.status(30, ctx=None)
+        assert recent["status"] == "running" and "request_hash" not in recent
+        assert (await chat.status(125, ctx=None))["status"] == "failed"
+
+    asyncio.run(run())

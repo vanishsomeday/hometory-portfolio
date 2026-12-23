@@ -161,3 +161,18 @@ def test_stdio_isolation(monkeypatch):
                 await asyncio.gather(worker, return_exceptions=True)
 
     asyncio.run(run())
+
+
+def test_stop_during_mcp_start():
+    from app.bridge import Bridge
+
+    async def run():
+        for _ in range(3):
+            instance = Bridge()
+            worker = asyncio.create_task(instance.run())
+            await asyncio.sleep(0.05)
+            instance.stop()
+            await asyncio.wait_for(worker, timeout=20)
+            assert not instance.ready.is_set() and instance.session is None
+
+    asyncio.run(run())

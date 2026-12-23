@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import time
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -44,6 +45,13 @@ async def status(key: UUID, ctx=Depends(current)):
     if not row:
         raise HTTPException(404, "missing")
     row.pop("request_hash")
+    if (
+        row["status"] == "running"
+        and row.get("created_at")
+        and datetime.now(UTC) - datetime.fromisoformat(row["created_at"])
+        > timedelta(minutes=2)
+    ):
+        row.update(status="failed", error_code="result_unconfirmed")
     return row
 
 
@@ -243,6 +251,15 @@ async def chat(
             message=f"왕복 {details['minutes']}분을 기준으로 주변 공원까지 가는 길과 돌아오는 길을 비교할게요. 출발지를 확인해 주세요.",
         )
     active = options.active_history(body)
+    intent = (
+        food.read_intent(clean, active[-1].kind if active else None)
+        if body.message and not local
+        else None
+    )
+    if intent:
+        budget = intent == "budget"
+        snapshot = await bridge.call(ctx, "get_budget" if budget else "get_inventory")
+        local = food.direct("식비" if budget else "재고", snapshot)
     query = (
         guides.plan(clean)
         if body.message and not local and mode not in ("cook", "delivery")
@@ -310,12 +327,7 @@ async def chat(
             )
         )
     ):
-        budget = clean in (
-            "식비",
-            "가계부",
-            "이번 주 식비",
-        )
-        data = await bridge.call(ctx, "get_budget" if budget else "get_inventory")
+        data = await bridge.call(ctx, "get_inventory")
         local = food.direct(clean, data)
         if not local:
             message = food.prompt(message, data, delivery=mode == "delivery")

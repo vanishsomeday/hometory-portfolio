@@ -132,18 +132,25 @@ final class ChatModel: ObservableObject {
     UserDefaults.standard.removeObject(forKey: pendingKey)
   }
 
+  private var refreshTask: Task<String, Error>?
   private func token() async throws -> String {
     guard let session = active else { throw APIError.http(401) }
     if expires > Date() { return session.access_token }
-    do {
-      let next = try await api.session(
-        "auth/refresh", body: ["refresh_token": session.refresh_token])
-      try accept(next)
-      return next.access_token
-    } catch APIError.http(401) {
-      forget()
-      throw APIError.http(401)
+    if let refreshTask { return try await refreshTask.value }
+    let task = Task { @MainActor in
+      defer { self.refreshTask = nil }
+      do {
+        let next = try await self.api.session(
+          "auth/refresh", body: ["refresh_token": session.refresh_token])
+        try self.accept(next)
+        return next.access_token
+      } catch APIError.http(401) {
+        self.forget()
+        throw APIError.http(401)
+      }
     }
+    refreshTask = task
+    return try await task.value
   }
 
   func restore() async {
@@ -174,7 +181,7 @@ final class ChatModel: ObservableObject {
     do {
       _ = try await token()
       pending = UserDefaults.standard.string(forKey: pendingKey).flatMap(UUID.init(uuidString:))
-      if pending != nil { await recover() }
+      if let id = pending { await recoverResult(id) }
     } catch { issue = error.localizedDescription }
   }
 
@@ -218,9 +225,17 @@ final class ChatModel: ObservableObject {
   }
 
   func recover() async {
-    guard let id = pending else { return }
+    guard !busy, let id = pending else { return }
     busy = true
     defer { busy = false }
+    await recoverResult(id)
+  }
+
+  private func recoverResult(_ id: UUID) async {
+    if turns.contains(where: { $0.id == id }) {
+      dismissPending()
+      return
+    }
     do {
       if let card = try await api.result(id, token: try await token()) {
         turns.append(Turn(id: id, question: "이전 요청", reply: card))
@@ -230,6 +245,9 @@ final class ChatModel: ObservableObject {
       } else {
         issue = "아직 처리 중이에요. 잠시 뒤 결과를 확인해 주세요."
       }
+    } catch APIError.http(404) {
+      dismissPending()
+      issue = "서버에 남은 결과가 없어요. 질문을 다시 보내 주세요."
     } catch APIError.provider {
       dismissPending()
       issue = APIError.provider.localizedDescription

@@ -133,6 +133,21 @@ struct ConversationEntry: Encodable, Sendable {
   }
 }
 
+enum FoodInput {
+  static func validQuantity(_ value: Double) -> Bool {
+    (0.001...999999).contains(value) && (value * 1000).rounded() / 1000 == value
+  }
+  static func validDay(_ raw: String) -> Bool {
+    guard raw.count == 10 else { return false }
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.calendar = Calendar(identifier: .gregorian)
+    formatter.dateFormat = "yyyy-MM-dd"
+    formatter.isLenient = false
+    guard let date = formatter.date(from: raw) else { return false }
+    return formatter.string(from: date) == raw
+  }
+}
 struct TeamAPI {
   static let production = URL(string: "https://ai-team5-api.onrender.com")!
   let base: URL

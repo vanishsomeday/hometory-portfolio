@@ -3,6 +3,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import time
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
@@ -18,7 +19,7 @@ router = APIRouter()
 tasks: set[asyncio.Task] = set()
 Won = Annotated[int, Field(ge=0, le=999999999, strict=True)]
 Name = Annotated[str, Field(min_length=1, max_length=80)]
-Qty = Annotated[float, Field(ge=0.001, le=999999, allow_inf_nan=False)]
+Qty = Annotated[float, Field(ge=0.001, le=999999, allow_inf_nan=False, strict=True)]
 
 
 class Contract(BaseModel):
@@ -305,6 +306,32 @@ def prompt(message, data, *, delivery=False):
     )
 
 
+def read_intent(message, previous=None):
+    """Resolve read-only household questions before generative suggestions."""
+    text = "".join(message.split()).rstrip("?.!~")
+    if re.search(
+        "추천|만들|먹|요리|레시피|보관|세척|관리법|정리|줄이|절약|계획|취소|추가|등록|삭제|수정|어떻게|지난주|저번주|다음주|개월|달|오늘쓴|어제|설정|바꿔",
+        text,
+    ):
+        return None
+    if re.fullmatch(
+        r"(?:그럼)?(?:지금|현재|내)?(?:이번주|주간)?(?:식비예산|식비잔액|식비|가계부|예산)(?:는|가|를|이|은|로|에서)?(?:이번주)?(?:지금까지|총)?(?:얼마나?|잔액|지출|금액)?(?:썼|남았|쓸수있|남아있|사용했|지출했|보여|알려|확인|조회)?(?:줘|해줘|어|지|니|나요|야|인가요|죠|요)?",
+        text,
+    ):
+        return "budget"
+    if previous == "budget" and re.fullmatch(
+        r"(?:그럼|그래서)?(?:잔액은|얼마(?:나)?남았(?:어|지|나요)|얼마썼(?:어|지))",
+        text,
+    ):
+        return "budget"
+    if re.fullmatch(
+        r"(?:그럼)?(?:지금|현재|내|우리집|우리)?(?:냉장고|재고|집에|식재료|남은재료)(?:안에|에는|에|의|는|속|은)?(?:지금|아직)?(?:뭐가|뭐|무엇이|어떤|남은|있는)?(?:재료|식재료|음식|재고)?(?:목록)?(?:가|를|은)?(?:전부|다|좀)?(?:있|남았|남아있|보여|알려|확인|조회)?(?:줘|해줘|지|어|나|니|나요|어요|죠|요)?",
+        text,
+    ):
+        return "inventory"
+    return None
+
+
 def direct(message, data):
     from .harness import card
 
@@ -328,7 +355,13 @@ def direct(message, data):
         return card(
             "budget",
             f"이번 주 식비 {data['spent']:,}원"
-            + (f" · 잔액 {left:,}원" if left is not None else " · 주간 예산 미설정"),
+            + (
+                f" · 예산 초과 {-left:,}원"
+                if left is not None and left < 0
+                else f" · 잔액 {left:,}원"
+                if left is not None
+                else " · 주간 예산 미설정"
+            ),
         )
     return None
 
@@ -336,7 +369,7 @@ def direct(message, data):
 class Consumption(Contract):
     lot: UUID
     request_id: UUID
-    amount: Qty
+    amount: Qty = Field(multiple_of=0.001)
 
 
 @router.post("/food/use")
