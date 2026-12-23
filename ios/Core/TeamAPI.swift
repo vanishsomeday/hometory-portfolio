@@ -47,8 +47,16 @@ struct Card: Decodable, Identifiable {
   let id = UUID()
   let version: Int
   let type, state, message: String
+  struct Recipe: Decodable {
+    let title: String
+    let minutes: Int
+    let available, extra: [String]
+    let prepare, cook, finish: String
+  }
+  struct Details: Decodable { let recipe: Recipe? }
   let actions: [Action]
-  enum CodingKeys: CodingKey { case version, type, state, message, actions }
+  let data: Details?
+  enum CodingKeys: CodingKey { case version, type, state, message, actions, data }
 }
 
 enum APIError: LocalizedError {
