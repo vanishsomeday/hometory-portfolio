@@ -208,3 +208,28 @@ def guide_followup(text):
     return related(text) or bool(
         re.match("왜|며칠|얼마나|언제|어디|그래서|다른 방법|그러면", text)
     )
+
+
+def time_slots(body):
+    """Calculate requested intervals from user-supplied times only."""
+    text = body.message or ""
+    step = re.search(r"(\d+)\s*분씩", text)
+    if not step or not re.search("나눠|나누|계획|순서|일정|시간표|루틴", text):
+        return []
+    width = int(step[1])
+    for q in [text] + [t.question for t in reversed(active_history(body))]:
+        found = re.search(r"(\d+)\s*분(?!\s*씩)", q)
+        if found:
+            total = int(found[1])
+            if not width or not width < total <= 12 * width:
+                return []
+            return [(i, min(i + width, total)) for i in range(0, total, width)]
+    return []
+
+
+def restricted_delivery(body):
+    return bool(
+        re.search(
+            "빼고|제외|없이|없는|안매|맵지|못먹", "".join((body.message or "").split())
+        )
+    )
