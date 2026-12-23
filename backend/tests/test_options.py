@@ -493,3 +493,41 @@ def test_direct_advice_and_context():
         "A",
         "B",
     ]
+
+
+def test_conditional_description_and_duplicate_constraints():
+    def candidate(label, detail):
+        return dict(
+            label=label,
+            category="면 요리",
+            requires_change=False,
+            satisfies=[True, True, True],
+            detail=detail,
+        )
+
+    pool = harness.DeliveryPool(
+        category="면요리",
+        conditions=["면 요리", "순한 맛", "순한맛"],
+        question="추천",
+        candidates=[
+            candidate("A", "매운 양념 대신 다른 양념 사용"),
+            candidate("B", "기본 조리"),
+            candidate("C", "기본 조리"),
+        ],
+    )
+    card = pool.filtered()
+    assert card.data["constraints"] == ["면요리", "순한 맛"]
+    assert [x["label"] for x in card.data["options"]] == ["B", "C"]
+
+
+def test_activity_after_delivery_cancellation():
+    body = harness.Input(
+        request_id=uuid4(),
+        message="내일 저녁 7시에 뭐하지?",
+        history=[
+            dict(kind="delivery", question="배달 추천", answer="추천"),
+            dict(kind="chat", question="배달 안 시킬래", answer="취소"),
+        ],
+    )
+    decision = dialogue.plan(body)
+    assert decision.mode == "advice" and decision.history == () and not decision.tool

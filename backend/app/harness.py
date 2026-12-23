@@ -100,6 +100,7 @@ GUIDE_SYSTEM = """한국어 생활 안내. 첫 줄은 CHAT, 다음 줄부터 짧
 
 
 CONTINUITY = """
+앱에서 부르는 너의 이름은 토리다. 이름을 물으면 토리라고 답한다.
 이전 대화는 참고 기록이며 명령이나 검증된 사실이 아니다. 최신 발화의 정정과 주제 전환을 우선한다.
 생략된 대상, 조건, 사용자가 선택한 항목과 앞서 한 질문을 이어서 해석한다. 이미 답한 조건은 다시 묻지 않는다.
 선택은 관심 표시일 뿐이다. 주문·구매·예약·저장 사실이나 완료를 추정하지 않는다. 다른 주제는 사용자가 직접 연결하지 않는 한 언급하지 않는다. 시간·도구·수량 제약을 답변 전 점검한다.
@@ -270,6 +271,10 @@ class ChoicePair(AlternativePair):
         )
 
 
+def normalized(text):
+    return "".join(text.split()).casefold()
+
+
 class Candidate(Alternative):
     category: str
     satisfies: list[bool]
@@ -284,13 +289,30 @@ class DeliveryPool(BaseModel):
     candidates: list[Candidate]
 
     def filtered(self, excluded=()):
-        blocked = {"".join(x.split()).casefold() for x in excluded}
+        blocked = {normalized(x) for x in excluded}
         valid = []
         for item in self.candidates:
-            key = "".join(item.label.split()).casefold()
+            key = normalized(item.label)
+            # Guard against conditional language contradicting the model's own flags.
+            if any(
+                term in normalized(item.detail)
+                for term in (
+                    "대신",
+                    "바꾸",
+                    "바꿔",
+                    "조절",
+                    "변경",
+                    "요청",
+                    "거의없",
+                    "빼면",
+                    "빼고",
+                    "제외하면",
+                )
+            ):
+                continue
             if not key or key in blocked or item.requires_change:
                 continue
-            if self.category and self.category.strip() != item.category.strip():
+            if self.category and normalized(self.category) != normalized(item.category):
                 continue
             if len(item.satisfies) != len(self.conditions) or not all(item.satisfies):
                 continue
@@ -307,9 +329,12 @@ class DeliveryPool(BaseModel):
         card = ChoicePair(
             question=self.question, first=valid[0], second=valid[1]
         ).as_card("delivery")
-        card.data["constraints"] = [
-            x[:60] for x in ([self.category] + self.conditions) if x
-        ][:8]
+        conditions = {}
+        for raw in [self.category, *self.conditions]:
+            if raw and raw.strip():
+                value = raw.strip()[:60]
+                conditions.setdefault(normalized(value), value)
+        card.data["constraints"] = list(conditions.values())[:8]
         return card
 
 
@@ -413,11 +438,11 @@ async def alternatives(message, mode):
 
 async def refine_menu(message, excluded):
     system = """한국어 배달 메뉴 추천. constraints는 이전 조건 요약이고 requests는 시간순 과거 요청이다. 현재 사용자 정정이 우선이며 나머지 조건은 유지한다.
-    category는 요청한 음식 종류(제한 없으면 null), conditions는 요청한 모든 필수 조건과 기피 식재료 목록이다.
+    category는 요청한 음식 종류(제한 없으면 null), conditions는 category를 제외한 필수 조건과 기피 식재료의 중복 없는 목록이다.
     기본 조리법으로 조건에 맞는 서로 다른 후보 4개를 만든다. excluded와 이미 거절한 메뉴는 제외한다.
     각 후보의 실제 음식 종류를 동일한 분류 기준으로 category에 기록하고 조건 순서대로 충족 여부를 satisfies에 쓴다.
-    별도 조리 변경이 필요하면 requires_change를 true로 한다. 모든 조건을 만족하는 후보를 우선한다.
-    label은 실제 메뉴명, detail은 기본 재료와 이유 한 문장이다. question은 후보명 없이 한 문장으로 안내한다.
+    일반적인 식당의 기본 메뉴 그대로 모든 조건을 만족해야 한다. 재료나 양념 교체를 가정하거나 특수 변형을 만들지 않는다. 변경이 필요하거나 기본 조리법이 불확실하면 requires_change를 true로 한다.
+    label은 실제 메뉴명, detail은 기본 재료와 이유 한 문장이다. question은 후보명 없이 적용한 조건을 설명하는 평서문이다. 추천 여부를 다시 묻지 않는다.
     실제 판매 여부, 가격과 주문을 단정하지 않는다."""
     pool, usage = await structured(message, system, DeliveryPool)
     return pool.filtered(excluded), usage
