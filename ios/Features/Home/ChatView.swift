@@ -11,12 +11,30 @@ struct ChatView: View {
   @Environment(\.scenePhase) private var scenePhase
 
   @State private var selected: [UUID: Int] = [:]
+  let listen: Bool
+  let startTyping: Bool
+  @State private var started = false
+  @State private var reviewing = false
+  @State private var dismissedVoice = false
+  init(
+    model: ChatModel, settingsOpen: Bool, initial: String = "", listen: Bool = false,
+    keyboard: Bool = false
+  ) {
+    self.model = model
+    self.settingsOpen = settingsOpen
+    self.listen = listen
+    self.startTyping = keyboard || !initial.isEmpty
+    _text = State(initialValue: initial)
+  }
   @State private var shortcuts = false
   @State private var cooking = false
 
   private var choices: [ChatChoice] {
-    guard !focus, speech.phase == .idle, !model.busy, model.pending == nil else { return [] }
-    if shortcuts || model.turns.isEmpty { return ChatChoice.home }
+    guard !focus, !reviewing, speech.phase == .idle, !model.busy, model.pending == nil
+    else { return [] }
+    if shortcuts { return ChatChoice.home }
+    guard text.isEmpty else { return [] }
+    if model.turns.isEmpty { return ChatChoice.home }
     if let turn = model.turns.last, !turn.reply.options.isEmpty {
       return selected[turn.id] == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
     }
@@ -29,14 +47,14 @@ struct ChatView: View {
       VStack(spacing: 12) {
         ScrollViewReader { proxy in
           ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
+            LazyVStack(alignment: .leading, spacing: 18) {
               if model.turns.isEmpty && !model.busy {
-                Text("오늘의 살림").font(.system(size: 27, weight: .bold)).frame(
+                Text("토리에게 물어보세요").font(.system(size: 27, weight: .bold)).frame(
                   maxWidth: .infinity, alignment: .leading)
               }
               ForEach(model.turns) { turn in
                 Text(turn.question).fontWeight(.medium).padding(12)
-                  .background(Color(white: 0.94), in: RoundedRectangle(cornerRadius: 16))
+                  .background(Color.apricot.opacity(0.22), in: RoundedRectangle(cornerRadius: 16))
                   .frame(maxWidth: .infinity, alignment: .trailing)
                 if let index = selected[turn.id], turn.reply.options.indices.contains(index) {
                   let option = turn.reply.options[index]
@@ -88,6 +106,7 @@ struct ChatView: View {
               Color.clear.frame(height: 1).id("end")
             }.padding(.horizontal, 22).padding(.top, 20)
           }.scrollDismissesKeyboard(.interactively)
+            .onAppear { if !model.turns.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: model.turns.count) {
               if let last = model.turns.last, last.reply.data?.recipe != nil {
                 proxy.scrollTo(last.id, anchor: .top)
@@ -105,6 +124,47 @@ struct ChatView: View {
             }
             .onChange(of: focus) { if focus { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: model.partial) { proxy.scrollTo("end") }
+        }
+        if speech.phase != .idle || reviewing {
+          VStack(spacing: 16) {
+            HStack {
+              Text(reviewing ? "보낼 내용 확인" : "음성으로 추가").font(.title3.bold())
+              Spacer()
+              Button {
+                dismissedVoice = true
+                speech.cancel()
+                reviewing = false
+              } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+              }.accessibilityLabel("음성 입력 닫기")
+            }
+            if speech.phase != .idle {
+              Image(systemName: "waveform").font(.title).foregroundStyle(Color.apricot)
+            }
+            Text(text.isEmpty ? "말씀해 주세요" : text).font(.headline).lineLimit(3).frame(
+              maxWidth: .infinity, minHeight: 54
+            ).background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10))
+            if reviewing {
+              HStack {
+                Button("직접 수정") {
+                  reviewing = false
+                  focus = true
+                }.houseAction(primary: false)
+                Button("보내기") {
+                  reviewing = false
+                  submit(text)
+                }.houseAction().disabled(model.busy || model.pending != nil || text.count > 400)
+              }
+            } else {
+              Button {
+                speech.stop()
+              } label: {
+                Image(systemName: "stop.fill").foregroundStyle(.white).frame(width: 50, height: 50)
+                  .background(Color.apricot, in: Circle())
+              }.accessibilityLabel("녹음 끝내기")
+            }
+          }.padding(.horizontal, 20).padding(.bottom, 10).background(
+            .white, in: RoundedRectangle(cornerRadius: 28))
         }
         if !choices.isEmpty {
           ChoiceGrid(choices: choices, space: geometry.size, select: choose)
@@ -147,13 +207,14 @@ struct ChatView: View {
           Button {
             if speech.phase == .idle {
               focus = false
+              dismissedVoice = false
               speech.start(draft: $text)
             } else {
               speech.stop()
             }
           } label: {
             Image(systemName: speech.phase == .idle ? "mic.fill" : "stop.circle.fill")
-              .font(.title2).foregroundStyle(speech.phase == .idle ? Color.black : Color.red)
+              .font(.title2).foregroundStyle(speech.phase == .idle ? Color.apricot : Color.red)
               .frame(width: 44, height: 44).contentShape(Rectangle())
           }
           .accessibilityLabel(speech.phase == .idle ? "음성 입력 시작" : "음성 입력 중지")
@@ -172,7 +233,7 @@ struct ChatView: View {
         }.padding(.leading, model.turns.isEmpty ? 20 : 6).padding(.trailing, 10).padding(
           .vertical, 3
         ).frame(minHeight: 50)
-          .background(Color(white: 0.88), in: RoundedRectangle(cornerRadius: 25))
+          .raised(25)
           .padding(.horizontal, 20).padding(.bottom, 8)
         if text.count > 400 { Text("400자 이하로 입력해 주세요.").font(.caption) }
       }
@@ -180,7 +241,24 @@ struct ChatView: View {
     .sheet(item: $panel) { page in
       FoodView(model: model, initial: page)
     }
-    .onChange(of: focus) { if focus { speech.cancel() } }
+    .onAppear {
+      guard !started else { return }
+      started = true
+      if listen { speech.start(draft: $text) } else if startTyping { focus = true }
+    }
+    .onChange(of: speech.phase) { before, after in
+      if after == .idle && !dismissedVoice && before != .preparing && !focus
+        && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      {
+        reviewing = true
+      }
+    }
+    .onChange(of: focus) {
+      if focus {
+        reviewing = false
+        speech.cancel()
+      }
+    }
     .onChange(of: settingsOpen) { if settingsOpen { speech.cancel() } }
     .onChange(of: scenePhase) {
       if scenePhase == .background || (scenePhase == .inactive && speech.phase == .listening) {
@@ -216,6 +294,7 @@ struct ChatView: View {
   }
 
   private func submit(_ value: String) {
+    reviewing = false
     shortcuts = false
     focus = false
     speech.cancel()

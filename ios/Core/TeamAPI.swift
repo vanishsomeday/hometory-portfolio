@@ -42,23 +42,23 @@ struct SessionStore {
   func clear() { SecItemDelete(query as CFDictionary) }
 }
 
-struct Card: Decodable, Identifiable {
-  struct Action: Decodable, Identifiable { let id, label: String }
+struct Card: Codable, Identifiable {
+  struct Action: Codable, Identifiable { let id, label: String }
   let id = UUID()
   let version: Int
   let type, state, message: String
-  struct Recipe: Decodable {
+  struct Recipe: Codable {
     let title: String
     let minutes: Int
     let available, extra: [String]
     let prepare, cook, finish: String
   }
-  struct Option: Decodable {
+  struct Option: Codable {
     let label: String
     let recipe: Recipe?
     let detail: String?
   }
-  struct Details: Decodable {
+  struct Details: Codable {
     let recipe: Recipe?
     let options: [Option]?
   }
@@ -69,7 +69,7 @@ struct Card: Decodable, Identifiable {
     else { return [] }
     return list
   }
-  struct Source: Decodable, Identifiable {
+  struct Source: Codable, Identifiable {
     let chunk_id: UUID
     var id: UUID { chunk_id }
     let publisher, title, excerpt, url: String

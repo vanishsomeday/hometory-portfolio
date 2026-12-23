@@ -82,10 +82,10 @@ struct ChoiceGrid: View {
               .frame(width: side, height: side, alignment: .bottomLeading)
               .foregroundStyle(primary ? Color.white : Color.primary)
               .background(
-                primary ? Color(white: 0.10) : Color(white: 0.94),
+                primary ? Color(red: 251 / 255, green: 148 / 255, blue: 80 / 255) : Color.white,
                 in: RoundedRectangle(cornerRadius: min(22, side * 0.16), style: .continuous)
               )
-              .contentShape(Rectangle())
+              .shadow(color: Color.orange.opacity(0.14), radius: 5, y: 2).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(choice.label)
           }
         }
@@ -144,7 +144,8 @@ struct GuideSources: View {
           Text("근거 문단 \(sources.count)개").font(.subheadline.bold())
           Spacer()
           Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.bold())
-        }.frame(minHeight: 44).contentShape(Rectangle())
+        }.frame(minHeight: 44).shadow(color: Color.orange.opacity(0.14), radius: 5, y: 2)
+          .contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityValue(expanded ? "펼쳐짐" : "접힘")
       if expanded {
         ForEach(sources) { source in
