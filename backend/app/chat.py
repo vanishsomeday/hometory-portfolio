@@ -165,7 +165,9 @@ async def work(uid, token, body, q):
         reason = "tool_unavailable"
     except harness.ProviderError as exc:
         reason = str(exc)
-    except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError):
+    except ValueError:
+        reason = "invalid_model_output"
+    except (httpx.HTTPError, TimeoutError, KeyError, TypeError):
         pass
     state = "completed" if result else "failed"
     try:
