@@ -28,3 +28,7 @@ PATH="$PWD/backend/.venv/bin:$PATH" bash ios/Tests/smoke.sh
 Docker 빌드 컨텍스트는 `backend/`입니다. GitHub Actions의 Verify backend는 수동 실행하며 배포하지 않습니다. 후속 개발은 기능별 브랜치와 검토를 거쳐 main에 병합합니다.
 
 [구조와 구현 현황](docs/development.md)
+
+## 서버 구성
+
+[인증·채팅 API](docs/api.md)는 서버 환경변수 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 사용합니다. 모델 연결 시 `OPENAI_API_KEY`와 `OPENAI_MODEL`을 설정합니다. 테스트는 외부 계정과 모델을 호출하지 않습니다. 스키마는 `supabase/migrations`에서 관리합니다. Render Free는 backend를 루트로 Dockerfile을 빌드하며 자동 배포는 꺼져 있습니다.

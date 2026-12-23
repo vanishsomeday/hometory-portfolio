@@ -1,0 +1,183 @@
+import asyncio
+import hashlib
+import json
+import os
+import time
+from uuid import UUID
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
+
+from . import harness
+from .session import current
+
+router = APIRouter()
+jobs = "/rest/v1/jobs"
+tasks: set[asyncio.Task] = set()
+
+
+def event(name, data):
+    return "event: " + name + "\ndata: " + json.dumps(data, ensure_ascii=False) + "\n\n"
+
+
+async def find(ctx, key):
+    uid, client = ctx
+    r = await client.get(
+        jobs,
+        params={
+            "user_id": f"eq.{uid}",
+            "request_key": f"eq.{key}",
+            "kind": "eq.chat",
+            "select": "request_hash,status,result,error_code,created_at",
+        },
+    )
+    r.raise_for_status()
+    return next(iter(r.json()), None)
+
+
+@router.get("/jobs/{key}")
+async def status(key: UUID, ctx=Depends(current)):
+    row = await find(ctx, key)
+    if not row:
+        raise HTTPException(404, "missing")
+    row.pop("request_hash")
+    return row
+
+
+async def work(uid, token, body, q):
+    from .session import database
+
+    start = time.monotonic()
+    usage = {}
+    result = None
+    reason = "model_unavailable"
+    try:
+        text = ""
+        kind = "chat"
+        async with asyncio.timeout(50):
+            async for name, value in harness.generate(body.message):
+                if name == "kind":
+                    kind = value
+                elif name == "usage":
+                    usage = value
+                else:
+                    text += value
+                    q.put_nowait(event("text_delta", {"text": value}))
+        result = harness.card(kind, text.strip()).model_dump()
+    except harness.ProviderError as exc:
+        reason = str(exc)
+    except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError):
+        pass
+    state = "completed" if result else "failed"
+    try:
+        async with database(token) as client:
+            r = await client.patch(
+                jobs,
+                params={
+                    "user_id": f"eq.{uid}",
+                    "request_key": f"eq.{body.request_id}",
+                    "status": "eq.running",
+                },
+                headers={"Prefer": "return=representation"},
+                json={
+                    "result": result,
+                    "status": state,
+                    "completed_at": "now",
+                    "error_code": None if result else reason,
+                },
+            )
+            r.raise_for_status()
+            row = r.json()[0]
+            q.put_nowait(
+                event("component", result)
+                if result
+                else event("error", {"code": reason})
+            )
+            q.put_nowait(event("completed", {"status": state}))
+            await client.post(
+                "/rest/v1/ai_usage_logs",
+                json={
+                    "user_id": str(uid),
+                    "job_id": row["id"],
+                    "provider": "openai",
+                    "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+                    "input_tokens": usage.get("prompt_tokens"),
+                    "output_tokens": usage.get("completion_tokens"),
+                    "latency_ms": int((time.monotonic() - start) * 1000),
+                    "status": state,
+                },
+            )
+    except (httpx.HTTPError, ValueError, IndexError, KeyError):
+        q.put_nowait(event("error", {"code": "result_unconfirmed"}))
+    finally:
+        q.put_nowait(None)
+
+
+@router.post("/chat")
+async def chat(body: harness.Input, ctx=Depends(current)):
+    uid, client = ctx
+    q = asyncio.Queue()
+    q.put_nowait(event("progress", {"request_id": str(body.request_id)}))
+    local = harness.local(body)
+    if local:
+        q.put_nowait(event("component", local.model_dump()))
+        q.put_nowait(event("completed", {"status": "completed"}))
+        q.put_nowait(None)
+    else:
+        digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+
+        async def replay(row):
+            if row["request_hash"] != digest:
+                raise HTTPException(409, "different_body")
+            if row["status"] == "running":
+                raise HTTPException(409, "running")
+            if row["result"]:
+                q.put_nowait(
+                    event(
+                        "component",
+                        harness.Card.model_validate(row["result"]).model_dump(),
+                    )
+                )
+            else:
+                q.put_nowait(event("error", {"code": row["error_code"]}))
+            q.put_nowait(event("completed", {"status": row["status"]}))
+            q.put_nowait(None)
+
+        existing = await find(ctx, body.request_id)
+        if existing:
+            await replay(existing)
+        else:
+            if not os.getenv("OPENAI_API_KEY"):
+                raise HTTPException(503, "model_unconfigured")
+            r = await client.post(
+                jobs,
+                json={
+                    "user_id": str(uid),
+                    "kind": "chat",
+                    "request_key": str(body.request_id),
+                    "request_hash": digest,
+                    "status": "running",
+                },
+            )
+            if r.status_code == 409:
+                existing = await find(ctx, body.request_id)
+                if not existing:
+                    raise HTTPException(409, "running")
+                await replay(existing)
+            elif "chat_limit" in r.text:
+                raise HTTPException(429, "daily_limit")
+            else:
+                r.raise_for_status()
+                token = client.headers["Authorization"].split(" ", 1)[1]
+                task = asyncio.create_task(work(uid, token, body, q))
+                tasks.add(task)
+                task.add_done_callback(tasks.discard)
+
+    async def stream():
+        while (line := await q.get()) is not None:
+            yield line
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
+    )
