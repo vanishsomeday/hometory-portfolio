@@ -91,6 +91,10 @@ struct FoodView: View {
                   }
                   Button(home.pending == nil ? "영수증 등록" : "영수증 이어서 확인") { page = .receipt }
                 }
+                Section("생활 정보") {
+                  NavigationLink("이달의 식재료") { MonthlyView(model:model,home:home) }
+                  NavigationLink("공원 산책 코스") { WalkingView(model:model) }
+                }
                 Section("보유 재료 · 눌러서 사용 기록") {
                   if home.stock.isEmpty { Text("등록한 재료가 없어요.") }
                   ForEach(home.stock) { x in
@@ -326,6 +330,9 @@ struct ReceiptView: View {
           LabeledContent("품목 금액") {
             TextField("할인 후 합계 (원)", value: $line.amount, format: .number.grouping(.never))
               .keyboardType(.numberPad)
+          }
+          if line.food {
+            NavigationLink("소매 시세 비교") { MarketView(model:model,line:line,day:form.day ?? "") }
           }
           Toggle("식비로 계산", isOn: $line.food)
           Toggle("재고에 등록", isOn: $line.stock)
