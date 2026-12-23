@@ -17,8 +17,9 @@ def decision_args(**overrides):
             related_turns=[],
             exclude_previous=False,
             use_recipe_sources=False,
-            minutes=None,
-            interval=None,
+            total_minutes=None,
+            method_change_quote="",
+            interval_minutes=None,
             origin="",
             topics=[],
             explain=False,
@@ -76,7 +77,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             cook,
             cook,
             cook | dict(tool="delivery", related_turns=[0]),
-            dict(tool="prepare_walk", origin="서울시청", minutes=30),
+            dict(tool="prepare_walk", origin="서울시청", total_minutes=30),
         ]
     )
     current = {
@@ -507,7 +508,7 @@ def test_insufficient_candidates_keep_context():
             "question": "Q",
             "explain": False,
         },
-        {"tool": "prepare_walk", "origin": "A", "minutes": "30"},
+        {"tool": "prepare_walk", "origin": "A", "total_minutes": "30"},
     ],
 )
 def test_reject_untrusted_arguments(action):
@@ -534,7 +535,10 @@ def test_usage_and_private_context(monkeypatch):
         assert "비공개" not in message and "거울" in message
         return schema(
             **decision_args(
-                tool="timed_plan", request="거울 청소", minutes=10, interval=5
+                tool="timed_plan",
+                request="거울 청소",
+                total_minutes=10,
+                interval_minutes=5,
             )
         ), dict(prompt_tokens=50, completion_tokens=20)
 
@@ -559,3 +563,23 @@ def test_recall_without_reopening_tools():
         **decision_args(tool="none", request="선택 확인", answer="우동을 골랐어요.")
     ).resolve()
     assert action.response.render().message == "우동을 골랐어요."
+
+
+@pytest.mark.parametrize(
+    "message,quote,method",
+    [
+        ("면으로", "", "delivery"),
+        ("다른 면", "직접 만들래", "delivery"),
+        ("이젠 직접 만들래", "직접 만들래", "cook"),
+    ],
+)
+def test_method_switch_evidence(message, quote, method):
+    body = harness.Input(
+        request_id=uuid4(),
+        message=message,
+        history=[dict(kind="delivery", question="주문", answer="추천")],
+    )
+    decision = dialogue.Decision(
+        **decision_args(tool="cook", request="추천", method_change_quote=quote)
+    )
+    assert decision.resolve(body).tool == method
