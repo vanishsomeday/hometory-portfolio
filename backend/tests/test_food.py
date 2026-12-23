@@ -175,7 +175,7 @@ def test_food_routes(monkeypatch):
                 "/chat", json={"request_id": str(uuid4()), "message": "재고"}
             )
             assert "미조리" in r.text and len(calls) == 3
-            assert tools == ["get_inventory", "get_budget", "get_inventory"]
+            assert tools == ["get_inventory"] * 3
 
     asyncio.run(run())
 
@@ -195,10 +195,10 @@ def test_recipe_contract(monkeypatch):
     def respond(req):
         body = json.loads(req.content)
         calls.append(body)
-        assert body["max_completion_tokens"] == 300
+        assert body["max_completion_tokens"] == 700
         shape = body["response_format"]["json_schema"]
         assert shape["strict"] and not shape["schema"]["additionalProperties"]
-        assert set(shape["schema"]["required"]) == {"first", "second"}
+        assert set(shape["schema"]["required"]) == {"first", "second", "more"}
         return httpx.Response(
             200,
             json={
@@ -210,6 +210,7 @@ def test_recipe_contract(monkeypatch):
                                 {
                                     "first": recipe,
                                     "second": recipe | {"title": "달걀죽"},
+                                    "more": None,
                                 }
                             )
                         },

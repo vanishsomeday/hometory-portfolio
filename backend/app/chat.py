@@ -153,7 +153,11 @@ async def chat(
     clean = message.rstrip(" .!?")
     sources = []
     mode = options.route(body)
-    query = guides.plan(clean) if body.message and not local else None
+    query = (
+        guides.plan(clean)
+        if body.message and not local and mode not in ("cook", "delivery")
+        else None
+    )
     if query is not None:
         sources = await guides.retrieve(ctx, query)
         if not sources or guides.quick_lookup(clean):
@@ -197,15 +201,13 @@ async def chat(
             )
         )
     ):
-        budget = mode == "delivery" or clean in (
+        budget = clean in (
             "식비",
             "가계부",
             "이번 주 식비",
         )
         data = await bridge.call(ctx, "get_budget" if budget else "get_inventory")
         local = food.direct(clean, data)
-        if not local and mode == "cook":
-            local = options.pantry(body, data)
         if not local:
             message = food.prompt(message, data)
     if local:

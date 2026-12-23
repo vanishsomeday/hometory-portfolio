@@ -2,66 +2,31 @@ import asyncio
 import json
 from uuid import uuid4
 
+import httpx
 import pytest
 
 from app import harness, options
 from app.bridge import bridge
-from app.chat import chat
+from app.main import app
 
 
 def question(text):
     return harness.Input(message=text, request_id=uuid4())
 
 
-def home(*ingredients):
-    return {
-        "stock": [{"name": n, "quantity": 1, "unit": "보유분"} for n in ingredients],
-        "preferences": {},
-        "spent": 0,
-    }
-
-
-def test_prompt_and_cook_show_actual_dishes(monkeypatch):
-    pantry = home("두부", "계란", "즉석밥", "간장", "소면 (미조리)")
-
-    async def inventory(ctx, name):
-        assert name == "get_inventory"
-        return pantry
-
-    monkeypatch.setattr(bridge, "call", inventory)
-
-    async def run():
-        for body in (
-            question("오늘 뭐 먹지?"),
-            question("배고파"),
-            harness.Input(action="cook", request_id=uuid4()),
-        ):
-            response = await chat(body, ctx=(uuid4(), None))
-            text = "".join([s async for s in response.body_iterator])
-            card = json.loads(text.split("event: component\ndata: ")[1].splitlines()[0])
-            assert not card["actions"] and "recipe" not in card["data"]
-            items = card["data"]["options"]
-            assert len({x["label"] for x in items}) == len(items) == 4
-            assert all(
-                x["label"] == x["recipe"]["title"] and x["recipe"]["finish"]
-                for x in items
-            )
-        pantry["stock"] = [
-            x for x in pantry["stock"] if x["name"] not in ("즉석밥", "소면 (미조리)")
-        ]
-        pair = options.pantry(question("오늘 뭐 먹지?"), pantry)
-        assert len(pair.data["options"]) == 2
-        assert all("소면" not in x["recipe"]["available"] for x in pair.data["options"])
-        pantry["preferences"]["avoid"] = "두부"
-        assert options.pantry(question("오늘 뭐 먹지?"), pantry) is None
-
-    asyncio.run(run())
-
-
 @pytest.mark.parametrize(
     "text,mode",
     [
         ("오늘 뭐 먹지?", "cook"),
+        ("배고파", "cook"),
+        ("저메추", "cook"),
+        ("냉장고 보관법 알려줘", None),
+        ("배달로 먹기", "delivery"),
+        ("집에서 요리", "cook"),
+        ("재고로 메뉴 4개 추천해줘", "cook"),
+        ("배고픈데 배달 뭐 시켜?", "delivery"),
+        ("냉장고에 뭐 있어?", None),
+        ("두부 먹어도 돼?", "advice"),
         ("두부 빼고 저녁 메뉴 추천", "cook"),
         ("배달로 뭐 시켜?", "delivery"),
         ("어떤 청소 도구를 살까?", "advice"),
@@ -72,8 +37,6 @@ def test_prompt_and_cook_show_actual_dishes(monkeypatch):
 def test_question_intent(text, mode):
     body = question(text)
     assert options.route(body) == mode
-    if text != "오늘 뭐 먹지?":
-        assert options.pantry(body, home("두부", "계란", "간장", "소면")) is None
 
 
 def test_alternatives(monkeypatch):
@@ -88,3 +51,145 @@ def test_alternatives(monkeypatch):
     monkeypatch.setattr(harness, "structured", generate)
     card, _ = asyncio.run(harness.alternatives("청소 어떻게 할까?", "advice"))
     assert [x["label"] for x in card.data["options"]] == ["주방", "욕실"]
+
+
+def test_live_context_per_request_and_model_selected_count(monkeypatch):
+    """Use real FastAPI routing and provider payloads, with only I/O replaced."""
+    uid = str(uuid4())
+    jobs = {}
+    calls = []
+    current = {
+        "stock": [
+            {"name": n, "quantity": 1, "unit": "보유분"}
+            for n in ("두부", "계란", "간장", "소면 (미조리)", "즉석밥")
+        ],
+        "preferences": {},
+        "spent": 0,
+    }
+
+    async def read(ctx, name):
+        assert str(ctx[0]) == uid
+        assert name == "get_inventory"
+        return current
+
+    def upstream(req):
+        path = req.url.path
+        if path.endswith("/user"):
+            return httpx.Response(
+                200, json={"id": uid, "app_metadata": {"team5": True}}
+            )
+        if path.endswith("/ai_usage_logs"):
+            return httpx.Response(201)
+        if path.endswith("/jobs"):
+            if req.method == "POST":
+                row = json.loads(req.content)
+                jobs[row["request_key"]] = row | {"id": str(uuid4())}
+                return httpx.Response(201)
+            key = req.url.params["request_key"][3:]
+            if req.method == "PATCH":
+                jobs[key].update(json.loads(req.content))
+            return httpx.Response(200, json=[jobs[key]] if key in jobs else [])
+        assert path == "/v1/chat/completions"
+        payload = json.loads(req.content)
+        calls.append(payload["messages"][1]["content"])
+        name = payload["response_format"]["json_schema"]["name"]
+
+        def option(index):
+            label = f"모델 응답 {len(calls)}-{index}"
+            if name == "DeliveryMenu":
+                return {"label": label, "detail": "배달 안내"}
+            assert name == "RecipeMenu"
+            return dict(
+                title=label,
+                minutes=15,
+                available=["재료"],
+                extra=[],
+                prepare="준비",
+                cook="조리",
+                finish="담기",
+            )
+
+        body = {"first": option(1), "second": option(2), "more": None}
+        if len(calls) in (1, 4):
+            body["more"] = {"first": option(3), "second": option(4)}
+        if name == "DeliveryMenu":
+            body["question"] = "배달 메뉴를 고르세요"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"finish_reason": "stop", "message": {"content": json.dumps(body)}}
+                ]
+            },
+        )
+
+    factory = httpx.AsyncClient
+
+    def mock_client(**kwargs):
+        return factory(transport=httpx.MockTransport(upstream), **kwargs)
+
+    monkeypatch.setattr(bridge, "call", read)
+    monkeypatch.setattr(httpx, "AsyncClient", mock_client)
+    monkeypatch.setenv("SUPABASE_URL", "https://db.invalid")
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "mock")
+    monkeypatch.setenv("OPENAI_API_KEY", "mock")
+
+    async def run():
+        async with factory(
+            transport=httpx.ASGITransport(app=app),
+            base_url="https://test.invalid",
+            headers={"Authorization": "Bearer mock"},
+        ) as c:
+
+            async def ask(body, expected):
+                r = await c.post("/chat", json=body)
+                card = json.loads(
+                    r.text.split("event: component\ndata: ")[1].splitlines()[0]
+                )
+                choices = card["data"]["options"]
+                assert [item["label"] for item in choices] == [
+                    f"모델 응답 {len(calls)}-{i + 1}" for i in range(expected)
+                ]
+                return card
+
+            original = {"message": "오늘 뭐 먹지?", "request_id": str(uuid4())}
+            local = await c.post(
+                "/chat", json=original, headers={"X-Local-Only": "true"}
+            )
+            assert local.status_code == 409 and not calls
+            first = await ask(original, 4)
+            assert len(calls) == 1 and "소면" in calls[0]
+            assert await ask(original, 4) == first and len(calls) == 1
+            current["stock"] = [{"name": "감자", "quantity": 3, "unit": "개"}]
+            current["preferences"] = {
+                "likes": "담백한 맛",
+                "avoid": "고수",
+                "tools": "냄비",
+                "weekly": 8000,
+            }
+            current["spent"] = 1500
+            await ask(original | {"request_id": str(uuid4())}, 2)
+            await ask({"request_id": str(uuid4()), "action": "cook"}, 2)
+            await ask({"request_id": str(uuid4()), "action": "delivery"}, 4)
+            assert len(calls) == 4
+            for prompt in calls[1:]:
+                assert "소면" not in prompt
+                assert all(
+                    word in prompt
+                    for word in ("감자", "담백한 맛", "고수", "냄비", "6500")
+                )
+
+    asyncio.run(run())
+
+
+def test_bad_model_output_is_not_replaced_with_preset_recipes(monkeypatch):
+    async def fail(*args):
+        raise harness.ProviderError("model_unavailable")
+
+    monkeypatch.setattr(harness, "structured", fail)
+    with pytest.raises(harness.ProviderError):
+        asyncio.run(harness.cook_recipe("오늘 뭐 먹지?"))
+    with pytest.raises(harness.ProviderError):
+        harness.distinct(["같은 이름", "같은이름"])
+    with pytest.raises(harness.ProviderError):
+        harness.distinct(["A", "B", "C"])
