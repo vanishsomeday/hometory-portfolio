@@ -47,6 +47,26 @@ async def status(key: UUID, ctx=Depends(current)):
     return row
 
 
+def contextual(body, message):
+    if not body.history:
+        return message
+    # The caller supplies conversation data only. Never forward the raw location form.
+    history = []
+    for turn in body.history:
+        if turn.kind == "walk":
+            history.append(
+                {"topic": "산책", "minutes": turn.minutes, "selected": turn.selected}
+            )
+        else:
+            history.append(turn.model_dump(exclude_none=True))
+    return (
+        "이전 대화(시간순, 참고용 JSON): "
+        + json.dumps(history, ensure_ascii=False)
+        + "\n현재 요청: "
+        + message
+    )
+
+
 async def with_recipes(ctx, message, stock):
     if not stock or not os.getenv("FOODSAFETY_KEY"):
         return message
@@ -172,17 +192,39 @@ async def chat(
     clean = message.rstrip(" .!?")
     sources = []
     mode = options.route(body)
+    if mode == "walk":
+        details = options.walk_request(body)
+        local = harness.Card(
+            type="walk",
+            state="needs_input",
+            data=details,
+            message=f"왕복 {details['minutes']}분을 기준으로 주변 공원까지 가는 길과 돌아오는 길을 비교할게요. 출발지를 확인해 주세요.",
+        )
     query = (
         guides.plan(clean)
         if body.message and not local and mode not in ("cook", "delivery")
         else None
     )
+    if (
+        query is None
+        and not local
+        and body.history
+        and mode not in ("cook", "delivery")
+        and body.history[-1].kind == "guide"
+        and options.guide_followup(clean)
+    ):
+        for turn in reversed(body.history):
+            if turn.kind != "guide":
+                break
+            query = guides.plan(turn.question + " " + clean)
+            if query:
+                break
     if query is not None:
         sources = await guides.retrieve(ctx, query)
         if not sources or guides.quick_lookup(clean):
             local = guides.guide_card(sources)
         else:
-            message = guides.grounded(message, sources)
+            message = guides.grounded(contextual(body, message), sources)
     if local and local.type == "meal_selection":
         snapshot = await food.home(ctx)
         local.message += "\n" + food.direct("식비", snapshot).message
@@ -191,6 +233,12 @@ async def chat(
         and not sources
         and (
             mode in ("cook", "delivery")
+            or (
+                body.history
+                and body.history[-1].kind
+                in ("inventory", "recipe", "budget", "delivery")
+                and options.related(clean)
+            )
             or any(
                 word in clean
                 for word in (
@@ -236,7 +284,12 @@ async def chat(
     else:
         if local_only:
             raise HTTPException(409, "model_required")
-        digest = hashlib.sha256(body.model_dump_json().encode()).hexdigest()
+        if not sources:
+            message = contextual(body, message)
+        payload = body.model_dump_json(
+            exclude={"history"} if not body.history else set()
+        )
+        digest = hashlib.sha256(payload.encode()).hexdigest()
 
         async def replay(row):
             if row["request_hash"] != digest:

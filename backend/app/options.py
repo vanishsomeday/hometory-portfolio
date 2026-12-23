@@ -3,7 +3,7 @@
 import re
 
 
-def route(body):
+def classify(body):
     if body.action:
         return body.action
     text = "".join((body.message or "").split()).rstrip("?!~.")
@@ -14,7 +14,7 @@ def route(body):
         text,
     )
     wants = re.search(
-        "추천|뭐|무엇|어떤|만들|고르|해먹|먹기|뽑아|제안|할까|가능|골라|시키|시켜|먹을만|할수있|먹을까|먹고싶|먹을래|먹을지|먹지|뭘|정해|메뉴좀|레시피|비교|해줄래",
+        "추천|뭐|무엇|어떤|만들|고르|해먹|먹기|뽑아|제안|할까|가능|골라|시키|시킬|시켜|먹을만|할수있|먹을까|먹고싶|먹을래|먹을지|먹지|뭘|정해|메뉴좀|레시피|비교|해줄래",
         text,
     )
     hungry = re.search(
@@ -30,7 +30,7 @@ def route(body):
             "먹|요리|메뉴|레시피|만들|추천", text
         ):
             return None
-        if re.search("배달|시켜|시키", text) and not re.search(
+        if re.search("배달|시켜|시키|시킬", text) and not re.search(
             "배달말고|배달없이|배달빼고", text
         ):
             return "delivery"
@@ -41,3 +41,129 @@ def route(body):
     ) or (body.message or "").endswith("?"):
         return "advice"
     return None
+
+
+def walk_request(body):
+    if body.action:
+        return None
+    raw = (body.message or "").strip(" .?!")
+    text = "".join(raw.split())
+    previous = body.history[-1] if body.history else None
+    follow = previous and previous.kind == "walk"
+    minutes = re.search(r"(?:(\d{1,2})시간)?(?:(\d{1,3})분)", text)
+    hours = re.search(r"(\d{1,2})시간(반)?", text)
+    start = re.search(
+        r"(?:^|출발지[는:]?\s*|출발은\s*)([가-힣a-zA-Z0-9 ]{1,45}?)(?:에서|부터|으로 출발| 출발)",
+        raw,
+    )
+    place = re.search(
+        r"([가-힣A-Za-z0-9]+(?:역|공원|시청|광장|학교|정류장|도서관|아파트)(?:\s*\d+번\s*출구)?)",
+        raw,
+    )
+    if re.search(
+        "산책말고|산책안|산책은됐|날씨|산책후|산책하고먹|산책준비물|산책할때|산책의효과",
+        text,
+    ):
+        return None
+    requested = re.search(
+        "산책|걷기코스|도보(경로|코스|루트)|걸을만한|걷기좋은|걸을곳", text
+    )
+    if not requested and not (
+        follow
+        and (
+            re.fullmatch(
+                r"(?:왕복|한|약)?\d+(?:시간|분)(?:반|\d+분)?(?:으로|정도|으로해줘|만|으로바꿔줘)?",
+                text,
+            )
+            or (
+                (place or start or "현재위치" in text)
+                and not re.search("맛집|배달|먹|식사|버스|지하철|주차|요리", text)
+            )
+            or re.search("더짧게|더길게|다른코스|다른경로|다른루트", text)
+        )
+    ):
+        return None
+    target = previous.minutes if follow and previous.minutes else 30
+    if minutes:
+        target = int(minutes[1] or 0) * 60 + int(minutes[2])
+    elif hours:
+        target = int(hours[1]) * 60 + (30 if hours[2] else 0)
+    elif "반시간" in text:
+        target = 30
+    elif "더짧게" in text:
+        target = max(5, target - 10)
+    elif "더길게" in text:
+        target = min(240, target + 10)
+    origin = place[1] if place else start[1].strip() if start else ""
+    if (
+        origin in ("집", "여기", "근처", "집근처", "집 근처", "현재 위치")
+        or "현재위치" in text
+    ):
+        origin = ""
+    return {"minutes": max(5, min(240, target)), "origin": origin[:100]}
+
+
+def route(body):
+    if body.action:
+        return body.action
+    if walk_request(body):
+        return "walk"
+    text = "".join((body.message or "").split()).rstrip("?!~.")
+    base = classify(body)
+    if re.search("보관법|세척법|교차오염|해동법|식중독|먹어도", text):
+        return base
+    if re.search("배달말고|배달빼고|배달없이|집에서요리|직접해먹|직접만들어먹", text):
+        return "cook"
+    if re.search(
+        "배달시킬|배달시키|배달로먹|배달로해|^배달(로)?$|시켜먹", text
+    ) and not re.search("얼마|지출|주문내역|싫|안시|말까말", text):
+        return "delivery"
+    if not body.history:
+        return base
+    last = body.history[-1]
+    if (
+        (last.selected or last.choices)
+        and re.search(
+            r"^([1-4]번|첫번째|두번째|그걸로|그거로)|어떻게(해|만들|주문)|자세히|이유|왜",
+            text,
+        )
+        and not re.search("빼고|말고|제외|다른", text)
+    ):
+        return None
+    for turn in reversed(body.history):
+        if turn.kind != "chat":
+            last = turn
+            break
+        if not (
+            related(turn.question) or re.search("왜|자세히|주문|[1-4]번", turn.question)
+        ):
+            break
+    if last.kind in ("delivery", "recipe", "meal_selection") and not re.search(
+        "청소|산책|일정|날씨|세탁|보관|가계부|얼마썼|재고조회|먹었|어떻게만들|조리법|만드는법|왜|이유|자세히|설명|몇번|뭐있|어디서|어떻게주문",
+        text,
+    ):
+        if re.search("배달|시켜|시키|시킬", text):
+            return "delivery"
+        if re.search("집에서|해먹|직접요리|요리할|재료로|레시피", text):
+            return "cook"
+        if base == "cook" or re.search(
+            "면으로|면종류|덜매운|매운|맵지|덜맵|면요리|국물|매콤|더싼|저렴|비싼|원(이하|안|미만)|다른(거|걸|메뉴)|빼고|제외|말고|한식|중식|일식|양식|채식|시원한|따뜻한",
+            text,
+        ):
+            return "delivery" if last.kind == "delivery" else "cook"
+    return base
+
+
+def related(text):
+    return bool(
+        re.search(
+            "그거|그걸|그중|그럼|그건|이거|아까|첫째|둘째|번째|번은|번으로|저거|거기|대신|다시|더 |또 |어떻게|얼마",
+            text,
+        )
+    )
+
+
+def guide_followup(text):
+    return related(text) or bool(
+        re.match("왜|며칠|얼마나|언제|어디|그래서|다른 방법|그러면", text)
+    )

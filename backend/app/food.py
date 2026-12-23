@@ -304,7 +304,15 @@ def prompt(message, data):
 def direct(message, data):
     from .harness import card
 
-    if message in ("냉장고", "재고", "냉장고에 뭐 있어", "재고 보여줘", "집에 뭐 있어"):
+    if message in (
+        "냉장고",
+        "재고",
+        "냉장고에 뭐 있어",
+        "냉장고에 뭐 있지",
+        "냉장고에 뭐가 있지",
+        "재고 보여줘",
+        "집에 뭐 있어",
+    ):
         lines = [
             s["name"]
             + (" · 보유" if s["unit"] == "보유분" else f" · {s['quantity']}{s['unit']}")

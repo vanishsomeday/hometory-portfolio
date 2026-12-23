@@ -10,7 +10,7 @@ struct ChatView: View {
   @StateObject private var speech = ChatSpeech()
   @Environment(\.scenePhase) private var scenePhase
 
-  @State private var selected: [UUID: Int] = [:]
+  @State private var walk: ChatModel.Turn?
   let listen: Bool
   let startTyping: Bool
   @State private var started = false
@@ -34,11 +34,11 @@ struct ChatView: View {
     else { return [] }
     if shortcuts { return ChatChoice.home }
     guard text.isEmpty else { return [] }
-    if model.turns.isEmpty { return ChatChoice.home }
-    if let turn = model.turns.last, !turn.reply.options.isEmpty {
-      return selected[turn.id] == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
+    if model.conversation.isEmpty { return ChatChoice.home }
+    if let turn = model.conversation.last, !turn.reply.options.isEmpty {
+      return turn.selected == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
     }
-    let ids = Set(model.turns.last?.reply.actions.map(\.id) ?? [])
+    let ids = Set(model.conversation.last?.reply.actions.map(\.id) ?? [])
     return ids == ["cook", "delivery"] ? ChatChoice.meals : []
   }
 
@@ -48,15 +48,15 @@ struct ChatView: View {
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-              if model.turns.isEmpty && !model.busy {
+              if model.conversation.isEmpty && !model.busy {
                 Text("토리에게 물어보세요").font(.system(size: 27, weight: .bold)).frame(
                   maxWidth: .infinity, alignment: .leading)
               }
-              ForEach(model.turns) { turn in
+              ForEach(model.conversation) { turn in
                 Text(turn.question).fontWeight(.medium).padding(12)
                   .background(Color.apricot.opacity(0.22), in: RoundedRectangle(cornerRadius: 16))
                   .frame(maxWidth: .infinity, alignment: .trailing)
-                if let index = selected[turn.id], turn.reply.options.indices.contains(index) {
+                if let index = turn.selected, turn.reply.options.indices.contains(index) {
                   let option = turn.reply.options[index]
                   VStack(alignment: .leading, spacing: 12) {
                     if let recipe = option.recipe {
@@ -65,12 +65,12 @@ struct ChatView: View {
                       Text(option.label).font(.title3.bold())
                       Text(option.detail ?? "").textSelection(.enabled)
                     }
-                    if turn.id == model.turns.last?.id {
+                    if turn.id == model.conversation.last?.id {
                       Button {
                         focus = false
                         speech.cancel()
                         shortcuts = false
-                        selected[turn.id] = nil
+                        model.select(nil, for: turn.id)
                       } label: {
                         Label("다른 후보 보기", systemImage: "square.grid.2x2").font(.subheadline.bold())
                           .frame(minHeight: 44)
@@ -79,13 +79,21 @@ struct ChatView: View {
                   }.id(turn.id)
                 } else if turn.reply.type == "recipe", let recipe = turn.reply.data?.recipe {
                   RecipeCard(recipe: recipe).id(turn.id)
-                } else if !turn.reply.options.isEmpty && turn.id != model.turns.last?.id {
+                } else if !turn.reply.options.isEmpty && turn.id != model.conversation.last?.id {
                   Text(turn.reply.options.map(\.label).joined(separator: " · ")).foregroundStyle(
                     .secondary)
                 } else {
                   Text(turn.reply.message).font(
                     turn.reply.type == "meal_selection" ? .title3.bold() : .body
                   ).textSelection(.enabled)
+                }
+                if turn.reply.type == "walk" {
+                  if let summary = turn.walkSummary { Text(summary).font(.headline) }
+                  Button {
+                    walk = turn
+                  } label: {
+                    Label("실제 산책 경로 보기", systemImage: "figure.walk").houseAction()
+                  }
                 }
                 if let sources = turn.reply.sources, !sources.isEmpty {
                   GuideSources(sources: sources)
@@ -106,16 +114,17 @@ struct ChatView: View {
               Color.clear.frame(height: 1).id("end")
             }.padding(.horizontal, 22).padding(.top, 20)
           }.scrollDismissesKeyboard(.interactively)
-            .onAppear { if !model.turns.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: model.turns.count) {
-              if let last = model.turns.last, last.reply.data?.recipe != nil {
+            .onAppear { if !model.conversation.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: model.conversation.count) {
+              if let last = model.conversation.last, last.reply.type == "walk" { walk = last }
+              if let last = model.conversation.last, last.reply.data?.recipe != nil {
                 proxy.scrollTo(last.id, anchor: .top)
               } else {
                 proxy.scrollTo("end", anchor: .bottom)
               }
             }
-            .onChange(of: selected) {
-              if let last = model.turns.last, selected[last.id] != nil {
+            .onChange(of: model.conversation.last?.selected) {
+              if let last = model.conversation.last, last.selected != nil {
                 proxy.scrollTo(last.id, anchor: .top)
               }
             }
@@ -185,7 +194,7 @@ struct ChatView: View {
           ).font(.caption)
         }
         HStack(spacing: 4) {
-          if !model.turns.isEmpty && !model.busy && model.pending == nil {
+          if !model.conversation.isEmpty && !model.busy && model.pending == nil {
             Button {
               let close = shortcuts && !focus && speech.phase == .idle
               speech.cancel()
@@ -230,13 +239,23 @@ struct ChatView: View {
               speech.phase != .idle || model.busy || model.pending != nil || text.count > 400
                 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
-        }.padding(.leading, model.turns.isEmpty ? 20 : 6).padding(.trailing, 10).padding(
+        }.padding(.leading, model.conversation.isEmpty ? 20 : 6).padding(.trailing, 10).padding(
           .vertical, 3
         ).frame(minHeight: 50)
           .raised(25)
           .padding(.horizontal, 20).padding(.bottom, 8)
         if text.count > 400 { Text("400자 이하로 입력해 주세요.").font(.caption) }
       }
+    }
+    .sheet(item: $walk) { turn in
+      NavigationStack {
+        WalkingView(
+          model: model, origin: turn.id == model.conversation.last?.id ? model.lastOrigin : "",
+          minutes: turn.walkMinutes ?? turn.reply.data?.minutes ?? 30
+        ) { summary, minutes, origin in
+          model.recordWalk(summary, minutes: minutes, origin: origin, id: turn.id)
+        }.toolbar { Button("닫기") { walk = nil } }
+      }.presentationDetents([.large])
     }
     .sheet(item: $panel) { page in
       FoodView(model: model, initial: page)
@@ -281,9 +300,10 @@ struct ChatView: View {
     case .taste: panel = .taste
     case .meal: submit("식사 선택")
     case .option(let id, let index, _, _):
-      guard let turn = model.turns.last, turn.id == id, turn.reply.options.indices.contains(index)
+      guard let turn = model.conversation.last, turn.id == id,
+        turn.reply.options.indices.contains(index)
       else { return }
-      selected[id] = index
+      model.select(index, for: id)
     case .cook, .delivery:
       Task {
         cooking = choice == .cook

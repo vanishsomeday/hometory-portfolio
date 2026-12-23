@@ -7,6 +7,36 @@ final class ChatModel: ObservableObject {
     let id: UUID
     let question: String
     let reply: Card
+    var selected: Int?
+    var walkSummary: String?
+    var walkMinutes: Int?
+    var context: ConversationEntry {
+      ConversationEntry(
+        question: question, reply: reply, index: selected, walk: walkSummary, minutes: walkMinutes)
+    }
+  }
+  @Published private var firstTurn = 0
+  var conversation: ArraySlice<Turn> { turns.dropFirst(firstTurn) }
+  @Published var conversationID = UUID()
+  func startConversation() {
+    guard !busy, pending == nil else { return }
+    firstTurn = turns.count
+    lastOrigin = ""
+    conversationID = UUID()
+    issue = nil
+    persistJournal()
+  }
+  func select(_ index: Int?, for id: UUID) {
+    guard !busy, let last = turns.last, last.id == id else { return }
+    turns[turns.count - 1].selected = index
+    persistJournal()
+  }
+  func recordWalk(_ summary: String, minutes: Int, origin: String, id: UUID) {
+    guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
+    if turns.last?.id == id { lastOrigin = origin }
+    turns[index].walkSummary = summary
+    turns[index].walkMinutes = minutes
+    persistJournal()
   }
   @Published private(set) var signedIn = false
   @Published private(set) var busy = false
@@ -24,6 +54,7 @@ final class ChatModel: ObservableObject {
   private struct Journal: Codable {
     var turns: [Turn]
     var reminders: [Reminder]
+    var firstTurn: Int?
   }
   @Published var reminders: [Reminder] = []
   private var journalURL: URL?
@@ -46,6 +77,7 @@ final class ChatModel: ObservableObject {
       let journal = try? JSONDecoder().decode(Journal.self, from: bytes)
     {
       turns = journal.turns
+      firstTurn = min(turns.count, max(0, journal.firstTurn ?? 0))
       reminders = journal.reminders
     }
   }
@@ -54,10 +86,19 @@ final class ChatModel: ObservableObject {
     do {
       try FileManager.default.createDirectory(
         at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-      try JSONEncoder().encode(Journal(turns: turns, reminders: reminders)).write(
+      try JSONEncoder().encode(
+        Journal(
+          turns: turns.map { turn in
+            guard turn.reply.type == "walk" else { return turn }
+            var safe = turn
+            safe.walkSummary = nil
+            return safe
+          }, reminders: reminders, firstTurn: firstTurn)
+      ).write(
         to: url, options: [.atomic, .completeFileProtection])
     } catch { issue = "이 기기에 토리로그와 달력을 저장할 수 없어요." }
   }
+  private(set) var lastOrigin = ""
   private var active: UserSession?
   private var expires = Date.distantPast
   private let api: TeamAPI
@@ -82,8 +123,10 @@ final class ChatModel: ObservableObject {
     active = nil
     signedIn = false
     partial = ""
+    lastOrigin = ""
     journalURL = nil
     reminders = []
+    firstTurn = 0
     turns = []
     pending = nil
     UserDefaults.standard.removeObject(forKey: pendingKey)
@@ -209,8 +252,23 @@ final class ChatModel: ObservableObject {
       let access = try await token()
       pending = id
       UserDefaults.standard.set(id.uuidString, forKey: pendingKey)
-      let card = try await api.stream(body, token: access) { self.partial += $0 }
-      turns.append(Turn(id: id, question: text, reply: card))
+      let history = conversation.suffix(8).map(\.context)
+      let card = try await api.stream(body, token: access, history: history) { self.partial += $0 }
+      if card.type == "walk" {
+        if let origin = card.data?.origin, !origin.isEmpty {
+          lastOrigin = origin
+        } else if text.contains("현재") || text.contains("근처") || text.contains("여기") {
+          lastOrigin = ""
+        }
+        let clean = Card(
+          version: card.version, type: card.type, state: card.state, message: card.message,
+          sources: card.sources, actions: card.actions,
+          data: .init(minutes: card.data?.minutes, origin: nil, recipe: nil, options: nil))
+        turns.append(Turn(id: id, question: "산책 경로 추천", reply: clean))
+      } else {
+        lastOrigin = ""
+        turns.append(Turn(id: id, question: text, reply: card))
+      }
       persistJournal()
       dismissPending()
       return true

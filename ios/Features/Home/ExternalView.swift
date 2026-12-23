@@ -204,6 +204,29 @@ struct WalkingView: View {
   struct Trip: Decodable, Sendable {
     let name, origin: String
     let minutes, meters: Int
+    let outbound, inbound: [String]?
+    let outMeters, backMeters: Int?
+  }
+  let onSelect: (String, Int, String) -> Void
+  init(
+    model: ChatModel, origin: String = "", minutes: Int = 30,
+    onSelect: @escaping (String, Int, String) -> Void = { _, _, _ in }
+  ) {
+    self.model = model
+    _origin = State(initialValue: origin)
+    _minutes = State(initialValue: minutes)
+    self.onSelect = onSelect
+  }
+  @State private var expanded: Int?
+  @ViewBuilder private func directions(_ label: String, _ meters: Int?, _ steps: [String]?)
+    -> some View
+  {
+    Text(label + (meters.map { " · " + $0.formatted() + "m" } ?? "")).font(.headline)
+    if let steps, !steps.isEmpty {
+      ForEach(steps.indices, id: \.self) { j in Text("\(j+1). " + steps[j]) }
+    } else {
+      Text("이 구간의 상세 안내가 제공되지 않았어요.")
+    }
   }
   struct Query: Encodable {
     let origin: String
@@ -243,13 +266,29 @@ struct WalkingView: View {
       ForEach(trips.indices, id: \.self) { i in
         let x = trips[i]
         Section(i == 0 ? "목표 시간에 가장 가까운 코스" : "다른 코스") {
-          Text(x.origin + " → " + x.name + " → " + x.origin)
-          Text("약 \(x.minutes)분 · \(x.meters.formatted())m").font(.headline)
+          DisclosureGroup(
+            isExpanded: Binding(
+              get: { expanded == i },
+              set: { open in
+                expanded = open ? i : nil
+                if open { onSelect("\(x.name) 왕복 약 \(x.minutes)분 · \(x.meters)m", minutes, origin) }
+              })
+          ) {
+            directions("가는 길", x.outMeters, x.outbound)
+            directions("돌아오는 길", x.backMeters, x.inbound)
+          } label: {
+            VStack(alignment: .leading) {
+              Text(x.origin + " → " + x.name + " → " + x.origin)
+              Text("약 \(x.minutes)분 · \(x.meters.formatted())m").font(.headline)
+              Text("구간별 길 안내").font(.caption)
+            }
+          }
         }
       }
     }.navigationTitle("TMAP 공원 산책").disabled(busy).onDisappear { location.cancel() }
   }
   private func clear() {
+    expanded = nil
     info = ""
     trips = []
   }

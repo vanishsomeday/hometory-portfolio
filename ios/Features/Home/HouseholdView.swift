@@ -125,13 +125,22 @@ struct HouseholdView: View {
             }.accessibilityLabel("돌아가기")
             Text("토리와 이야기").font(.headline)
             Spacer()
+            Button {
+              model.startConversation()
+              draft = ""
+              voice = false
+              typing = false
+            } label: {
+              Image(systemName: "square.and.pencil").frame(width: 40, height: 44)
+            }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 대화")
             Button("토리로그") {
               page = .log
               chat = false
             }.font(.subheadline.bold())
           }.padding(.trailing, 20)
           ChatView(
-            model: model, settingsOpen: false, initial: draft, listen: voice, keyboard: typing)
+            model: model, settingsOpen: false, initial: draft, listen: voice, keyboard: typing
+          ).id(model.conversationID)
         }.background(Color.paper.ignoresSafeArea()).preferredColorScheme(.light).tint(.black)
       }
   }
@@ -506,6 +515,9 @@ struct LogDetail: View {
           }.frame(maxWidth: .infinity, alignment: .leading).padding().background(
             Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10))
           Text(turn.reply.message).textSelection(.enabled)
+          if let selected = turn.selected, turn.reply.options.indices.contains(selected) {
+            Text("선택 · " + turn.reply.options[selected].label).font(.headline)
+          }
           ForEach(turn.reply.options.indices, id: \.self) { i in
             let option = turn.reply.options[i]
             DisclosureGroup(option.label) {

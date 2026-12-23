@@ -59,6 +59,8 @@ struct Card: Codable, Identifiable {
     let detail: String?
   }
   struct Details: Codable {
+    var minutes: Int? = nil
+    var origin: String? = nil
     let recipe: Recipe?
     let options: [Option]?
   }
@@ -101,6 +103,32 @@ enum APIError: LocalizedError {
     case .storage: "기기에서 세션을 저장하지 못했어요."
     case .provider: "AI 응답을 받지 못했어요. 지출과 재고는 그대로예요."
     default: "서버 응답을 확인할 수 없어요."
+    }
+  }
+}
+
+struct ConversationEntry: Encodable, Sendable {
+  let question, answer, kind: String
+  let choices: [String]
+  let selected: String?
+  let minutes: Int?
+  init(question: String, reply: Card, index: Int?, walk: String? = nil, minutes: Int? = nil) {
+    func clipped(_ text: String, limit: Int) -> String { String(text.unicodeScalars.prefix(limit)) }
+    kind = reply.type
+    self.question = kind == "walk" ? "산책 경로 요청" : clipped(question, limit: 400)
+    answer = clipped(reply.message, limit: 350)
+    choices = reply.options.map { clipped($0.label, limit: 60) }
+    self.minutes = minutes ?? reply.data?.minutes
+    if let index, reply.options.indices.contains(index) {
+      let option = reply.options[index]
+      var detail = option.detail ?? ""
+      if let recipe = option.recipe {
+        detail = (recipe.available + recipe.extra + [recipe.prepare, recipe.cook, recipe.finish])
+          .joined(separator: " · ")
+      }
+      selected = clipped(option.label + " · " + detail, limit: 450)
+    } else {
+      selected = walk.map { clipped($0, limit: 450) }
     }
   }
 }
@@ -166,10 +194,25 @@ struct TeamAPI {
     return job.result
   }
 
-  func stream(_ body: [String: String], token: String, delta: @MainActor (String) -> Void)
+  func stream(
+    _ body: [String: String], token: String, history: [ConversationEntry] = [],
+    delta: @MainActor (String) -> Void
+  )
     async throws -> Card
   {
     var req = try request("chat", token: token, body: body)
+    if !history.isEmpty {
+      struct Prompt: Encodable {
+        let request_id: String
+        let message, action: String?
+        let history: [ConversationEntry]
+      }
+      guard let id = body["request_id"] else { throw APIError.invalid }
+      req.httpBody = try JSONEncoder().encode(
+        Prompt(
+          request_id: id, message: body["message"], action: body["action"],
+          history: Array(history.suffix(8))))
+    }
     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
     let (bytes, res) = try await URLSession.shared.bytes(for: req)
     try validate(res)

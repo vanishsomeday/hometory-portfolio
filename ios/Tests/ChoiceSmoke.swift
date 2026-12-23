@@ -17,6 +17,13 @@ struct ChoiceSmoke {
     let paired = try JSONDecoder().decode(Card.self, from: Data(answer.utf8))
     precondition(ChatChoice.contextual(paired.id, paired).map(\.label) == ["주방", "욕실"])
     precondition(paired.options[1].detail == "타일 닦기")
+    let entry = ConversationEntry(question: "청소", reply: paired, index: 1)
+    precondition(entry.selected == "욕실 · 타일 닦기" && entry.choices == ["주방", "욕실"])
+    let walk = #"{"version":1,"type":"walk","state":"needs_input","message":"경로","actions":[],"data":{"origin":"비공개","minutes":45}}"#
+    let route = try JSONDecoder().decode(Card.self, from: Data(walk.utf8))
+    let previous = ConversationEntry(question: "비공개", reply: route, index: nil)
+    let encoded = try JSONEncoder().encode(previous)
+    precondition(previous.minutes == 45 && !String(decoding: encoded, as: UTF8.self).contains("비공개"))
     let single = answer.replacingOccurrences(of: #",{"label":"욕실","detail":"타일 닦기"}"#, with: "")
     let rejected = try JSONDecoder().decode(Card.self, from: Data(single.utf8))
     precondition(rejected.options.isEmpty)
