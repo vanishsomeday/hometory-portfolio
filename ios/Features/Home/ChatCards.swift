@@ -1,0 +1,114 @@
+import SwiftUI
+
+enum ChatChoice: String, Identifiable {
+  case meal = "오늘 뭐 먹지"
+  case receipt = "영수증"
+  case stock = "내 살림"
+  case taste = "내 취향"
+  case cook = "집에서 요리"
+  case delivery = "배달로 먹기"
+
+  var id: Self { self }
+  static let home: [Self] = [.stock, .taste, .meal, .receipt]
+  static let meals: [Self] = [.cook, .delivery]
+
+  var symbol: String {
+    switch self {
+    case .meal: "fork.knife"
+    case .receipt: "receipt"
+    case .stock: "refrigerator"
+    case .taste: "slider.horizontal.3"
+    case .cook: "frying.pan"
+    case .delivery: "bag"
+    }
+  }
+}
+
+struct ChoiceGrid: View {
+  let choices: [ChatChoice]
+  let space: CGSize
+  let select: (ChatChoice) -> Void
+
+  static func side(_ space: CGSize, count: Int) -> CGFloat {
+    let rows = CGFloat(count / 2)
+    return max(
+      44,
+      min(
+        (space.width - 40 - 12) / 2,
+        (space.height - 174 - (rows - 1) * 12) / rows))
+  }
+
+  var body: some View {
+    let side = Self.side(space, count: choices.count)
+    VStack(spacing: 12) {
+      ForEach(0..<(choices.count / 2), id: \.self) { row in
+        HStack(spacing: 12) {
+          ForEach(0..<2, id: \.self) { column in
+            let choice = choices[row * 2 + column]
+            let primary = choice == .meal || choice == .cook
+            Button {
+              select(choice)
+            } label: {
+              VStack(alignment: .leading, spacing: 4) {
+                if side >= 88 {
+                  HStack {
+                    Image(systemName: choice.symbol).font(
+                      .system(size: side < 125 ? 21 : 28, weight: .medium))
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.footnote.bold()).opacity(0.55)
+                  }
+                  Spacer(minLength: 0)
+                }
+                Text(choice.rawValue).font(.headline).minimumScaleFactor(0.65).lineLimit(2)
+              }
+              .padding(min(18, side * 0.1))
+              .frame(width: side, height: side, alignment: .bottomLeading)
+              .foregroundStyle(primary ? Color.white : Color.primary)
+              .background(
+                primary ? Color(white: 0.10) : Color(white: 0.94),
+                in: RoundedRectangle(cornerRadius: min(22, side * 0.16), style: .continuous)
+              )
+              .contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(choice.rawValue)
+          }
+        }
+      }
+    }.frame(maxWidth: .infinity)
+  }
+}
+
+struct RecipeCard: View {
+  let recipe: Card.Recipe
+  var body: some View {
+    VStack(alignment: .leading, spacing: 16) {
+      HStack(alignment: .firstTextBaseline) {
+        Text(recipe.title).font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
+        Spacer()
+        Label("약 \(recipe.minutes)분", systemImage: "clock").font(.subheadline).fixedSize()
+      }
+      Divider()
+      ingredients("보유 재료", recipe.available)
+      ingredients("추가 재료", recipe.extra)
+      Divider()
+      Text("만드는 법").font(.headline)
+      ForEach(Array([recipe.prepare, recipe.cook, recipe.finish].enumerated()), id: \.offset) {
+        index, step in
+        HStack(alignment: .top, spacing: 10) {
+          Text("\(index+1)").font(.caption.bold()).foregroundStyle(.white)
+            .frame(width: 23, height: 23).background(Color(white: 0.15), in: Circle())
+          Text(step).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        }
+      }
+    }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
+      .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 20))
+      .textSelection(.enabled)
+  }
+
+  private func ingredients(_ title: String, _ list: [String]) -> some View {
+    VStack(alignment: .leading, spacing: 5) {
+      Text(title).font(.subheadline.bold()).foregroundStyle(.secondary)
+      Text(list.isEmpty ? "없음" : list.joined(separator: " · ")).fixedSize(
+        horizontal: false, vertical: true)
+    }
+  }
+}

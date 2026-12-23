@@ -1,0 +1,42 @@
+import SwiftUI
+
+// Run with TeamAPI.swift and ChatCards.swift on macOS. No live API calls.
+@main
+struct ChoiceSmoke {
+  @MainActor static func main() throws {
+    let sample =
+      #"{"version":1,"type":"recipe","state":"ready","message":"두부 간장 소면","actions":[],"data":{"recipe":{"title":"두부 간장 소면","minutes":15,"available":["두부 반 모","소면 1인분","간장 1큰술"],"extra":[],"prepare":"두부를 먹기 좋게 썰어 주세요.","cook":"소면을 삶고 찬물에 헹궈 주세요.","finish":"두부를 얹고 간장에 비벼 주세요."}}}"#
+    let recipe = try JSONDecoder().decode(Card.self, from: Data(sample.utf8)).data!.recipe!
+    precondition(recipe.minutes == 15)
+    let old = #"{"version":1,"type":"recipe","state":"ready","message":"이전 답변","actions":[]}"#
+    let legacy = try JSONDecoder().decode(Card.self, from: Data(old.utf8))
+    precondition(legacy.data == nil)
+    precondition(ChatChoice.meals.count == 2 && ChatChoice.home.count == 4)
+    for size in [
+      CGSize(width: 320, height: 450), CGSize(width: 393, height: 700),
+      CGSize(width: 430, height: 760), CGSize(width: 740, height: 275),
+    ] {
+      for group in [ChatChoice.meals, ChatChoice.home] {
+        let side = ChoiceGrid.side(size, count: group.count)
+        let height = side * CGFloat(group.count / 2) + (group.count == 4 ? 12 : 0)
+        precondition(side * 2 + 12 <= size.width - 40 && height + 150 <= size.height)
+        if size.width == 393 { precondition(side * 2 + 12 == 353) }
+        print(Int(size.width), group.count, side, height)
+      }
+    }
+    if CommandLine.arguments.count == 2 {
+      _ = NSApplication.shared
+      let screen = CGSize(width: 393, height: 700)
+      let preview = HStack(alignment: .top, spacing: 0) {
+        ChoiceGrid(choices: ChatChoice.home, space: screen) { _ in }.frame(width: 393)
+        ChoiceGrid(choices: ChatChoice.meals, space: screen) { _ in }.frame(width: 393)
+        RecipeCard(recipe: recipe).frame(width: 349).padding(.horizontal, 22)
+      }.padding(.vertical, 16).background(Color.white).environment(\.colorScheme, .light)
+      let renderer = ImageRenderer(content: preview)
+      guard let image = renderer.cgImage,
+        let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+      else { throw APIError.invalid }
+      try png.write(to: URL(fileURLWithPath: CommandLine.arguments[1]))
+    }
+  }
+}

@@ -56,17 +56,19 @@ async def work(uid, token, body, q, message):
         text = ""
         kind = "chat"
         async with asyncio.timeout(50):
-            async for name, value in harness.generate(message):
-                if name == "kind":
-                    kind = {"cook": "recipe", "delivery": "delivery"}.get(
-                        body.action, value
-                    )
-                elif name == "usage":
-                    usage = value
-                else:
-                    text += value
-                    q.put_nowait(event("text_delta", {"text": value}))
-        result = harness.card(kind, text.strip()).model_dump()
+            if body.action == "cook":
+                recipe, usage = await harness.cook_recipe(message)
+                result = recipe.model_dump()
+            else:
+                async for name, value in harness.generate(message):
+                    if name == "kind":
+                        kind = "delivery" if body.action == "delivery" else value
+                    elif name == "usage":
+                        usage = value
+                    else:
+                        text += value
+                        q.put_nowait(event("text_delta", {"text": value}))
+                result = harness.card(kind, text.strip()).model_dump()
     except harness.ProviderError as exc:
         reason = str(exc)
     except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError):

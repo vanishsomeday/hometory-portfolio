@@ -39,3 +39,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 | POST /receipts/confirm | request_id, merchant, day, total, items를 검증하고 지출과 선택한 재고를 일괄 저장한다. |
 
 품목은 name, quantity, unit, amount, food, stock, location과 선택 필드 original을 사용한다. 할인 후 행 합계는 원 단위이고 수량은 소수 셋째 자리까지 허용한다. 최대 30행이다. 직접 입력은 새 UUID, 사진은 분석 UUID를 사용한다. 같은 ID의 다른 내용은 거절한다. 동일 영수증을 다른 UUID로 촬영한 경우에는 별도 거래가 될 수 있다. 식사 추천에는 최근 재고 최대 30건과 명시적으로 저장한 취향, 주간 잔액을 제공한다.
+
+## 요리 추천 카드
+
+cook은 중간 text_delta 없이 완성된 component를 보낸다. type은 recipe이고 data.recipe에 title, minutes, available, extra, prepare, cook, finish가 들어간다. 시간은 분 단위 양의 정수, 재료는 문자열 배열이다. 마지막 세 필드는 준비·조리·마무리 문장이다. 서버가 모델 응답을 검증해 순서가 고정된 message도 만든다. 이전 결과에 data.recipe가 없으면 앱에서 message를 표시한다. 일반 채팅 및 배달 추천은 기존 스트리밍 방식을 유지한다.
