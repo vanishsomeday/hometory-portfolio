@@ -124,7 +124,18 @@ async def work(uid, token, body, q, message, sources):
         kind = "chat"
         async with asyncio.timeout(50):
             mode = None if sources else options.route(body)
-            if mode == "cook":
+            slots = (
+                options.time_slots(body)
+                if not sources and mode not in ("delivery", "cook")
+                else []
+            )
+            if slots:
+                plan, usage = await harness.timed_plan(message, slots)
+                result = plan.model_dump()
+            elif mode == "delivery" and options.restricted_delivery(body):
+                pair, usage = await harness.restricted_menu(message)
+                result = pair.model_dump()
+            elif mode == "cook":
                 recipe, usage = await harness.cook_recipe(message)
                 result = recipe.model_dump()
             elif mode in ("advice", "delivery"):

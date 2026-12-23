@@ -328,3 +328,45 @@ def test_refinement_switch_and_recall():
         is None
     )
     assert "세면대" not in prompt("다른 질문인데 여행지 추천해줘")
+
+
+def test_plan_has_all_intervals(monkeypatch):
+    body = harness.Input(
+        request_id=uuid4(),
+        message="그걸로 2분씩 나눠줘",
+        history=[
+            dict(
+                kind="comparison",
+                question="욕실 청소 10분 수건만",
+                answer="어디부터?",
+                selected="세면대",
+            )
+        ],
+    )
+    slots = options.time_slots(body)
+    assert slots == [(0, 2), (2, 4), (4, 6), (6, 8), (8, 10)]
+    assert options.time_slots(question("11분을 5분씩 나눠줘"))[-1] == (10, 11)
+
+    async def generate(message, system, schema):
+        assert len(schema.model_json_schema()["required"]) == 5
+        return schema(**{f"step{i}": f"동작{i}" for i in range(1, 6)}), {}
+
+    monkeypatch.setattr(harness, "structured", generate)
+    plan, _ = asyncio.run(harness.timed_plan("선택", slots))
+    assert plan.message.splitlines()[-1] == "8~10분 · 동작5"
+
+
+def test_reject_conditional_delivery():
+    assert options.restricted_delivery(question("매운 거 빼고 국물 없는 걸로"))
+    pool = harness.DeliveryPool(
+        question="메뉴",
+        first=dict(label="A", detail="양념을 빼고 주문"),
+        second=dict(label="B", detail="순한 면"),
+        more=dict(
+            first=dict(label="C", detail="맵기 변경 요청"),
+            second=dict(label="D", detail="간장 볶음면"),
+        ),
+    )
+    assert [x["label"] for x in pool.filtered().data["options"]] == ["B", "D"]
+    pool.second.detail = "변경 필요"
+    assert pool.filtered().state == "needs_input"
