@@ -104,8 +104,8 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
                 return dict(
                     label=label,
                     detail="메뉴",
-                    category="면",
-                    satisfies=[True],
+                    matches_category=True,
+                    violations=[],
                     requires_change=False,
                 )
             assert name == "RecipeMenu"
@@ -400,13 +400,15 @@ def test_constraints_survive_more_and_categories_are_generic():
     assert "즉석밥" not in dialogue.contextual(body, body.message, decision)
     for category in ["면", "샐러드", "빵"]:
 
-        def candidate(label, kind=category, change=False, flags=(True, True)):
+        def candidate(
+            label, kind=category, expected=category, change=False, flags=(True, True)
+        ):
             return dict(
                 label=label,
-                category=kind,
+                matches_category=kind == expected,
                 detail="기본 조리",
                 requires_change=change,
-                satisfies=flags,
+                violations=[] if flags == (True, True) else ["미충족"],
             )
 
         pool = harness.DeliveryPool(
@@ -499,9 +501,9 @@ def test_conditional_description_and_duplicate_constraints():
     def candidate(label, detail):
         return dict(
             label=label,
-            category="면 요리",
+            matches_category=True,
             requires_change=False,
-            satisfies=[True, True, True],
+            violations=[],
             detail=detail,
         )
 
@@ -531,3 +533,19 @@ def test_activity_after_delivery_cancellation():
     )
     decision = dialogue.plan(body)
     assert decision.mode == "advice" and decision.history == () and not decision.tool
+
+
+def test_insufficient_candidates_keep_context():
+    result = harness.DeliveryPool(
+        category="면", conditions=["순한 맛"], question="추천", candidates=[]
+    ).filtered()
+    assert result.type == "delivery" and result.state == "needs_input"
+    turn = harness.PriorTurn(
+        kind=result.type,
+        question="순한 면으로",
+        answer=result.message,
+        constraints=result.data["constraints"],
+    )
+    body = harness.Input(request_id=uuid4(), message="그럼 다른 거", history=[turn])
+    assert dialogue.plan(body).mode == "delivery"
+    assert "순한 맛" in dialogue.contextual(body, body.message)
