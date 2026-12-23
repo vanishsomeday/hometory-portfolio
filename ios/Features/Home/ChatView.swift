@@ -41,6 +41,9 @@ struct ChatView: View {
                     turn.reply.type == "meal_selection" ? .title3.bold() : .body
                   ).textSelection(.enabled)
                 }
+                if let sources = turn.reply.sources, !sources.isEmpty {
+                  GuideSources(sources: sources)
+                }
               }
               if model.busy && model.partial.isEmpty {
                 ProgressView(cooking ? "요리 추천을 준비하고 있어요…" : "확인 중…")

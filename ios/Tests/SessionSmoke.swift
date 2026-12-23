@@ -17,6 +17,23 @@ struct SessionSmoke {
     ) { _ in }
     precondition(reply.type == "meal_selection" && reply.actions.map(\.id) == ["cook", "delivery"])
     _ = try await api.data("food", token: token)
+    for (question, kind) in [
+      ("재고", "inventory"), ("식비", "budget"), ("계란 보관법", "guide"), ("창가에 이슬이 맺혀", "guide"),
+      ("도마 세척법", "guide"),
+    ] {
+      let card = try await api.stream(
+        ["message": question, "request_id": UUID().uuidString], token: token
+      ) { _ in }
+      guard card.type == kind else { throw APIError.invalid }
+      if kind == "guide" {
+        guard let source = card.sources?.first, source.link != nil,
+          card.message.contains(source.excerpt)
+        else { throw APIError.invalid }
+        print("Verified source", source.publisher)
+      } else {
+        print("Verified", kind)
+      }
+    }
     _ = try await api.data("auth/logout", token: token, body: [:])
     print("Swift session + meal selection + food snapshot + logout passed")
   }

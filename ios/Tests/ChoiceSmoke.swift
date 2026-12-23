@@ -10,7 +10,15 @@ struct ChoiceSmoke {
     precondition(recipe.minutes == 15)
     let old = #"{"version":1,"type":"recipe","state":"ready","message":"이전 답변","actions":[]}"#
     let legacy = try JSONDecoder().decode(Card.self, from: Data(old.utf8))
-    precondition(legacy.data == nil)
+    precondition(legacy.data == nil && legacy.sources == nil)
+    let guide =
+      #"{"version":1,"type":"guide","state":"ready","message":"안내","actions":[],"sources":[{"chunk_id":"32205ae5-b632-46ff-b4d9-db17ade24d53","title":"보관","publisher":"식품안전나라","url":"https://www.foodsafetykorea.go.kr/","excerpt":"보관 지침"}]}"#
+    let decoded = try JSONDecoder().decode(Card.self, from: Data(guide.utf8))
+    precondition(decoded.sources?.first?.link?.host == "www.foodsafetykorea.go.kr")
+    let bad = guide.replacingOccurrences(
+      of: "www.foodsafetykorea.go.kr", with: "unverified.invalid")
+    let unknown = try JSONDecoder().decode(Card.self, from: Data(bad.utf8))
+    precondition(unknown.sources?.first?.link == nil)
     precondition(ChatChoice.meals.count == 2 && ChatChoice.home.count == 4)
     for size in [
       CGSize(width: 320, height: 450), CGSize(width: 393, height: 700),

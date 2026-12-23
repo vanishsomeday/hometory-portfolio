@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from app import food, harness, session
+from app.bridge import bridge
 from app.main import app
 
 snapshot = {
@@ -102,6 +103,13 @@ def test_food_routes(monkeypatch):
             finish="담기",
         ).as_card(), {}
 
+    tools = []
+
+    async def read(ctx, name):
+        tools.append(name)
+        return snapshot
+
+    monkeypatch.setattr(bridge, "call", read)
     monkeypatch.setattr(harness, "cook_recipe", cook)
     monkeypatch.setattr(session, "database", database)
     monkeypatch.setattr(food, "database", database)
@@ -157,6 +165,7 @@ def test_food_routes(monkeypatch):
                 "/chat", json={"request_id": str(uuid4()), "message": "재고"}
             )
             assert "미조리" in r.text and len(calls) == 3
+            assert tools == ["get_inventory", "get_budget", "get_inventory"]
 
     asyncio.run(run())
 
