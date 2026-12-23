@@ -1,6 +1,7 @@
-"""One supervised stdio session per FastAPI process, never a public MCP port."""
+"""Separate household reads from external providers on private stdio sessions."""
 
 import asyncio
+import logging
 import os
 import sys
 from contextlib import asynccontextmanager
@@ -11,6 +12,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from .external import KEYS
+
+log = logging.getLogger(__name__)
 
 ALLOWED = frozenset(
     {
@@ -25,8 +28,12 @@ ALLOWED = frozenset(
 )
 
 
+HOUSEHOLD = frozenset({"get_inventory", "get_budget", "search_guides"})
+
+
 class Bridge:
-    def __init__(self):
+    def __init__(self, allowed=ALLOWED):
+        self.allowed = allowed
         self.session = None
         self.ready = asyncio.Event()
         self.reset = asyncio.Event()
@@ -43,7 +50,13 @@ class Bridge:
             args=["-B", "-m", "app.tool_server"],
             env={
                 k: os.environ[k]
-                for k in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", *KEYS)
+                for k in (
+                    ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY")
+                    if self.allowed == HOUSEHOLD
+                    else KEYS
+                    if self.allowed.isdisjoint(HOUSEHOLD)
+                    else ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", *KEYS)
+                )
                 if k in os.environ
             },
         )
@@ -65,9 +78,8 @@ class Bridge:
                     self.session = session
                     self.ready.set()
                     await self.reset.wait()
-            except Exception:
-                # Never log stdio frames, which carry request metadata.
-                pass
+            except Exception as exc:
+                log.warning("MCP session unavailable (%s)", type(exc).__name__)
             finally:
                 self.ready.clear()
                 self.session = None
@@ -75,34 +87,65 @@ class Bridge:
                 await asyncio.sleep(1)
 
     async def call(self, ctx, name, **args):
-        if name not in ALLOWED:
+        if name not in self.allowed:
             raise HTTPException(403, "tool_not_allowed")
-        token = ctx[1].headers["Authorization"].removeprefix("Bearer ")
+        meta = (
+            {"session_token": ctx[1].headers["Authorization"].removeprefix("Bearer ")}
+            if name in HOUSEHOLD
+            else {}
+        )
+        session = None
         try:
             async with asyncio.timeout(20):
                 await self.ready.wait()
                 session = self.session
-                result = await session.call_tool(
-                    name, args, meta={"session_token": token}
-                )
-        except Exception:
-            self.reset.set()
+                result = await session.call_tool(name, args, meta=meta)
+        except Exception as exc:
+            log.warning("MCP %s failed (%s)", name, type(exc).__name__)
+            if (
+                session is not None
+                and self.session is session
+                and isinstance(exc, (ConnectionError, EOFError, BrokenPipeError))
+            ):
+                self.reset.set()
             raise HTTPException(503, "tool_unavailable") from None
         if result.isError or not isinstance(result.structuredContent, dict):
             raise HTTPException(503, "tool_read_failed")
         return result.structuredContent
 
 
-bridge = Bridge()
+class ToolRouter:
+    def __init__(self):
+        self.household = Bridge(HOUSEHOLD)
+        self.external = Bridge(ALLOWED - HOUSEHOLD)
+        self.workers = {}
+
+    def start(self, worker):
+        if worker not in self.workers:
+            worker.stopping = False
+            self.workers[worker] = asyncio.create_task(worker.run())
+
+    async def call(self, ctx, name, **args):
+        if name not in ALLOWED:
+            raise HTTPException(403, "tool_not_allowed")
+        worker = self.household if name in HOUSEHOLD else self.external
+        self.start(worker)
+        return await worker.call(ctx, name, **args)
+
+    async def close(self):
+        for worker in self.workers:
+            worker.stop()
+        await asyncio.gather(*self.workers.values())
+        self.__init__()
+
+
+bridge = ToolRouter()
 
 
 @asynccontextmanager
 async def lifespan(app):
-    # A stop during MCP initialization must not cancel nested stdio cleanup.
-    bridge.stopping = False
-    worker = asyncio.create_task(bridge.run())
+    bridge.start(bridge.household)
     try:
         yield
     finally:
-        bridge.stop()
-        await worker
+        await bridge.close()

@@ -3,42 +3,110 @@
 import re
 
 
-def classify(body):
-    if body.action:
-        return body.action
-    text = "".join((body.message or "").split()).rstrip("?!~.")
-    if text.startswith(("안배고", "배고프지않")):
+def compact(text):
+    return "".join((text or "").split()).rstrip("?!~.")
+
+
+def meal_method(text):
+    """Use the last non-negated dining method; cancellation clears the old one."""
+    method = None
+    for hit in re.finditer(
+        r"배달|시켜먹|시킬(?=래|까|게|거|$)|시키(?=자|고|지|려|는|기|$)|시켜(?=줘|볼|먹|$)|집에서(?:요리|해먹)|직접(?:요리|해먹|만들)|해먹|요리할",
+        text,
+    ):
+        before, after = text[: hit.start()], text[hit.end() :]
+        if (
+            hit[0].startswith("시")
+            and before
+            and not re.search(
+                "배달|먹|메뉴|뭐|음식|점심|저녁|아침|야식|주문|안$|못$", before
+            )
+        ):
+            continue
+        denied = before.endswith(("안", "못")) or re.match(
+            r"(?:은|는|을|로)?(?:말고|빼고|없이|안|싫|그만|취소|됐|하지마|지마|지말|지않)",
+            after,
+        )
+        if denied:
+            method = "cancel"
+        elif hit[0].startswith(("배달", "시")):
+            method = "delivery"
+        else:
+            method = "cook"
+    return method
+
+
+def decide(text, history):
+    if not text or text.startswith(("안배고", "배고프지않")):
         return None
+    if re.search("보관법|세척법|보관방법|교차오염|해동법|식중독", text):
+        return None
+    if re.search("아까|이전|전에", text) and re.search(
+        "뭐였|뭐더라|뭘골랐|뭐골랐|기억나|뭐라고했", text
+    ):
+        return None
+    if re.search("먹어도", text):
+        return "advice"
+    if re.search(
+        "얼마썼|먹었|지출|재고조회|주문내역|장보기목록|소비기한|유통기한", text
+    ):
+        return None
+    last = history[-1] if history else None
+    if (
+        last
+        and (last.selected or last.choices)
+        and re.search(
+            r"^([1-4]번|첫번째|두번째|그걸로|그거로|선택한|이걸로|그대로)|요청사항|순서대로|어떻게(해|만들|주문)|자세히|이유|왜",
+            text,
+        )
+        and not re.search("빼고|말고|제외|다른", text)
+    ):
+        return None
+    method = meal_method(text)
+    if method == "cancel":
+        return None
+    if method and not re.search("맛집|배송|택배|배달비|언제와|시켜줘야|배달원", text):
+        return method
+    # Continuations inherit the meal mode only within the active topic.
+    for turn in reversed(history):
+        if turn.kind == "chat" and meal_method(compact(turn.question)) == "cancel":
+            break
+        if turn.kind != "chat":
+            last = turn
+            break
+        if not (
+            related(turn.question) or re.search("왜|자세히|주문|[1-4]번", turn.question)
+        ):
+            break
     meal = re.search(
-        "먹|식사|아침|점심|저녁|간식|야식|반찬|메뉴|레시피|요리|냉장고|식단|밥|음식|배달|시켜|냉털|끼니|브런치|안주|재고|재료",
+        "먹|식사|간식|야식|반찬|메뉴|레시피|요리|식단|밥|음식|냉장고|냉털|끼니|브런치|안주|재료|재고|(?:아침|점심|저녁)(?:추천|뭐먹|메뉴)",
         text,
     )
     wants = re.search(
-        "추천|뭐|무엇|어떤|만들|고르|해먹|먹기|뽑아|제안|할까|가능|골라|시키|시킬|시켜|먹을만|할수있|먹을까|먹고싶|먹을래|먹을지|먹지|뭘|정해|메뉴좀|레시피|비교|해줄래",
+        "추천|뭐|무엇|어떤|만들|고르|뽑아|제안|할까|가능|골라|먹을|먹고싶|먹지|뭘|정해|메뉴좀|레시피|비교|해줄래",
         text,
     )
-    hungry = re.search(
-        "배고파|배고프|출출|점메추|저메추|집에서요리|해먹을|만들어먹|로뭘만들|로뭐만들|로만들수있는|로뭐해",
-        text,
-    )
-    if re.search("보관법|세척법|보관방법|교차오염|해동법|식중독", text):
-        return None
-    if (hungry or (meal and wants)) and not re.search(
-        "얼마썼|먹었|지출|재고조회|장보기목록|먹어도|소비기한|유통기한|식중독", text
+    hungry = re.search("배고파|배고프|출출|점메추|저메추|냉털|로뭘만들|로뭐만들", text)
+    if (
+        last
+        and last.kind in ("delivery", "recipe", "meal_selection")
+        and not re.search(
+            "청소|산책|일정|날씨|세탁|보관|가계부|조리법|만드는법|설명|몇번|뭐있|어디서|맛집",
+            text,
+        )
     ):
-        if re.search("뭐있|뭐가있", text) and not re.search(
-            "먹|요리|메뉴|레시피|만들|추천", text
+        if re.search("집에서|재료로|레시피", text):
+            return "cook"
+        if (meal and wants) or re.search(
+            "걸로|매운|맵지|국물|더싼|저렴|비싼|원(이하|안|미만)|다른|빼고|제외|말고|채식|없이|없는",
+            text,
         ):
-            return None
-        if re.search("배달|시켜|시키|시킬", text) and not re.search(
-            "배달말고|배달없이|배달빼고", text
-        ):
-            return "delivery"
+            return "delivery" if last.kind == "delivery" else "cook"
+    if hungry or (meal and wants and not re.search("뭐있|뭐가있|맛집", text)):
         return "cook"
     if re.search(
-        "추천|선택|골라|비교|어떻게|할까|뭐하지|어느|어떤|알려줘|방법|고민|살까|뭐가좋|어디부터",
-        text,
-    ) or (body.message or "").endswith("?"):
+        "추천|선택|골라|비교|할까|뭐하지|어느|어떤|고민|살까|뭐가좋|어디부터", text
+    ):
         return "advice"
     return None
 
@@ -64,9 +132,11 @@ def walk_request(body):
         raw,
     )
     if re.search(
-        "산책말고|산책안|산책은됐|날씨|산책후|산책하고먹|산책준비물|산책할때|산책의효과",
+        "맛집|음식점|식당|산책말고|산책안|산책은됐|날씨(?!.*(?:상관없|무관|신경쓰지))|산책후|산책하고먹|산책준비물|산책할때|산책의효과",
         text,
     ):
+        return None
+    if "날씨" in text and not re.search("루트|경로|코스", text):
         return None
     requested = re.search(
         "산책|걷기코스|도보(경로|코스|루트)|걸을만한|걷기좋은|걸을곳", text
@@ -142,62 +212,6 @@ def active_history(body):
     return turns[start:]
 
 
-def route(body):
-    if body.action:
-        return body.action
-    if walk_request(body):
-        return "walk"
-    text = "".join((body.message or "").split()).rstrip("?!~.")
-    base = classify(body)
-    if re.search("보관법|세척법|교차오염|해동법|식중독|먹어도", text):
-        return base
-    if re.search("배달말고|배달빼고|배달없이|집에서요리|직접해먹|직접만들어먹", text):
-        return "cook"
-    if re.search(
-        "배달시킬|배달시키|배달로먹|배달로해|^배달(로)?$|시켜먹", text
-    ) and not re.search("얼마|지출|주문내역|싫|안시|말까말", text):
-        return "delivery"
-    history = active_history(body)
-    if not history:
-        return base
-    if re.search("아까|이전|전에", text) and re.search(
-        "뭐였|뭐더라|뭘골랐|뭐골랐|기억나|뭐라고했", text
-    ):
-        return None
-    last = history[-1]
-    if (
-        (last.selected or last.choices)
-        and re.search(
-            r"^([1-4]번|첫번째|두번째|그걸로|그거로|선택한|이걸로|그대로)|요청사항|순서대로|어떻게(해|만들|주문)|자세히|이유|왜",
-            text,
-        )
-        and not re.search("빼고|말고|제외|다른", text)
-    ):
-        return None
-    for turn in reversed(history):
-        if turn.kind != "chat":
-            last = turn
-            break
-        if not (
-            related(turn.question) or re.search("왜|자세히|주문|[1-4]번", turn.question)
-        ):
-            break
-    if last.kind in ("delivery", "recipe", "meal_selection") and not re.search(
-        "청소|산책|일정|날씨|세탁|보관|가계부|얼마썼|재고조회|먹었|어떻게만들|조리법|만드는법|왜|이유|자세히|설명|몇번|뭐있|어디서|어떻게주문",
-        text,
-    ):
-        if re.search("배달|시켜|시키|시킬", text):
-            return "delivery"
-        if re.search("집에서|해먹|직접요리|요리할|재료로|레시피", text):
-            return "cook"
-        if base == "cook" or re.search(
-            "면으로|면종류|덜매운|매운|맵지|덜맵|면요리|국물|매콤|더싼|저렴|비싼|원(이하|안|미만)|다른(거|걸|메뉴)|빼고|제외|말고|한식|중식|일식|양식|채식|시원한|따뜻한",
-            text,
-        ):
-            return "delivery" if last.kind == "delivery" else "cook"
-    return base
-
-
 def related(text):
     return bool(
         re.search(
@@ -213,14 +227,17 @@ def guide_followup(text):
     )
 
 
-def time_slots(body):
+def time_slots(body, history=None):
     """Calculate requested intervals from user-supplied times only."""
     text = body.message or ""
     step = re.search(r"(\d+)\s*분씩", text)
     if not step or not re.search("나눠|나누|계획|순서|일정|시간표|루틴", text):
         return []
     width = int(step[1])
-    for q in [text] + [t.question for t in reversed(active_history(body))]:
+    for q in [text] + [
+        t.question
+        for t in reversed(active_history(body) if history is None else history)
+    ]:
         found = re.search(r"(\d+)\s*분(?!\s*씩)", q)
         if found:
             total = int(found[1])
@@ -228,26 +245,3 @@ def time_slots(body):
                 return []
             return [(i, min(i + width, total)) for i in range(0, total, width)]
     return []
-
-
-def restricted_delivery(body):
-    return bool(
-        re.search(
-            "빼고|제외|없이|없는|안매|맵지|못먹", "".join((body.message or "").split())
-        )
-    )
-
-
-def noodles_only(body):
-    for q in [body.message or ""] + [
-        t.question for t in reversed(active_history(body)) if t.kind == "delivery"
-    ]:
-        text = "".join(q.split())
-        if re.search(
-            "면(요리)?(말고|빼|제외|싫|대신)|밥으로|밥도|밥이나|면이나|면또는|면과밥|면이랑밥",
-            text,
-        ):
-            return False
-        if re.search("면요리|면종류|면으로|국수|파스타", text):
-            return True
-    return False

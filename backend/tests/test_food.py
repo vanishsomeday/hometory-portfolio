@@ -175,7 +175,7 @@ def test_food_routes(monkeypatch):
                 "/chat", json={"request_id": str(uuid4()), "message": "재고"}
             )
             assert "미조리" in r.text and len(calls) == 3
-            assert tools == ["get_inventory"] * 3
+            assert tools == ["get_inventory", "get_budget", "get_inventory"]
             for text, tool, value in [
                 ("냉장고에 남은 재료 알려줘", "get_inventory", "미조리"),
                 ("이번 주 식비 얼마나 썼어?", "get_budget", "8,000원"),

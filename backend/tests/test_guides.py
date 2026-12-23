@@ -130,13 +130,15 @@ def test_stdio_isolation(monkeypatch):
         port = server.sockets[0].getsockname()[1]
         monkeypatch.setenv("SUPABASE_URL", f"http://127.0.0.1:{port}")
         monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "mock")
-        b = Bridge()
+        from app.bridge import ToolRouter
+
+        b = ToolRouter()
 
         def ctx(name):
             return (None, SimpleNamespace(headers={"Authorization": "Bearer " + name}))
 
         async with server:
-            worker = asyncio.create_task(b.run())
+            b.start(b.household)
             try:
                 with pytest.raises(HTTPException) as error:
                     await b.call(ctx("first"), "confirm_food")
@@ -150,21 +152,33 @@ def test_stdio_isolation(monkeypatch):
                     and a["stock"][0]["quantity"] == 1
                     and c["stock"][0]["quantity"] == 2
                 )
+                from app.external import KEYS
+
+                for key in KEYS:
+                    monkeypatch.delenv(key, raising=False)
+                external = await b.call(
+                    ctx("first"),
+                    "get_walk_routes",
+                    params={"origin": "서울역", "minutes": 30},
+                )
+                assert external["status"] == "unconfigured"
+                original = b.household.session
+                b.external.reset.set()
+                await asyncio.sleep(0.05)
                 assert (await b.call(ctx("first"), "get_budget"))["stock"] == []
+                assert b.household.session is original and b.household.ready.is_set()
                 assert (
                     await b.call(
                         ctx("first"), "search_guides", terms=["결로"], features=[1] * 8
                     )
                 )["sources"] == [SOURCE]
             finally:
-                worker.cancel()
-                await asyncio.gather(worker, return_exceptions=True)
+                await b.close()
 
     asyncio.run(run())
 
 
 def test_stop_during_mcp_start():
-    from app.bridge import Bridge
 
     async def run():
         for _ in range(3):
@@ -174,5 +188,30 @@ def test_stop_during_mcp_start():
             instance.stop()
             await asyncio.wait_for(worker, timeout=20)
             assert not instance.ready.is_set() and instance.session is None
+
+    asyncio.run(run())
+
+
+def test_related_vocabulary():
+    assert guides.plan("계란은 어디 넣어?")[1][4] == 1
+    assert guides.plan("날고기랑 칼 같이 써?")[1][6] == 1
+    assert guides.plan("공기 순환 어떻게 해?")[1][1] == 1
+    assert guides.plan("건조기 추천해줘") is None
+
+
+def test_transport_isolation(monkeypatch):
+    from app.bridge import ToolRouter
+
+    router = ToolRouter()
+
+    async def run():
+        async def fake(ctx, name, **args):
+            return name
+
+        monkeypatch.setattr(router, "start", lambda worker: None)
+        monkeypatch.setattr(router.external, "call", fake)
+        assert await router.call(None, "get_walk_routes") == "get_walk_routes"
+        assert not router.household.reset.is_set()
+        assert router.external.allowed.isdisjoint(router.household.allowed)
 
     asyncio.run(run())

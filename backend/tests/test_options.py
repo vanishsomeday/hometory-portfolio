@@ -5,7 +5,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
-from app import harness, options
+from app import dialogue, harness, options
 from app.bridge import bridge
 from app.main import app
 
@@ -20,32 +20,34 @@ def question(text):
         ("오늘 뭐 먹지?", "cook"),
         ("배고파", "cook"),
         ("저메추", "cook"),
-        ("냉장고 보관법 알려줘", None),
+        ("냉장고 보관법 알려줘", "guide"),
         ("배달로 먹기", "delivery"),
         ("집에서 요리", "cook"),
         ("재고로 메뉴 4개 추천해줘", "cook"),
         ("배고픈데 배달 뭐 시켜?", "delivery"),
-        ("냉장고에 뭐 있어?", None),
+        ("냉장고에 뭐 있어?", "inventory"),
         ("두부 먹어도 돼?", "advice"),
         ("두부 빼고 저녁 메뉴 추천", "cook"),
         ("배달로 뭐 시켜?", "delivery"),
         ("어떤 청소 도구를 살까?", "advice"),
-        ("재고", None),
+        ("재고", "inventory"),
         ("안 배고파", None),
     ],
 )
 def test_question_intent(text, mode):
     body = question(text)
-    assert options.route(body) == mode
+    assert dialogue.plan(body).mode == mode
 
 
 def test_alternatives(monkeypatch):
     async def generate(message, system, schema):
         assert "청소" in message
         return schema(
-            question="어디부터 청소할까요?",
-            first={"label": "주방", "detail": "싱크대 정리"},
-            second={"label": "욕실", "detail": "타일 닦기"},
+            answer="어디부터 청소할까요?",
+            choices=dict(
+                first={"label": "주방", "detail": "싱크대 정리"},
+                second={"label": "욕실", "detail": "타일 닦기"},
+            ),
         ), {}
 
     monkeypatch.setattr(harness, "structured", generate)
@@ -69,7 +71,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
 
     async def read(ctx, name):
         assert str(ctx[0]) == uid
-        assert name == "get_inventory"
+        assert name in ("get_inventory", "get_budget")
         return current
 
     def upstream(req):
@@ -98,6 +100,14 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             label = f"모델 응답 {len(calls)}-{index}"
             if name == "DeliveryMenu":
                 return {"label": label, "detail": "배달 안내"}
+            if name == "DeliveryPool":
+                return dict(
+                    label=label,
+                    detail="메뉴",
+                    category="면",
+                    satisfies=[True],
+                    requires_change=False,
+                )
             assert name == "RecipeMenu"
             return dict(
                 title=label,
@@ -110,6 +120,13 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             )
 
         body = {"first": option(1), "second": option(2), "more": None}
+        if name == "DeliveryPool":
+            body = dict(
+                question="추천",
+                category="면",
+                conditions=["면"],
+                candidates=[option(1), option(2)],
+            )
         if len(calls) in (1, 4):
             body["more"] = {"first": option(3), "second": option(4)}
         if name == "DeliveryMenu":
@@ -263,11 +280,11 @@ def test_switching(text, expected):
             )
         ],
     )
-    assert options.route(body) == expected
+    assert dialogue.plan(body).mode == expected
 
 
 def test_context_is_bounded_and_private():
-    from app.chat import contextual
+    from app.dialogue import contextual
 
     history = [
         dict(
@@ -287,7 +304,7 @@ def test_context_is_bounded_and_private():
 
 
 def test_refinement_switch_and_recall():
-    from app.chat import contextual
+    from app.dialogue import contextual
 
     history = [
         dict(
@@ -324,9 +341,9 @@ def test_refinement_switch_and_recall():
     recall = "아까 배달로 고른 게 뭐였지?"
     assert "콩국수" in prompt(recall)
     assert (
-        options.route(
+        dialogue.plan(
             harness.Input(request_id=uuid4(), message=recall, history=history)
-        )
+        ).mode
         is None
     )
     assert "세면대" not in prompt("다른 질문인데 여행지 추천해줘")
@@ -358,51 +375,58 @@ def test_plan_has_all_intervals(monkeypatch):
     assert plan.message.splitlines()[-1] == "8~10분 · 동작5"
 
 
-def test_reject_conditional_delivery():
-    assert options.restricted_delivery(question("매운 거 빼고 국물 없는 걸로"))
-    pool = harness.DeliveryPool(
-        question="메뉴",
-        first=dict(label="A", detail="양념을 빼고 주문"),
-        second=dict(label="B", detail="순한 면"),
-        more=dict(
-            first=dict(label="C", detail="맵기 변경 요청"),
-            second=dict(label="D", detail="간장 볶음면"),
-        ),
-    )
-    assert [x["label"] for x in pool.filtered().data["options"]] == ["B", "D"]
-    pool.second.detail = "변경 필요"
-    assert pool.filtered().state == "needs_input"
-
-
-def test_noodles_survive_refinement():
-    from app.chat import contextual
-
+def test_constraints_survive_more_and_categories_are_generic():
     body = harness.Input(
         request_id=uuid4(),
-        message="맵지 않고 국물 없는 걸로",
+        message="다른 거",
         history=[
-            dict(kind="inventory", question="냉장고에 뭐 있지", answer="즉석밥"),
-            dict(kind="delivery", question="면요리 먹고 싶어", answer="골라줘"),
+            dict(kind="inventory", question="냉장고", answer="즉석밥"),
+            dict(
+                kind="delivery",
+                question="면요리 먹고 싶어",
+                answer="추천",
+                choices=["잔치국수", "콩국수"],
+            ),
+            dict(
+                kind="delivery",
+                question="맵지 않고 국물 없는 걸로",
+                answer="추천",
+                choices=["간장국수", "볶음면"],
+            ),
         ],
     )
-    assert options.noodles_only(body)
-    assert "즉석밥" not in contextual(body, body.message)
-    pool = harness.DeliveryPool(
-        question="메뉴",
-        first=dict(label="두부 간장 덮밥", detail="간장"),
-        second=dict(label="비빔국수", detail="순한 면"),
-        more=dict(
-            first=dict(label="볶음면", detail="간장"),
-            second=dict(label="비빔밥", detail="두부"),
-        ),
-    )
-    assert [o["label"] for o in pool.filtered(noodles=True).data["options"]] == [
-        "비빔국수",
-        "볶음면",
-    ]
-    assert not options.noodles_only(
-        body.model_copy(update={"message": "면 말고 밥으로"})
-    )
+    decision = dialogue.plan(body)
+    assert decision.constraints == ("면요리 먹고 싶어", "맵지 않고 국물 없는 걸로")
+    assert "즉석밥" not in dialogue.contextual(body, body.message, decision)
+    for category in ["면", "샐러드", "빵"]:
+
+        def candidate(label, kind=category, change=False, flags=(True, True)):
+            return dict(
+                label=label,
+                category=kind,
+                detail="기본 조리",
+                requires_change=change,
+                satisfies=flags,
+            )
+
+        pool = harness.DeliveryPool(
+            question="메뉴",
+            category=category,
+            conditions=["순한 맛", "국물 없음"],
+            candidates=[
+                candidate("주문변경", change=True),
+                candidate("두부 덮밥", "밥"),
+                candidate("볶음면"),
+                candidate("맵다", flags=(False, True)),
+                candidate("누락", flags=(True,)),
+                candidate("A"),
+                candidate("B"),
+            ],
+        )
+        assert [
+            o["label"] for o in pool.filtered(decision.exclude).data["options"]
+        ] == ["A", "B"]
+        assert pool.filtered((*decision.exclude, "B")).state == "needs_input"
 
 
 @pytest.mark.parametrize(
@@ -423,3 +447,49 @@ def test_walk_time_followup(question, minutes):
     )
     result = options.walk_request(body)
     assert (result["minutes"] if result else None) == minutes
+
+
+@pytest.mark.parametrize(
+    "text,mode,tool",
+    [
+        ("배달 안 시킬래", None, None),
+        ("배달은 됐어", None, None),
+        ("배달 시키지 말고 집에서 해먹자", "cook", "get_inventory"),
+        ("내일 저녁 7시에 뭐하지?", "advice", None),
+        ("산책로 주변 맛집 추천해줘", "advice", None),
+        ("산책 루트 추천해줘. 날씨는 상관없어", "walk", None),
+        ("너 이름이 뭐야?", None, None),
+        ("공부 방법 추천해줘", "advice", None),
+        ("쿠폰을 적용시키려면?", None, None),
+        ("배달 시켜 먹자", "delivery", "get_budget"),
+        ("영화 추천해줘", "advice", None),
+        ("청소 도구 추천", "advice", None),
+    ],
+)
+def test_plan_boundaries(text, mode, tool):
+    decision = dialogue.plan(question(text))
+    assert (decision.mode, decision.tool) == (mode, tool)
+
+
+def test_direct_advice_and_context():
+    assert harness.Advice(answer="설명", choices=None).render().type == "chat"
+    body = harness.Input(
+        request_id=uuid4(),
+        message="다른 거",
+        history=[
+            dict(
+                kind="delivery",
+                question="이번엔 다른 메뉴",
+                answer="추천",
+                constraints=["비건", "차가운 음식"],
+                choices=["A", "B"],
+            )
+        ],
+    )
+    state = json.loads(
+        dialogue.contextual(body, body.message).split("JSON: ")[1].splitlines()[0]
+    )
+    assert state["constraints"] == ["비건", "차가운 음식"] and state["excluded"] == [
+        "A",
+        "B",
+    ]

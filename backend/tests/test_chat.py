@@ -155,22 +155,41 @@ def test_single_model_call_and_replay(monkeypatch):
     assert calls == ["안녕"]
 
 
-def test_recover_stale_request(monkeypatch):
+def test_recover_stale_request():
     from datetime import UTC, datetime, timedelta
 
-    from app import chat
+    from app.jobs import lookup_job
 
     async def run():
-        async def find(ctx, key):
-            return dict(
-                status="running",
-                request_hash="private",
-                created_at=(datetime.now(UTC) - timedelta(seconds=key)).isoformat(),
-            )
+        for kind in ("chat", "receipt"):
+            for race in (False, True):
+                row = dict(
+                    status="running",
+                    created_at=(datetime.now(UTC) - timedelta(seconds=125)).isoformat(),
+                )
 
-        monkeypatch.setattr(chat, "find", find)
-        recent = await chat.status(30, ctx=None)
-        assert recent["status"] == "running" and "request_hash" not in recent
-        assert (await chat.status(125, ctx=None))["status"] == "failed"
+                def handler(req, kind=kind, race=race, row=row):
+                    assert (
+                        req.url.params["kind"] == "eq." + kind
+                        and req.url.params["user_id"] == "eq.user"
+                    )
+                    if req.method == "PATCH":
+                        assert req.url.params["status"] == "eq.running"
+                        if race:
+                            row.update(status="completed")
+                            return httpx.Response(200, json=[])
+                        row.update(json.loads(req.content))
+                    return httpx.Response(200, json=[row])
+
+                async with httpx.AsyncClient(
+                    transport=httpx.MockTransport(handler),
+                    base_url="https://test.invalid",
+                ) as c:
+                    result = await lookup_job(("user", c), uuid4(), kind)
+                    assert (
+                        row["status"]
+                        == result["status"]
+                        == ("completed" if race else "failed")
+                    )
 
     asyncio.run(run())

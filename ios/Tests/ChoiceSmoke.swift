@@ -30,6 +30,9 @@ struct ChoiceSmoke {
     let encoded = try JSONEncoder().encode(previous)
     precondition(
       previous.minutes == 45 && !String(decoding: encoded, as: UTF8.self).contains("비공개"))
+    let follow = ConversationEntry(
+      question: "청소", reply: paired, index: 0, reference: "두 번째는 어떻게 해?")
+    precondition(follow.answer.contains("타일 닦기") && follow.selected?.contains("싱크대") == true)
     let single = answer.replacingOccurrences(of: #",{"label":"욕실","detail":"타일 닦기"}"#, with: "")
     let rejected = try JSONDecoder().decode(Card.self, from: Data(single.utf8))
     precondition(rejected.options.isEmpty)

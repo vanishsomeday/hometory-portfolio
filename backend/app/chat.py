@@ -3,7 +3,6 @@ import hashlib
 import json
 import os
 import time
-from datetime import UTC, datetime, timedelta
 from typing import Annotated
 from uuid import UUID
 
@@ -11,8 +10,9 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import food, guides, harness, options
+from . import dialogue, food, guides, harness
 from .bridge import bridge
+from .jobs import lookup_job
 from .session import current
 
 router = APIRouter()
@@ -25,18 +25,7 @@ def event(name, data):
 
 
 async def find(ctx, key):
-    uid, client = ctx
-    r = await client.get(
-        jobs,
-        params={
-            "user_id": f"eq.{uid}",
-            "request_key": f"eq.{key}",
-            "kind": "eq.chat",
-            "select": "request_hash,status,result,error_code,created_at",
-        },
-    )
-    r.raise_for_status()
-    return next(iter(r.json()), None)
+    return await lookup_job(ctx, key, "chat")
 
 
 @router.get("/jobs/{key}")
@@ -45,63 +34,7 @@ async def status(key: UUID, ctx=Depends(current)):
     if not row:
         raise HTTPException(404, "missing")
     row.pop("request_hash")
-    if (
-        row["status"] == "running"
-        and row.get("created_at")
-        and datetime.now(UTC) - datetime.fromisoformat(row["created_at"])
-        > timedelta(minutes=2)
-    ):
-        row.update(status="failed", error_code="result_unconfirmed")
     return row
-
-
-def contextual(body, message):
-    if not body.history:
-        return message
-    # The caller supplies conversation data only. Never forward the raw location form.
-    history = []
-    turns = options.active_history(body)
-    if not turns:
-        return message
-    # On refinement, previous suggestions often contradict the new constraint.
-    # Preserve them only for references and exclusions.
-    refine = (
-        options.route(body) in ("delivery", "cook")
-        and not options.related(body.message or "")
-        and not any(
-            token in (body.message or "")
-            for token in (
-                "다른",
-                "방금",
-                "나머지",
-                "번",
-                "후보",
-                "말고",
-                "제외해",
-                "앞에",
-            )
-        )
-        and not any(label in (body.message or "") for t in turns for label in t.choices)
-    )
-    delivery = options.route(body) == "delivery"
-    for turn in turns:
-        if delivery and turn.kind == "inventory":
-            continue
-        if refine and turn.kind in ("delivery", "recipe") and not turn.selected:
-            history.append({"kind": turn.kind, "question": turn.question})
-            continue
-        if turn.kind == "walk":
-            history.append(
-                {"topic": "산책", "minutes": turn.minutes, "selected": turn.selected}
-            )
-        else:
-            history.append(turn.model_dump(exclude_none=True))
-    return (
-        "이전 대화(시간순, 참고용 JSON): "
-        + json.dumps(history, ensure_ascii=False)
-        + "\n현재 요청: "
-        + message
-    )
 
 
 async def with_recipes(ctx, message, stock):
@@ -123,7 +56,7 @@ async def with_recipes(ctx, message, stock):
     return message
 
 
-async def work(uid, token, body, q, message, sources):
+async def work(uid, token, body, q, message, sources, decision):
     from .session import database
 
     start = time.monotonic()
@@ -134,23 +67,16 @@ async def work(uid, token, body, q, message, sources):
         text = ""
         kind = "chat"
         async with asyncio.timeout(50):
-            mode = None if sources else options.route(body)
-            slots = (
-                options.time_slots(body)
-                if not sources and mode not in ("delivery", "cook")
-                else []
-            )
-            if slots:
-                plan, usage = await harness.timed_plan(message, slots)
-                result = plan.model_dump()
-            elif mode == "delivery" and options.restricted_delivery(body):
-                pair, usage = await harness.restricted_menu(
-                    message, noodles=options.noodles_only(body)
-                )
-                result = pair.model_dump()
+            mode = decision.mode
+            if decision.slots:
+                result_card, usage = await harness.timed_plan(message, decision.slots)
+                result = result_card.model_dump()
             elif mode == "cook":
                 recipe, usage = await harness.cook_recipe(message)
                 result = recipe.model_dump()
+            elif mode == "delivery" and decision.constraints:
+                pair, usage = await harness.refine_menu(message, decision.exclude)
+                result = pair.model_dump()
             elif mode in ("advice", "delivery"):
                 pair, usage = await harness.alternatives(message, mode)
                 result = pair.model_dump()
@@ -241,96 +167,34 @@ async def chat(
     )
     clean = message.rstrip(" .!?")
     sources = []
-    mode = options.route(body)
+    decision = dialogue.plan(body)
+    mode = decision.mode
     if mode == "walk":
-        details = options.walk_request(body)
+        details = decision.walk
         local = harness.Card(
             type="walk",
             state="needs_input",
             data=details,
             message=f"왕복 {details['minutes']}분을 기준으로 주변 공원까지 가는 길과 돌아오는 길을 비교할게요. 출발지를 확인해 주세요.",
         )
-    active = options.active_history(body)
-    intent = (
-        food.read_intent(clean, active[-1].kind if active else None)
-        if body.message and not local
-        else None
-    )
-    if intent:
-        budget = intent == "budget"
-        snapshot = await bridge.call(ctx, "get_budget" if budget else "get_inventory")
-        local = food.direct("식비" if budget else "재고", snapshot)
-    query = (
-        guides.plan(clean)
-        if body.message and not local and mode not in ("cook", "delivery")
-        else None
-    )
-    if (
-        query is None
-        and not local
-        and active
-        and mode not in ("cook", "delivery")
-        and active[-1].kind == "guide"
-        and options.guide_followup(clean)
-    ):
-        for turn in reversed(active):
-            if turn.kind != "guide":
-                break
-            query = guides.plan(turn.question + " " + clean)
-            if query:
-                break
+    if decision.read:
+        snapshot = await bridge.call(ctx, decision.tool)
+        local = food.direct("식비" if decision.read == "budget" else "재고", snapshot)
+    query = decision.query
     if query is not None:
         sources = await guides.retrieve(ctx, query)
         if not sources or guides.quick_lookup(clean):
             local = guides.guide_card(sources)
         else:
-            message = guides.grounded(contextual(body, message), sources)
+            message = guides.grounded(
+                dialogue.contextual(body, message, decision), sources
+            )
     if local and local.type == "meal_selection":
         snapshot = await food.home(ctx)
         local.message += "\n" + food.direct("식비", snapshot).message
-    if (
-        not local
-        and not sources
-        and (
-            mode in ("cook", "delivery")
-            or (
-                active
-                and active[-1].kind in ("inventory", "recipe", "budget", "delivery")
-                and options.related(clean)
-            )
-            or any(
-                word in clean
-                for word in (
-                    "집에",
-                    "냉장",
-                    "재고",
-                    "밥",
-                    "먹",
-                    "요리",
-                    "식비",
-                    "가계부",
-                    "배달",
-                    "추천",
-                    "취향",
-                    "메뉴",
-                    "기억",
-                    "식사",
-                    "레시피",
-                    "재료",
-                    "예산",
-                    "반찬",
-                    "아침",
-                    "점심",
-                    "저녁",
-                    "간식",
-                )
-            )
-        )
-    ):
-        data = await bridge.call(ctx, "get_inventory")
-        local = food.direct(clean, data)
-        if not local:
-            message = food.prompt(message, data, delivery=mode == "delivery")
+    if not local and decision.tool:
+        data = await bridge.call(ctx, decision.tool)
+        message = food.prompt(message, data, delivery=mode == "delivery")
     if local:
         q.put_nowait(event("component", local.model_dump()))
         q.put_nowait(event("completed", {"status": "completed"}))
@@ -339,9 +203,13 @@ async def chat(
         if local_only:
             raise HTTPException(409, "model_required")
         if not sources:
-            message = contextual(body, message)
+            message = dialogue.contextual(body, message, decision)
+        # Keep request hashes compatible with clients predating the constraints field.
+        omitted = {
+            i: {"constraints"} for i, t in enumerate(body.history) if not t.constraints
+        }
         payload = body.model_dump_json(
-            exclude={"history"} if not body.history else set()
+            exclude={"history": omitted} if body.history else {"history"}
         )
         digest = hashlib.sha256(payload.encode()).hexdigest()
 
@@ -390,7 +258,9 @@ async def chat(
                 if mode == "cook":
                     message = await with_recipes(ctx, message, data["stock"])
                 token = client.headers["Authorization"].split(" ", 1)[1]
-                task = asyncio.create_task(work(uid, token, body, q, message, sources))
+                task = asyncio.create_task(
+                    work(uid, token, body, q, message, sources, decision)
+                )
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
 
