@@ -6,7 +6,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from app import harness, session
+from app import dialogue, harness, session
 from app.main import app
 
 
@@ -126,11 +126,11 @@ def test_single_model_call_and_replay(monkeypatch):
             rows[0].update(json.loads(req.content))
         return httpx.Response(200, json=rows)
 
-    async def generate(message):
-        calls.append(message)
-        yield "kind", "chat"
-        yield "text_delta", "안녕하세요"
-        yield "usage", {"prompt_tokens": 2, "completion_tokens": 3}
+    async def generate(body):
+        calls.append(body.message)
+        return dialogue.Reply(
+            tool="none", response=harness.Advice(answer="안녕하세요", choices=None)
+        ), {"prompt_tokens": 2, "completion_tokens": 3}
 
     monkeypatch.setattr(
         session,
@@ -141,7 +141,7 @@ def test_single_model_call_and_replay(monkeypatch):
             headers={"Authorization": "Bearer test"},
         ),
     )
-    monkeypatch.setattr(harness, "generate", generate)
+    monkeypatch.setattr(dialogue, "decide", generate)
     monkeypatch.setenv("OPENAI_API_KEY", "mock")
     key = str(uuid4())
     for _ in range(2):

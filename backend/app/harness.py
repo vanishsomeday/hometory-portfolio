@@ -391,7 +391,8 @@ async def structured(message, system, schema):
         "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
         "store": False,
         "max_completion_tokens": 700
-        if schema in (RecipeMenu, DeliveryPool) or schema.__name__ == "TimedPlan"
+        if schema in (RecipeMenu, DeliveryPool)
+        or schema.__name__ in ("TimedPlan", "Decision")
         else 300,
         "messages": [
             {"role": "system", "content": system + CONTINUITY},

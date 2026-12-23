@@ -1,9 +1,9 @@
 """Bounded Korean household retrieval. Only public, normalized concepts are cached."""
 
 import json
-import re
 import time
 from collections import OrderedDict
+from typing import Literal, get_args
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
@@ -11,16 +11,17 @@ from fastapi import HTTPException
 from .bridge import bridge
 from .harness import Card
 
-# Keyword tags and paraphrases share the eight coordinates of home_ko_v1.
-TOPICS = (
-    ("결로 창문 유리창 단열 물방울", "창틀 창가 창유리 성에 김서 김이서 이슬 물이맺"),
-    ("환기 습도 가습기 온습도계", "공기순환 습기 습해 습한 눅눅"),
-    ("냉장고 냉장 냉동 보관 밀폐 장보기", "냉장보관 갈무리 식품저장 식재료정리"),
-    ("냉동실 냉기 문쪽 안쪽 온도변화", "냉동칸 문칸 꽉채"),
-    ("달걀 계란 껍질 뾰족 계란판 냉장실", "달걀판 알보관 에그"),
-    ("생고기 생선 육즙 분리 해산물", "날고기 날생선 정육 핏물"),
-    ("도마 교차오염 조리도구 세척 칼", "같은칼 칼씻 주방위생 식칼"),
-    ("누수 곰팡이 침수 건조", "물샘 물이새 젖은벽 젖은가구 물이샌"),
+# Order matches the eight coordinates of home_ko_v1.
+Topic = Literal["window", "air", "storage", "shelf", "egg", "raw", "board", "water"]
+TAGS = (
+    ["결로", "창문", "유리창", "단열", "물방울"],
+    ["환기", "습도", "가습기", "온습도계"],
+    ["냉장고", "냉장", "냉동", "보관", "밀폐", "장보기"],
+    ["냉동실", "냉기", "문쪽", "안쪽", "온도변화"],
+    ["달걀", "계란", "껍질", "뾰족", "계란판", "냉장실"],
+    ["생고기", "생선", "육즙", "분리", "해산물"],
+    ["도마", "교차오염", "조리도구", "세척", "칼"],
+    ["누수", "곰팡이", "침수", "건조"],
 )
 HOSTS = {
     "www.kca.go.kr",
@@ -31,78 +32,19 @@ HOSTS = {
 cache: OrderedDict = OrderedDict()
 
 
-def plan(message: str):
-    text = "".join(message.split()).rstrip("?.!")
-    if not text:
-        return None
-    # Share one vocabulary between intent matching and retrieval. Only canonical
-    # tags are sent to the database, never the user's raw query.
-    concepts = [
-        (
-            [tag for tag in tags.split() if tag in text],
-            any(a in text for a in aliases.split()),
-        )
-        for tags, aliases in TOPICS
-    ]
-    # Bare nouns like a window or a knife are not requests for guidance.
-    household = any(
-        alias or any(tag not in {"창문", "유리창", "건조"} for tag in tags)
-        for i in (0, 1, 7)
-        for tags, alias in [concepts[i]]
-    )
-    food = bool(
-        re.search(
-            "보관|교차오염|세척|위생|해동|밀폐|소비기한|유통기한|저장법|어디에둬|어디다둬|냉동칸|도마|칼씻|식중독|냉장고정리",
-            text,
-        )
-    )
-    if any(tags or alias for tags, alias in concepts[2:7]):
-        food = food or bool(
-            re.search(
-                "어디.{0,4}(두|넣|놔|놓)|같이써|같이사용|갈무리|정리법|어떻게씻", text
-            )
-        )
-    if not household and not food:
-        return None
-    # Do not claim shelf life or a diagnosis from general storage/ventilation notes.
-    if any(
-        x in text
-        for x in (
-            "몇일",
-            "며칠",
-            "얼마나오래",
-            "먹어도",
-            "소비기한",
-            "유통기한",
-            "해동",
-            "중독",
-            "진단",
-            "제거제",
-            "곰팡이제거",
-            "락스",
-        )
-    ):
+def query(topics):
+    if not topics:
         return (), ()
-    terms = [tag for matches, _ in concepts for tag in matches]
-    features = [float(bool(matches) or alias) for matches, alias in concepts]
-    if (
-        not household
-        and not any(features[3:])
-        and not any(
-            w in text
-            for w in ("냉장", "냉동", "식품", "음식", "식재료", "밀폐", "장보기")
-        )
-    ):
-        return (), ()
-    if features[3] and not any(features[4:7]):
-        features[2] = 0.2
-        terms = [t for t in terms if t not in TOPICS[2][0].split()]
-    if any(features[4:7]):
-        features[2] = 0.15
-        terms = [t for t in terms if t not in TOPICS[2][0].split()]
-    if household and not any(features):
-        return (), ()
-    return tuple(sorted(set(terms))[:16]), tuple(features)
+    features = [int(name in topics) for name in get_args(Topic)]
+    if any(features[3:7]):
+        features[2] = 0.15 if any(features[4:7]) else 0.2
+    terms = {
+        tag
+        for weight, tags in zip(features, TAGS, strict=True)
+        if weight == 1
+        for tag in tags
+    }
+    return tuple(sorted(terms)[:16]), tuple(features)
 
 
 async def retrieve(ctx, query):
@@ -127,27 +69,6 @@ async def retrieve(ctx, query):
         if len(cache) > 128:
             cache.popitem(last=False)
     return sources
-
-
-def quick_lookup(message):
-    # Short topic lookups reuse reviewed passages verbatim. Questions needing
-    # explanation get a grounded model response with the same sources.
-    text = "".join(message.split())
-    return len(text) <= 12 and text.endswith(
-        (
-            "보관법",
-            "예방법",
-            "정리법",
-            "관리법",
-            "세척법",
-            "예방",
-            "보관",
-            "결로",
-            "맺혀",
-            "환기",
-            "습도",
-        )
-    )
 
 
 def guide_card(sources):
