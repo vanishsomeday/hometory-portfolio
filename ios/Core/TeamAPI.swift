@@ -57,6 +57,7 @@ enum APIError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .http(401), .http(403): "계정 또는 로그인 상태를 확인해 주세요."
+    case .http(422): "입력한 품목, 수량, 금액과 날짜를 확인해 주세요."
     case .http(429): "요청 한도에 도달했어요. 잠시 후 다시 확인해 주세요."
     case .http(409): "같은 요청이 이미 처리 중이에요."
     case .storage: "기기에서 세션을 저장하지 못했어요."
@@ -96,6 +97,18 @@ struct TeamAPI {
       for: request(path, token: token, body: body))
     try validate(res)
     return bytes
+  }
+
+  func json<T: Decodable>(_ path: String, token: String, payload: Data?) async throws -> T {
+    var req = try request(path, token: token, body: nil)
+    if let payload {
+      req.httpMethod = "POST"
+      req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      req.httpBody = payload
+    }
+    let (data, res) = try await URLSession.shared.data(for: req)
+    try validate(res)
+    return try JSONDecoder().decode(T.self, from: data)
   }
 
   func session(_ path: String, body: [String: String]) async throws -> UserSession {

@@ -6,7 +6,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import chat, session
+from . import chat, food, session
 
 app = FastAPI(title="AI Team5", version="0.1.0")
 
@@ -25,6 +25,7 @@ async def health(response: Response) -> Health:
 
 app.include_router(session.router)
 app.include_router(chat.router)
+app.include_router(food.router)
 
 
 @app.middleware("http")

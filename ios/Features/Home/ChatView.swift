@@ -5,6 +5,7 @@ struct ChatView: View {
   @ObservedObject var model: ChatModel
   @FocusState private var focus: Bool
   @State private var text = ""
+  @State private var panel: FoodPanel?
   let settingsOpen: Bool
   @StateObject private var speech = ChatSpeech()
   @Environment(\.scenePhase) private var scenePhase
@@ -16,6 +17,19 @@ struct ChatView: View {
           VStack(alignment: .leading, spacing: 18) {
             Text("오늘의 살림").font(.system(size: 27, weight: .bold)).frame(
               maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+              ForEach(FoodPanel.allCases) { page in
+                Button {
+                  speech.cancel()
+                  focus = false
+                  panel = page
+                } label: {
+                  Label(page.rawValue, systemImage: page.icon).font(.subheadline.bold())
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color(white: 0.94), in: Capsule())
+                }
+              }
+            }.disabled(model.busy)
             if model.turns.isEmpty && !model.busy && model.pending == nil {
               Button {
                 submit("오늘 뭐 먹지")
@@ -127,6 +141,9 @@ struct ChatView: View {
         .background(Color(white: 0.88), in: RoundedRectangle(cornerRadius: 25))
         .padding(.horizontal, 20).padding(.bottom, 8)
       if text.count > 400 { Text("400자 이하로 입력해 주세요.").font(.caption) }
+    }
+    .sheet(item: $panel) { page in
+      FoodView(model: model, initial: page)
     }
     .onChange(of: focus) { if focus { speech.cancel() } }
     .onChange(of: settingsOpen) { if settingsOpen { speech.cancel() } }

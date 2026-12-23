@@ -50,6 +50,10 @@ def test_sessions_and_stream(monkeypatch):
     uid = str(uuid4())
 
     def handle(req):
+        if req.url.path.endswith("/food_home"):
+            return httpx.Response(
+                200, json={"preferences": {}, "stock": [], "spent": 0}
+            )
         if req.url.path.endswith("/token"):
             return httpx.Response(
                 200,

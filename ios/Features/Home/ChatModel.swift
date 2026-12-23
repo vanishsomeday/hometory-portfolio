@@ -122,6 +122,10 @@ final class ChatModel: ObservableObject {
     UserDefaults.standard.removeObject(forKey: pendingKey)
   }
 
+  func food<T: Decodable & Sendable>(_ path: String, _ payload: Data? = nil) async throws -> T {
+    try await api.json(path, token: token(), payload: payload)
+  }
+
   func recover() async {
     guard let id = pending else { return }
     busy = true

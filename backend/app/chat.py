@@ -9,7 +9,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import harness
+from . import food, harness
 from .session import current
 
 router = APIRouter()
@@ -45,7 +45,7 @@ async def status(key: UUID, ctx=Depends(current)):
     return row
 
 
-async def work(uid, token, body, q):
+async def work(uid, token, body, q, message):
     from .session import database
 
     start = time.monotonic()
@@ -56,9 +56,11 @@ async def work(uid, token, body, q):
         text = ""
         kind = "chat"
         async with asyncio.timeout(50):
-            async for name, value in harness.generate(body.message):
+            async for name, value in harness.generate(message):
                 if name == "kind":
-                    kind = value
+                    kind = {"cook": "recipe", "delivery": "delivery"}.get(
+                        body.action, value
+                    )
                 elif name == "usage":
                     usage = value
                 else:
@@ -120,6 +122,49 @@ async def chat(body: harness.Input, ctx=Depends(current)):
     q = asyncio.Queue()
     q.put_nowait(event("progress", {"request_id": str(body.request_id)}))
     local = harness.local(body)
+    message = body.message or (
+        "집에서 만들 요리를 추천해 줘"
+        if body.action == "cook"
+        else "배달 메뉴 추천해 줘"
+    )
+    clean = message.rstrip(" .!?")
+    if local and local.type == "meal_selection":
+        snapshot = await food.home(ctx)
+        local.message += "\n" + food.direct("식비", snapshot).message
+    if not local and (
+        body.action
+        or any(
+            word in clean
+            for word in (
+                "집에",
+                "냉장",
+                "재고",
+                "밥",
+                "먹",
+                "요리",
+                "식비",
+                "가계부",
+                "배달",
+                "추천",
+                "취향",
+                "메뉴",
+                "기억",
+                "식사",
+                "레시피",
+                "재료",
+                "예산",
+                "반찬",
+                "아침",
+                "점심",
+                "저녁",
+                "간식",
+            )
+        )
+    ):
+        data = await food.home(ctx)
+        local = food.direct(clean, data)
+        if not local:
+            message = food.prompt(message, data)
     if local:
         q.put_nowait(event("component", local.model_dump()))
         q.put_nowait(event("completed", {"status": "completed"}))
@@ -170,7 +215,7 @@ async def chat(body: harness.Input, ctx=Depends(current)):
             else:
                 r.raise_for_status()
                 token = client.headers["Authorization"].split(" ", 1)[1]
-                task = asyncio.create_task(work(uid, token, body, q))
+                task = asyncio.create_task(work(uid, token, body, q, message))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
 

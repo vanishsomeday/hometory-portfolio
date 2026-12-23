@@ -16,13 +16,8 @@ struct SessionSmoke {
       ["message": "배고파", "request_id": UUID().uuidString], token: token
     ) { _ in }
     precondition(reply.type == "meal_selection" && reply.actions.map(\.id) == ["cook", "delivery"])
-    for action in reply.actions {
-      let next = try await api.stream(
-        ["action": action.id, "request_id": UUID().uuidString], token: token
-      ) { _ in }
-      precondition(next.state == "needs_input")
-    }
+    _ = try await api.data("food", token: token)
     _ = try await api.data("auth/logout", token: token, body: [:])
-    print("Swift session + meal selection + both actions + logout passed")
+    print("Swift session + meal selection + food snapshot + logout passed")
   }
 }
