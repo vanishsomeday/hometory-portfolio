@@ -276,8 +276,8 @@ def normalized(text):
 
 
 class Candidate(Alternative):
-    category: str
-    satisfies: list[bool]
+    matches_category: bool
+    violations: list[str]
     requires_change: bool
 
 
@@ -312,23 +312,24 @@ class DeliveryPool(BaseModel):
                 continue
             if not key or key in blocked or item.requires_change:
                 continue
-            if self.category and normalized(self.category) != normalized(item.category):
+            if self.category and not item.matches_category:
                 continue
-            if len(item.satisfies) != len(self.conditions) or not all(item.satisfies):
+            if item.violations:
                 continue
             if len(item.label) > 30 or not item.detail or len(item.detail) > 400:
                 continue
             blocked.add(key)
             valid.append(Alternative(label=item.label, detail=item.detail))
         if len(valid) < 2:
-            return Card(
-                type="chat",
+            card = Card(
+                type="delivery",
                 state="needs_input",
                 message="지금 조건으로는 서로 다른 배달 메뉴 두 가지를 찾지 못했어요. 어떤 조건을 바꿀까요?",
             )
-        card = ChoicePair(
-            question=self.question, first=valid[0], second=valid[1]
-        ).as_card("delivery")
+        else:
+            card = ChoicePair(
+                question=self.question, first=valid[0], second=valid[1]
+            ).as_card("delivery")
         conditions = {}
         for raw in [self.category, *self.conditions]:
             if raw and raw.strip():
@@ -439,8 +440,8 @@ async def alternatives(message, mode):
 async def refine_menu(message, excluded):
     system = """한국어 배달 메뉴 추천. constraints는 이전 조건 요약이고 requests는 시간순 과거 요청이다. 현재 사용자 정정이 우선이며 나머지 조건은 유지한다.
     category는 요청한 음식 종류(제한 없으면 null), conditions는 category를 제외한 필수 조건과 기피 식재료의 중복 없는 목록이다.
-    기본 조리법으로 조건에 맞는 서로 다른 후보 4개를 만든다. excluded와 이미 거절한 메뉴는 제외한다.
-    각 후보의 실제 음식 종류를 동일한 분류 기준으로 category에 기록하고 조건 순서대로 충족 여부를 satisfies에 쓴다.
+    서로 다른 후보 4개를 만든다. 다양한 나라의 요리에서 기본 조리법으로 조건을 충족하는 것을 찾는다. excluded와 이미 거절한 메뉴는 제외한다.
+    각 후보가 요청한 음식 종류에 속하면 matches_category=true다. 각 조건을 개별 검토하고 위반한 조건만 violations에 적는다. 모두 충족하면 빈 배열이다.
     일반적인 식당의 기본 메뉴 그대로 모든 조건을 만족해야 한다. 재료나 양념 교체를 가정하거나 특수 변형을 만들지 않는다. 변경이 필요하거나 기본 조리법이 불확실하면 requires_change를 true로 한다.
     label은 실제 메뉴명, detail은 기본 재료와 이유 한 문장이다. question은 후보명 없이 적용한 조건을 설명하는 평서문이다. 추천 여부를 다시 묻지 않는다.
     실제 판매 여부, 가격과 주문을 단정하지 않는다."""
