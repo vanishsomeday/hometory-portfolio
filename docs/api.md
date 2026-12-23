@@ -60,3 +60,9 @@ POST /chat은 생활 안내에 type=guide를 사용한다. sources 배열은 검
 - POST /external/price → get_retail_prices. day(YYYY-MM-DD), region(조사 도시), category(100~600 부류 코드), name, variety, grade, grams(총중량), amount(할인 후 총액)를 받는다. 공공데이터포털 periodRetail/price에 도시, 분류, 구매일과 이전 7일의 날짜 조건을 전달한다. 페이지당 1,000건으로 전체 응답을 확인한다. 공개 조회 결과는 한국 날짜가 바뀌면 재사용하지 않는다. 동일 조건의 g·kg 상품에 대해 기관이 제공한 kg 환산가를 시장별로 모아 중앙값 reference, 결제 단가 paid, 총액 차액 difference, 차이율 percent, 실제 기준일 day를 반환한다.
 - POST /external/walk → get_walk_routes. minutes(5~240)와 origin(장소명) 또는 lat, lon을 받는다. 장소명 검색 시 첫 결과를 출발점으로 표시한다. 주변 검색 1회, 장소명 입력 시 검색 1회 추가, [보행자 경로](https://tmap-skopenapi.readme.io/reference/보행자-경로안내)는 최대 3곳에 각 2회다. 양방향이 모두 유효한 코스의 시간과 거리를 합산해 목표 시간 순으로 정렬한다. 출발지와 경로는 캐시하지 않는다.
 - find_recipes는 신규 cook 작업에서만 대표 재료명 하나로 COOKRCP01을 조회한다. 최대 세 건의 메뉴명, 재료, 조리 방식을 참고 정보로 제공하며 레시피를 저장하지 않는다. 키가 없거나 조회가 실패하면 기존 AI 추천을 유지한다.
+
+## 대화 맥락과 산책
+
+POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 문답을 보내며 각 항목은 question, answer, kind, choices(최대 4개), selected(선택한 내용), minutes(산책 목표 시간)를 담는다. 이전 기록은 참고 자료로만 사용한다. 새 대화는 history를 생략한다.
+
+산책 요청은 모델 호출 없이 walk 카드를 반환한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.

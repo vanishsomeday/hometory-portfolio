@@ -179,6 +179,45 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
                     for word in ("감자", "담백한 맛", "고수", "냄비", "6500")
                 )
 
+            history = [
+                dict(
+                    kind="delivery",
+                    question="배달 시킬까",
+                    answer="추천",
+                    choices=["우동", "피자"],
+                    selected="우동",
+                )
+            ]
+            card = await ask(
+                {
+                    "message": "면요리 먹고 싶어",
+                    "request_id": str(uuid4()),
+                    "history": history,
+                },
+                2,
+            )
+            assert card["type"] == "delivery"
+            assert all(
+                x in calls[-1] for x in ["우동", "배달 시킬까", "면요리 먹고 싶어"]
+            )
+            walk = await c.post(
+                "/chat",
+                json={
+                    "message": "서울시청에서 30분 산책 루트 추천해줄래?",
+                    "request_id": str(uuid4()),
+                    "history": history,
+                },
+                headers={"X-Local-Only": "true"},
+            )
+            card = json.loads(
+                walk.text.split("event: component\ndata: ")[1].splitlines()[0]
+            )
+            assert card["type"] == "walk" and card["data"] == {
+                "origin": "서울시청",
+                "minutes": 30,
+            }
+            assert len(calls) == 5
+
     asyncio.run(run())
 
 
@@ -193,3 +232,53 @@ def test_bad_model_output_is_not_replaced_with_preset_recipes(monkeypatch):
         harness.distinct(["같은 이름", "같은이름"])
     with pytest.raises(harness.ProviderError):
         harness.distinct(["A", "B", "C"])
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("배달 시킬까", "delivery"),
+        ("면요리 먹고 싶어", "delivery"),
+        ("배달 면요리 먹고 싶다고", "delivery"),
+        ("국물 있는 걸로", "delivery"),
+        ("배달 말고 집에서 요리", "cook"),
+        ("1번으로 어떻게 주문해?", None),
+        ("산책 루트 추천해줄래?", "walk"),
+        ("청소 어떻게 할까?", "advice"),
+    ],
+)
+def test_switching(text, expected):
+    body = harness.Input(
+        request_id=uuid4(),
+        message=text,
+        history=[
+            dict(
+                kind="delivery",
+                question="배달",
+                answer="고르세요",
+                choices=["A", "B"],
+                selected="A",
+            )
+        ],
+    )
+    assert options.route(body) == expected
+
+
+def test_context_is_bounded_and_private():
+    from app.chat import contextual
+
+    history = [
+        dict(
+            question="욕실 청소", answer="순서", kind="comparison", selected="타일 닦기"
+        ),
+        dict(question="비공개 출발지", answer="개인 주소", kind="walk", minutes=45),
+    ]
+    body = harness.Input(request_id=uuid4(), message="더 짧게", history=history)
+    assert options.walk_request(body) == {"minutes": 35, "origin": ""}
+    prompt = contextual(body, "다음")
+    assert (
+        "타일 닦기" in prompt and "비공개" not in prompt and "개인 주소" not in prompt
+    )
+    assert contextual(question("새 주제"), "다음") == "다음"
+    with pytest.raises(ValueError):
+        harness.Input(request_id=uuid4(), message="질문", history=history * 5)

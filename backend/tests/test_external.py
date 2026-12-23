@@ -140,7 +140,7 @@ def test_walk():
     def handler(r):
         if r.method == "GET":
             rows = [
-                dict(name=str(i), frontLon=str(i), frontLat="37")
+                dict(name=str(i) + "공원", frontLon=str(i), frontLat="37")
                 for i in (126, 127, 128)
             ]
             return httpx.Response(200, json={"searchPoiInfo": {"pois": {"poi": rows}}})
@@ -154,7 +154,13 @@ def test_walk():
             200,
             json={
                 "features": [
-                    {"properties": {"totalTime": seconds, "totalDistance": 400}}
+                    {
+                        "properties": {
+                            "totalTime": seconds,
+                            "totalDistance": 400,
+                            "description": f"{a}에서 {b} 방향으로 직진",
+                        }
+                    }
                 ]
             },
         )
@@ -162,6 +168,8 @@ def test_walk():
     trips = run(handler, e.walking, e.Walk(minutes=19, lon=129, lat=37))
     assert len(legs) == 6 and (129, 127) in legs and (127, 129) in legs
     assert [t["minutes"] for t in trips] == [20, 4] and trips[0]["meters"] == 800
+    assert trips[0]["outbound"] == ["129.0에서 127.0 방향으로 직진"]
+    assert trips[0]["inbound"] == ["127.0에서 129.0 방향으로 직진"]
     assert not e.cache
 
 

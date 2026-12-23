@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import math
 import os
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -238,8 +239,8 @@ async def walking(client, key, p):
 
     def point(row):
         return (
-            float(row["frontLon"] or row["noorLon"]),
-            float(row["frontLat"] or row["noorLat"]),
+            float(row.get("frontLon") or row["noorLon"]),
+            float(row.get("frontLat") or row["noorLat"]),
         )
 
     if p.origin.strip():
@@ -257,7 +258,7 @@ async def walking(client, key, p):
         centerLat=start[1],
         radius=5,
         searchtypCd="R",
-        count=3,
+        count=30,
     )
 
     async def leg(a, b):
@@ -276,26 +277,67 @@ async def walking(client, key, p):
                 resCoordType="WGS84GEO",
             ),
         )
-        prop = r.raise_for_status().json()["features"][0]["properties"]
-        return int(prop["totalTime"]), int(prop["totalDistance"])
+        features = r.raise_for_status().json()["features"]
+        prop = features[0]["properties"]
+        directions = []
+        for f in features:
+            if f.get("geometry", {}).get("type") == "LineString":
+                continue
+            sentence = str(f.get("properties", {}).get("description") or "").strip()
+            if sentence and (not directions or sentence != directions[-1]):
+                directions.append(sentence[:300])
+        seconds, meters = int(prop["totalTime"]), int(prop["totalDistance"])
+        if min(seconds, meters) <= 0:
+            raise ValueError
+        return seconds, meters, directions
 
-    async def route(park):
-        end = point(park)
+    candidates = {}
+    for park in parks:
+        title = park.get("name", "").strip()
+        if not title or re.search(
+            "주차장|화장실|관리사무소|편의점|주유소|아파트|공원역|식당|공원로|카페|주차타워|정류장|공원빌라",
+            title,
+        ):
+            continue
+        if "공원" not in title and "공원" not in str(park.get("lowerBizName", "")):
+            continue
+        try:
+            dest = point(park)
+        except (ValueError, TypeError, KeyError):
+            continue
+        if dest != start and dest not in candidates.values():
+            candidates.setdefault(title, dest)
+
+    # Shortlist by approximate straight-line range. Display only routed values.
+    def target_gap(place):
+        x, y = place[1]
+        east = (x - start[0]) * math.cos(math.radians(start[1]))
+        distance = 111_000 * math.hypot(east, y - start[1])
+        return abs(distance - p.minutes * 30)
+
+    shortlist = sorted(candidates.items(), key=target_gap)[:3]
+
+    async def route(title, end):
         out, back = await asyncio.gather(leg(start, end), leg(end, start))
         return dict(
             origin=name,
-            name=park["name"],
-            minutes=round((out[0] + back[0]) / 60),
+            name=title,
+            minutes=max(1, round((out[0] + back[0]) / 60)),
             meters=out[1] + back[1],
+            outbound=out[2],
+            inbound=back[2],
+            outMeters=out[1],
+            backMeters=back[1],
         )
 
     results = await asyncio.gather(
-        *(route(x) for x in parks[:3]), return_exceptions=True
+        *(route(title, end) for title, end in shortlist),
+        return_exceptions=True,
     )
-    return sorted(
-        [r for r in results if isinstance(r, dict) and r["meters"] > 0],
-        key=lambda r: abs(p.minutes - r["minutes"]),
-    )
+    valid = [r for r in results if isinstance(r, dict)]
+    if results and not valid:
+        raise ValueError("no usable routes")
+    return sorted(valid, key=lambda r: abs(p.minutes - r["minutes"]))[:2]
 
 
 async def lookup(kind, params):
