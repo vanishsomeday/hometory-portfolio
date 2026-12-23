@@ -112,3 +112,40 @@ struct RecipeCard: View {
     }
   }
 }
+
+struct GuideSources: View {
+  let sources: [Card.Source]
+  @State private var expanded = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 12) {
+      Button {
+        expanded.toggle()
+      } label: {
+        HStack {
+          Image(systemName: "book.closed")
+          Text("근거 문단 \(sources.count)개").font(.subheadline.bold())
+          Spacer()
+          Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption.bold())
+        }.frame(minHeight: 44).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityValue(expanded ? "펼쳐짐" : "접힘")
+      if expanded {
+        ForEach(sources) { source in
+          Divider()
+          Text(source.publisher).font(.caption.bold()).foregroundStyle(.secondary)
+          Text(source.title).font(.subheadline.bold())
+          Text(source.excerpt).font(.subheadline).lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+          if let url = source.link {
+            Link(destination: url) {
+              Label("원문 열기", systemImage: "arrow.up.right.square")
+                .font(.subheadline.bold()).frame(minHeight: 44)
+            }
+          }
+        }
+      }
+    }
+    .padding(.horizontal, 16).padding(.vertical, 4)
+    .background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 16))
+  }
+}

@@ -43,3 +43,9 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 ## 요리 추천 카드
 
 cook은 중간 text_delta 없이 완성된 component를 보낸다. type은 recipe이고 data.recipe에 title, minutes, available, extra, prepare, cook, finish가 들어간다. 시간은 분 단위 양의 정수, 재료는 문자열 배열이다. 마지막 세 필드는 준비·조리·마무리 문장이다. 서버가 모델 응답을 검증해 순서가 고정된 message도 만든다. 이전 결과에 data.recipe가 없으면 앱에서 message를 표시한다. 일반 채팅 및 배달 추천은 기존 스트리밍 방식을 유지한다.
+
+## 근거와 도구
+
+POST /chat은 생활 안내에 type=guide를 사용한다. sources 배열은 검색 결과 최대 2개로 구성된다. 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. excerpt는 기관 문서의 한국어 요약이다. 생성 작업은 답변과 출처를 같은 작업 결과에 보관한다. 짧은 주제 조회는 작업을 생성하지 않는다. 근거가 부족하면 needs_input으로 추가 정보를 요청한다.
+
+서버가 get_inventory, get_budget, search_guides만 stdio로 호출한다. 사용자 인증 후 공통 지식의 태그와 주제 가중치에 한해 최대 128개 검색 결과를 5분간 재사용한다. 요청 원문과 개인 데이터는 검색 캐시에 넣지 않는다. 도구 연결 및 조회 오류는 503을 반환한다. 거래, 사용량 차감, 취향 저장은 기존 경로를 유지한다.

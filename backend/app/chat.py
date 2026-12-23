@@ -9,7 +9,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import food, harness
+from . import food, guides, harness
+from .bridge import bridge
 from .session import current
 
 router = APIRouter()
@@ -45,7 +46,7 @@ async def status(key: UUID, ctx=Depends(current)):
     return row
 
 
-async def work(uid, token, body, q, message):
+async def work(uid, token, body, q, message, sources):
     from .session import database
 
     start = time.monotonic()
@@ -60,7 +61,12 @@ async def work(uid, token, body, q, message):
                 recipe, usage = await harness.cook_recipe(message)
                 result = recipe.model_dump()
             else:
-                async for name, value in harness.generate(message):
+                generated = (
+                    harness.generate(message, guide=True)
+                    if sources
+                    else harness.generate(message)
+                )
+                async for name, value in generated:
                     if name == "kind":
                         kind = "delivery" if body.action == "delivery" else value
                     elif name == "usage":
@@ -68,7 +74,12 @@ async def work(uid, token, body, q, message):
                     else:
                         text += value
                         q.put_nowait(event("text_delta", {"text": value}))
-                result = harness.card(kind, text.strip()).model_dump()
+                if sources:
+                    result = harness.Card(
+                        type="guide", message=text.strip(), sources=sources
+                    ).model_dump()
+                else:
+                    result = harness.card(kind, text.strip()).model_dump()
     except harness.ProviderError as exc:
         reason = str(exc)
     except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError):
@@ -130,40 +141,57 @@ async def chat(body: harness.Input, ctx=Depends(current)):
         else "배달 메뉴 추천해 줘"
     )
     clean = message.rstrip(" .!?")
+    sources = []
+    query = guides.plan(clean) if body.message and not local else None
+    if query is not None:
+        sources = await guides.retrieve(ctx, query)
+        if not sources or guides.quick_lookup(clean):
+            local = guides.guide_card(sources)
+        else:
+            message = guides.grounded(message, sources)
     if local and local.type == "meal_selection":
         snapshot = await food.home(ctx)
         local.message += "\n" + food.direct("식비", snapshot).message
-    if not local and (
-        body.action
-        or any(
-            word in clean
-            for word in (
-                "집에",
-                "냉장",
-                "재고",
-                "밥",
-                "먹",
-                "요리",
-                "식비",
-                "가계부",
-                "배달",
-                "추천",
-                "취향",
-                "메뉴",
-                "기억",
-                "식사",
-                "레시피",
-                "재료",
-                "예산",
-                "반찬",
-                "아침",
-                "점심",
-                "저녁",
-                "간식",
+    if (
+        not local
+        and not sources
+        and (
+            body.action
+            or any(
+                word in clean
+                for word in (
+                    "집에",
+                    "냉장",
+                    "재고",
+                    "밥",
+                    "먹",
+                    "요리",
+                    "식비",
+                    "가계부",
+                    "배달",
+                    "추천",
+                    "취향",
+                    "메뉴",
+                    "기억",
+                    "식사",
+                    "레시피",
+                    "재료",
+                    "예산",
+                    "반찬",
+                    "아침",
+                    "점심",
+                    "저녁",
+                    "간식",
+                )
             )
         )
     ):
-        data = await food.home(ctx)
+        budget = body.action == "delivery" or clean in (
+            "식비",
+            "가계부",
+            "이번 주 식비",
+        )
+        data = await bridge.call(ctx, "get_budget" if budget else "get_inventory")
         local = food.direct(clean, data)
         if not local:
             message = food.prompt(message, data)
@@ -217,7 +245,7 @@ async def chat(body: harness.Input, ctx=Depends(current)):
             else:
                 r.raise_for_status()
                 token = client.headers["Authorization"].split(" ", 1)[1]
-                task = asyncio.create_task(work(uid, token, body, q, message))
+                task = asyncio.create_task(work(uid, token, body, q, message, sources))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
 

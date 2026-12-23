@@ -1,6 +1,6 @@
 # 전체 구조와 개발 현황
 
-아래는 설계 목표입니다. 인증과 채팅, 영수증, 지출과 재고, 식사 취향과 추천을 구현했습니다. RAG·MCP와 외부 API는 후속 단계입니다.
+아래는 설계 목표입니다. 인증과 채팅, 영수증, 지출과 재고, 식사 취향과 추천을 구현했습니다. 생활 지식 RAG와 조회 전용 MCP도 연결했습니다. 외부 서비스 API는 후속 단계입니다.
 
 ```mermaid
 flowchart TD
@@ -13,9 +13,9 @@ flowchart TD
   Harness --> Memory[사용자별 다층 기억]
   Harness --> RAG[생활 지식 키워드 및 조건부 벡터 검색]
   Memory --> DB
-  RAG --> DB
+  RAG --> Tools
   Harness -->|stdio| Tools[조회 전용 MCP]
-  Tools --> Sources[시세 · 제철 · 레시피 · TMAP]
+  Tools -. 09단계 .-> Sources[시세 · 제철 · 레시피 · TMAP]
   Tools -->|사용자 범위 조회| DB
 ```
 
@@ -71,3 +71,12 @@ flowchart TD
 - 요리 추천은 같은 모델 호출 한 번으로 구조화된 값을 받아 완성된 카드로 표시한다. 자동 재호출은 없으며 생성 한도는 300토큰이다.
 - iPhone 서명 빌드, macOS의 ChoiceSmoke 격리 렌더와 가로 320·393·430·740pt 배치 계산, 이전 카드 디코딩, 모의 모델 검증을 진행했다.
 - [ ] 실기기에서 실제 추천 생성 후 키보드 전환, 긴 답변 스크롤과 버튼 터치감을 확인한다.
+
+## 2026-12-23 생활 지식 RAG와 MCP
+
+- 공식 Python MCP SDK의 stdio 연결을 사용한다. 앱 계정 토큰은 요청별 메타데이터로 전달하고 자식 프로세스에서 Supabase의 사용자 범위 RPC를 호출한다. 모델은 도구명이나 사용자 ID를 지정하지 않는다. 방금 읽은 재고와 예산은 공유 캐시에 저장하지 않는다.
+- 공공기관 문서 5건을 한국어로 요약해 9개 문단을 등록했다. 원문은 [식품안전나라 냉장고 관리](https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs001&menu_no=3120&ntctxt_no=21709), [달걀 위생](https://www.foodsafetykorea.go.kr/portal/board/boardDetail.do?bbs_no=bbs001&menu_grp=MENU_NEW01&menu_no=3120&ntctxt_no=21775), [한국소비자원 결로 예방](https://www.kca.go.kr/webzine/board/view?div=kca_2512&linkId=948&menuId=MENU00306), [FoodSafety.gov](https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety), [미국 EPA](https://www.epa.gov/mold/brief-guide-mold-moisture-and-your-home)에서 확인할 수 있다.
+- 키워드 후보가 한 문단이면 그대로 반환한다. 없거나 여럿이면 8개 주제의 수동 가중치로 만든 벡터와 pgvector 코사인 유사도를 함께 쓴다. 신경망 임베딩 비용이 들지 않으며 등록되지 않은 주제와 동의어는 검색이 제한된다.
+- 한국어 14개 질문에서 항상 두 검색을 병행한 경우와 첫 문단이 모두 같았다. 조건부 검색은 8건에서 벡터 계산을 생략했다. 비교 중 냉동실 관련 검색의 일반 보관 가중치를 낮추고 재검증했다. 이 비교는 전체 질문에 대한 정확도 측정과 구분한다.
+- 실제 stdio 자식 프로세스와 모의 DB로 동시 요청 분리 및 변경 요청 거절을 검사했다. 생성 응답은 모의 모델로 검증했다. Swift에서 출처와 기존 응답을 디코딩하고 iPhone 서명 빌드를 확인했다.
+- [ ] 실제 모델의 장문 안내와 원문 일치 여부, 실기기에서 근거 펼치기와 링크 열기를 확인한다.

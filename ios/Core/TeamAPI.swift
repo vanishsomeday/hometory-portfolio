@@ -54,9 +54,24 @@ struct Card: Decodable, Identifiable {
     let prepare, cook, finish: String
   }
   struct Details: Decodable { let recipe: Recipe? }
+  struct Source: Decodable, Identifiable {
+    let chunk_id: UUID
+    var id: UUID { chunk_id }
+    let publisher, title, excerpt, url: String
+    var link: URL? {
+      guard let parsed = URL(string: url), parsed.scheme == "https", parsed.user == nil,
+        parsed.password == nil,
+        let host = parsed.host,
+        ["www.kca.go.kr", "www.foodsafetykorea.go.kr", "www.foodsafety.gov", "www.epa.gov"]
+          .contains(host)
+      else { return nil }
+      return parsed
+    }
+  }
+  let sources: [Source]?
   let actions: [Action]
   let data: Details?
-  enum CodingKeys: CodingKey { case version, type, state, message, actions, data }
+  enum CodingKeys: CodingKey { case version, type, state, message, actions, data, sources }
 }
 
 enum APIError: LocalizedError {

@@ -7,8 +7,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from . import chat, food, session
+from .bridge import lifespan
 
-app = FastAPI(title="AI Team5", version="0.1.0")
+app = FastAPI(title="AI Team5", version="0.1.0", lifespan=lifespan)
 
 
 class Health(BaseModel):
