@@ -49,11 +49,14 @@ async def walk(p: Walk, ctx=Depends(session.current)):
 @app.get("/external/month")
 async def month(ctx=Depends(session.current)):
     result = await bridge.call(ctx, "get_monthly_foods", params={})
-    if result["status"] == "ok":
+    if result["status"] in ("ok", "snapshot"):
         home = await bridge.call(ctx, "get_inventory")
         names = {x["name"].replace(" ", "") for x in home["stock"]}
         result["items"] = [
             x for x in result["items"] if x.replace(" ", "") not in names
+        ]
+        result["confirmed"] = [
+            x for x in result.get("confirmed", []) if x in result["items"]
         ]
         if not result["items"]:
             result["status"] = "empty"

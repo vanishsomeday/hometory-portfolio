@@ -84,17 +84,15 @@ def test_retail():
 
 
 def test_month(monkeypatch):
+    monkeypatch.setitem(e.MONTHLY["months"], "09", ["감", "무"])
+
     def handler(r):
-        if r.url.host == "www.nongsaro.go.kr":
-            assert "serviceKey" not in r.url.params
-            return httpx.Response(
-                200,
-                text='<img src="/cms_contents/854/a" title="감" /><img src="/cms_contents/854/b" title="무" />',
-            )
         assert r.url.params["srchMonth"] == "09" and r.url.params["srchFdmtNm"] == "감"
         return envelope([{"fdmtNm": "감"}])
 
-    items = run(handler, e.seasonal, date(2026, 9, 1))
+    result = run(handler, e.seasonal, date(2026, 9, 1))
+    assert result["confirmed"] == ["감"]
+    items = result["items"]
 
     async def call(ctx, name, **kw):
         if name == "get_monthly_foods":
@@ -173,3 +171,16 @@ def test_disabled():
             "status": "unconfigured",
             "items": [],
         }
+
+
+def test_seasonal_fallback(monkeypatch):
+    async def fail(*args):
+        raise httpx.ReadTimeout("test")
+
+    monkeypatch.setattr(e, "seasonal", fail)
+    monkeypatch.setenv("DATA_GO_KR_KEY", "fixture")
+    r = asyncio.run(e.lookup("NONGSARO", {}))
+    assert (
+        r["status"] == "snapshot" and r["items"] and r["as_of"] and not r["confirmed"]
+    )
+    assert not e.cache
