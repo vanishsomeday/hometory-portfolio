@@ -130,7 +130,9 @@ async def respond(body, ctx, q, usage):
                 "chat",
                 "하루 안에서 2~12개 구간으로 나눌 수 있도록 총 시간과 간격을 알려 주세요.",
             )
-        card, tokens = await harness.timed_plan(action.request, slots)
+        card, tokens = await harness.timed_plan(
+            dialogue.plan_context(body, action), slots
+        )
     elif isinstance(action, dialogue.Meal):
         delivery = action.tool == "delivery"
         data = await read("get_budget" if delivery else "get_inventory")

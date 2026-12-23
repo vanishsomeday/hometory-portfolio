@@ -195,3 +195,16 @@ def time_slots(total, width):
     if not 0 < width < total <= 12 * width or total > 1440:
         return []
     return [(i, min(i + width, total)) for i in range(0, total, width)]
+
+
+def plan_context(body, action):
+    # Preserve verbatim constraints independently of planner summarization.
+    previous = [
+        dict(question=turn.question, selected=turn.selected)
+        for turn in body.history
+        if turn.kind in ("chat", "comparison", "checklist")
+    ]
+    return json.dumps(
+        dict(previous=previous[-3:], goal=action.request, current=body.message),
+        ensure_ascii=False,
+    )
