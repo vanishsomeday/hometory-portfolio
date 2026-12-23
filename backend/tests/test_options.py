@@ -22,7 +22,8 @@ def decision_args(**overrides):
             origin="",
             topics=[],
             explain=False,
-            response=None,
+            answer="",
+            choices=None,
         )
         | overrides
     )
@@ -551,3 +552,10 @@ def test_usage_and_private_context(monkeypatch):
     )
     assert usage == dict(prompt_tokens=90, completion_tokens=50)
     assert not dialogue.time_slots(10, 0) and not dialogue.time_slots(80, 1)
+
+
+def test_recall_without_reopening_tools():
+    action = dialogue.Decision(
+        **decision_args(tool="none", request="선택 확인", answer="우동을 골랐어요.")
+    ).resolve()
+    assert action.response.render().message == "우동을 골랐어요."
