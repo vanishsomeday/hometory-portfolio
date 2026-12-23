@@ -444,7 +444,7 @@ async def refine_menu(message, excluded):
     서로 다른 후보 4개를 만든다. 다양한 나라의 요리에서 기본 조리법으로 조건을 충족하는 것을 찾는다. excluded와 이미 거절한 메뉴는 제외한다.
     각 후보가 요청한 음식 종류에 속하면 matches_category=true다. 각 조건을 개별 검토하고 위반한 조건만 violations에 적는다. 모두 충족하면 빈 배열이다.
     일반적인 식당의 기본 메뉴 그대로 모든 조건을 만족해야 한다. 재료나 양념 교체를 가정하거나 특수 변형을 만들지 않는다. 변경이 필요하거나 기본 조리법이 불확실하면 requires_change를 true로 한다.
-    label은 실제 메뉴명, detail은 기본 재료와 이유 한 문장이다. question은 후보명 없이 적용한 조건을 설명하는 평서문이다. 추천 여부를 다시 묻지 않는다.
+    label은 실제 메뉴명, detail은 기본 재료와 이유 한 문장이다. question은 사용자를 직접 대하는 자연스러운 존댓말로 선택 이유를 안내한다. 제삼자 시점이나 분석 보고서 문체, 후보명은 쓰지 않는다. 추천 여부를 다시 묻지 않는다.
     실제 판매 여부, 가격과 주문을 단정하지 않는다."""
     pool, usage = await structured(message, system, DeliveryPool)
     return pool.filtered(excluded), usage
@@ -457,7 +457,7 @@ async def timed_plan(message, slots):
         __config__=ConfigDict(extra="forbid", str_strip_whitespace=True),
         **fields,
     )
-    system = f"""총 {slots[-1][1]}분을 {slots} 구간으로 나눠 모든 구간을 채운다. 각 필드에 해당 구간 동안 실행할 서로 다른 행동 하나를 45자 이내로 작성한다. 먼저 선택한 대상부터 시작하고 주어진 도구만 사용한다. 시간 표기, 번호, 서론, 질문은 생략한다."""
+    system = f"""총 {slots[-1][1]}분을 {slots} 구간으로 나눠 모든 구간을 채운다. 각 필드에 해당 구간 동안 실행할 서로 다른 행동 하나를 45자 이내로 작성한다. 입력 JSON의 previous에서 현재 활동과 관련된 원래 질문과 선택을 확인한다. goal은 요약이므로 누락된 제약은 원문에서 복원한다. 현재 요청이 정정한 부분만 바꾼다. 선택한 대상부터 시작한다. 사용 가능한 물품이 한정되면 각 단계에서 그 물품만으로 할 수 있는 동작을 쓴다. 다른 도구나 세제, 소모품이 필요하면 해당 동작을 제외하고 가능한 범위만 계획한다. 마지막으로 전 단계의 준비물을 확인한다. 시간 표기, 번호, 서론, 질문은 생략한다."""
     plan, usage = await structured(message, system, schema)
     lines = []
     for i, (a, b) in enumerate(slots, 1):

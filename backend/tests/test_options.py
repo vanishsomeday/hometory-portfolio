@@ -526,7 +526,10 @@ def test_usage_and_private_context(monkeypatch):
             dict(question="식비", answer="비공개 금액", kind="budget"),
             dict(question="재고", answer="비공개 재료", kind="inventory"),
             dict(
-                question="청소 10분", answer="선택", kind="comparison", selected="거울"
+                question="청소 10분 수건만",
+                answer="선택",
+                kind="comparison",
+                selected="거울",
             ),
         ],
     )
@@ -543,6 +546,7 @@ def test_usage_and_private_context(monkeypatch):
         ), dict(prompt_tokens=50, completion_tokens=20)
 
     async def timed(message, slots):
+        assert "수건만" in message and "거울" in message and "비공개" not in message
         assert slots == [(0, 5), (5, 10)]
         return harness.card("chat", "계획"), dict(
             prompt_tokens=40, completion_tokens=30
