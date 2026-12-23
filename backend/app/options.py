@@ -48,6 +48,9 @@ def walk_request(body):
         return None
     raw = (body.message or "").strip(" .?!")
     text = "".join(raw.split())
+    text = re.sub(
+        r"([한두세네])시간", lambda m: str("한두세네".index(m[1]) + 1) + "시간", text
+    )
     previous = body.history[-1] if body.history else None
     follow = previous and previous.kind == "walk"
     minutes = re.search(r"(?:(\d{1,2})시간)?(?:(\d{1,3})분)", text)
@@ -72,7 +75,7 @@ def walk_request(body):
         follow
         and (
             re.fullmatch(
-                r"(?:왕복|한|약)?\d+(?:시간|분)(?:반|\d+분)?(?:으로|정도|으로해줘|만|으로바꿔줘)?",
+                r"(?:그럼|그러면|아니|이번엔|대신|왕복|한|약|딱)*\d+(?:시간|분)(?:반|\d+분)?(?:으로|정도|만|쯤)?(?:해줘|바꿔줘|걸을래|걸을게|걷자|걷고싶어|걷고싶은데|할래|하자|갈래)?",
                 text,
             )
             or (

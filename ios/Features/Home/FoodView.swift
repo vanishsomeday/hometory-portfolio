@@ -242,15 +242,29 @@ struct ReceiptView: View {
   @State private var discard = false
   @State private var frozen: Data?
   private var sum: Int { form.items.reduce(0) { $0 + min(max($1.amount ?? 0, 0), 999_999_999) } }
-  private var valid: Bool {
-    guard let total = form.total, sum == total, !form.items.isEmpty,
-      !(form.merchant ?? "").trimmingCharacters(in: .whitespaces).isEmpty, !(form.day ?? "").isEmpty
-    else { return false }
-    return form.items.allSatisfy {
-      !($0.name ?? "").isEmpty && !($0.unit ?? "").isEmpty && ($0.amount ?? -1) >= 0
-        && ($0.quantity ?? 0) > 0
+  private var validation: String? {
+    func nameValid(_ name: String?) -> Bool {
+      (1...80).contains(
+        (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars.count)
     }
+    guard nameValid(form.merchant) else { return "상호를 1~80자로 입력하세요." }
+    guard FoodInput.validDay(form.day ?? "") else { return "구매일을 YYYY-MM-DD 형식의 실제 날짜로 입력하세요." }
+    guard !form.items.isEmpty else { return "품목을 추가하세요." }
+    for (i, item) in form.items.enumerated() {
+      let n = "\(i+1)번째 품목"
+      guard nameValid(item.name), nameValid(item.unit) else { return n + "의 이름과 단위를 1~80자로 입력하세요." }
+      guard item.location.unicodeScalars.count <= 30 else { return n + "의 보관 장소를 30자 이내로 입력하세요." }
+      guard FoodInput.validQuantity(item.quantity ?? 0) else {
+        return n + "의 수량은 0.001~999,999 사이, 소수점 세 자리까지 입력하세요."
+      }
+      guard (0...999_999_999).contains(item.amount ?? -1) else { return n + "의 금액을 확인하세요." }
+    }
+    guard let total = form.total, (0...999_999_999).contains(total), sum == total else {
+      return "품목 합계와 총 결제액을 확인하세요."
+    }
+    return nil
   }
+  private var valid: Bool { validation == nil }
   var body: some View {
     Form {
       if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
@@ -414,7 +428,7 @@ struct ReceiptView: View {
     }.disabled(frozen != nil)
     Section {
       LabeledContent("품목 합계", value: "\(sum.formatted())원")
-      if !valid { Text("빈칸을 채우고 품목 합계와 결제액을 맞춰 주세요.").font(.footnote) }
+      if let validation { Text(validation).font(.footnote) }
       Button(frozen == nil ? "품목과 금액 확인" : "같은 요청으로 저장 확인") { confirm = true }
         .disabled(!valid)
     }
@@ -705,9 +719,12 @@ struct UseStock: View {
             .decimalPad
           ).disabled(retry != nil)
         }
+        if amount != nil && (!FoodInput.validQuantity(value) || value > item.quantity) {
+          Text("남은 수량 이내에서 소수점 세 자리까지 입력하세요.")
+        }
         if !errorText.isEmpty { Text(errorText) }
         Button(retry != nil ? "같은 요청 다시 확인" : "사용 기록") { confirm = true }
-          .disabled(busy || value <= 0 || value > item.quantity)
+          .disabled(busy || !FoodInput.validQuantity(value) || value > item.quantity)
           .confirmationDialog(
             item.unit == "보유분" ? "모두 사용했나요?" : "\(value.formatted())\(item.unit) 사용했나요?",
             isPresented: $confirm, titleVisibility: .visible

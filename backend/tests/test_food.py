@@ -176,6 +176,16 @@ def test_food_routes(monkeypatch):
             )
             assert "미조리" in r.text and len(calls) == 3
             assert tools == ["get_inventory"] * 3
+            for text, tool, value in [
+                ("냉장고에 남은 재료 알려줘", "get_inventory", "미조리"),
+                ("이번 주 식비 얼마나 썼어?", "get_budget", "8,000원"),
+            ]:
+                r = await client.post(
+                    "/chat",
+                    headers={"X-Local-Only": "true"},
+                    json={"request_id": str(uuid4()), "message": text},
+                )
+                assert value in r.text and tools[-1] == tool and len(calls) == 3
 
     asyncio.run(run())
 
@@ -242,3 +252,35 @@ def test_recipe_contract(monkeypatch):
     ):
         with pytest.raises(ValidationError):
             harness.Recipe.model_validate(recipe | patch)
+
+
+@pytest.mark.parametrize(
+    "message,expected",
+    [
+        ("이번 주 식비 얼마나 썼어?", "budget"),
+        ("그럼 얼마 남았어?", "budget"),
+        ("식비 잔액 알려줘", "budget"),
+        ("냉장고에 남은 재료 알려줘", "inventory"),
+        ("냉장고에 뭐 있지?", "inventory"),
+        ("재고 보여줘", "inventory"),
+        ("남은 재료로 먹을 메뉴 추천", None),
+        ("냉장고 정리법", None),
+        ("지난주 식비", None),
+        ("이번 달 식비", None),
+        ("식비 줄이는 법", None),
+        ("재고 추가", None),
+    ],
+)
+def test_read_intent(message, expected):
+    assert food.read_intent(message, "budget") == expected
+
+
+def test_budget_and_quantity_limits():
+    assert (
+        "예산 초과 1,000원" in food.direct("식비", snapshot | {"spent": 31000}).message
+    )
+    keys = {"request_id": uuid4(), "lot": uuid4()}
+    assert food.Consumption(**keys, amount=1.001).amount == 1.001
+    for q in (True, 0, 1.0001, "1", 1000000):
+        with pytest.raises(ValidationError):
+            food.Consumption(**keys, amount=q)

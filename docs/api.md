@@ -66,3 +66,7 @@ POST /chat은 생활 안내에 type=guide를 사용한다. sources 배열은 검
 POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 문답을 보내며 각 항목은 question, answer, kind, choices(최대 4개), selected(선택한 내용), minutes(산책 목표 시간)를 담는다. 이전 기록은 참고 자료로만 사용한다. 새 대화는 history를 생략한다.
 
 산책 요청은 모델 호출 없이 walk 카드를 반환한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
+
+## 읽기 전용 질문 및 복구
+
+주간 식비 지출·잔액 및 재고 목록 조회는 사용자 데이터 도구를 먼저 사용하고 모델 호출 없이 budget 또는 inventory로 반환한다. 예산 초과액은 양수로 표시한다. 재고 차감 amount는 소수점 이하 세 자리까지의 양수다. /jobs/{key} 조회 시 시작 후 2분이 지난 running 작업은 응답에서 failed와 result_unconfirmed로 처리하며 자동으로 같은 요청을 재실행하지 않는다.

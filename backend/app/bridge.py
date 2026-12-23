@@ -3,7 +3,7 @@
 import asyncio
 import os
 import sys
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -30,6 +30,11 @@ class Bridge:
         self.session = None
         self.ready = asyncio.Event()
         self.reset = asyncio.Event()
+        self.stopping = False
+
+    def stop(self):
+        self.stopping = True
+        self.reset.set()
 
     async def run(self):
         params = StdioServerParameters(
@@ -42,7 +47,7 @@ class Bridge:
                 if k in os.environ
             },
         )
-        while True:
+        while not self.stopping:
             self.reset.clear()
             try:
                 async with (
@@ -66,7 +71,8 @@ class Bridge:
             finally:
                 self.ready.clear()
                 self.session = None
-            await asyncio.sleep(1)
+            if not self.stopping:
+                await asyncio.sleep(1)
 
     async def call(self, ctx, name, **args):
         if name not in ALLOWED:
@@ -92,10 +98,11 @@ bridge = Bridge()
 
 @asynccontextmanager
 async def lifespan(app):
+    # A stop during MCP initialization must not cancel nested stdio cleanup.
+    bridge.stopping = False
     worker = asyncio.create_task(bridge.run())
     try:
         yield
     finally:
-        worker.cancel()
-        with suppress(asyncio.CancelledError):
-            await worker
+        bridge.stop()
+        await worker

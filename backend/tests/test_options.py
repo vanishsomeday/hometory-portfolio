@@ -403,3 +403,23 @@ def test_noodles_survive_refinement():
     assert not options.noodles_only(
         body.model_copy(update={"message": "면 말고 밥으로"})
     )
+
+
+@pytest.mark.parametrize(
+    "question,minutes",
+    [
+        ("서울역에서 한 시간 반 산책 코스 추천해 줘", 90),
+        ("두 시간 10분 걷기 코스", 130),
+        ("그럼 20분만 걸을래", 20),
+        ("15분으로 바꿔줘", 15),
+        ("그럼 20분만 요리할래", None),
+    ],
+)
+def test_walk_time_followup(question, minutes):
+    body = harness.Input(
+        request_id=uuid4(),
+        message=question,
+        history=[dict(kind="walk", question="산책", answer="출발지", minutes=45)],
+    )
+    result = options.walk_request(body)
+    assert (result["minutes"] if result else None) == minutes
