@@ -282,3 +282,49 @@ def test_context_is_bounded_and_private():
     assert contextual(question("새 주제"), "다음") == "다음"
     with pytest.raises(ValueError):
         harness.Input(request_id=uuid4(), message="질문", history=history * 5)
+
+
+def test_refinement_switch_and_recall():
+    from app.chat import contextual
+
+    history = [
+        dict(
+            kind="delivery",
+            question="배달 시킬까?",
+            answer="선택",
+            choices=["찌개", "치킨"],
+        ),
+        dict(
+            kind="delivery",
+            question="면요리 먹고 싶어",
+            answer="선택",
+            choices=["잔치국수", "콩국수"],
+        ),
+    ]
+
+    def prompt(text):
+        body = harness.Input(request_id=uuid4(), message=text, history=history)
+        return contextual(body, text)
+
+    refined = prompt("매운 거 빼고 국물 없는 걸로")
+    assert "면요리" in refined and "잔치국수" not in refined
+    assert "잔치국수" in prompt("이거 말고 다른 메뉴")
+    history[-1]["selected"] = "콩국수"
+    assert "콩국수" in prompt("그걸로 할게. 주문 요청사항 한 줄로 써줘")
+    cleaning = "이제 욕실 청소할래. 10분밖에 없고 도구는 수건뿐이야. 어디부터 할까?"
+    assert prompt(cleaning) == cleaning
+    history.append(
+        dict(kind="comparison", question=cleaning, answer="선택", selected="세면대")
+    )
+    plan = prompt("그걸로 할게. 2분씩 나눠서 순서 알려줘")
+    assert all(k in plan for k in ("세면대", "수건", "10분", "2분"))
+    assert "콩국수" not in plan and "배달" not in plan
+    recall = "아까 배달로 고른 게 뭐였지?"
+    assert "콩국수" in prompt(recall)
+    assert (
+        options.route(
+            harness.Input(request_id=uuid4(), message=recall, history=history)
+        )
+        is None
+    )
+    assert "세면대" not in prompt("다른 질문인데 여행지 추천해줘")

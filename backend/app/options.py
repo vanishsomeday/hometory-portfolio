@@ -103,6 +103,42 @@ def walk_request(body):
     return {"minutes": max(5, min(240, target)), "origin": origin[:100]}
 
 
+def active_history(body):
+    """Keep earlier topics available for explicit recall, not as active instructions."""
+    turns = body.history
+    current = body.message or ""
+    if re.search("아까|이전|전에 말|다시 돌아|앞에서", current):
+        return turns
+    start = 0
+    topic = None
+    for i, q in enumerate([t.question for t in turns] + [current]):
+        compact = "".join(q.split())
+        if re.search(r"^(다른질문|주제변경|새로운질문|그건됐고)", compact):
+            start = i
+            topic = None
+        if re.search("그걸|그거|이걸|이거|그중|그럼|대신|말고|[1-4]번", compact[:6]):
+            continue
+        domains = set()
+        for name, pattern in (
+            ("meal", "배달|요리|냉장고|메뉴|식비|먹고싶|밥|음식|레시피|주문요청"),
+            ("house", "청소|세탁|빨래|정리정돈|욕실|화장실"),
+            ("walk", "산책|걷기코스|도보경로"),
+            ("money", "가계부|월세|공과금|관리비"),
+        ):
+            if re.search(pattern, compact):
+                domains.add(name)
+        if len(domains) == 1:
+            new = domains.pop()
+            if (
+                topic
+                and topic != new
+                and not re.search("같이|이어서|끝나고|다음에|관련|하면서", compact)
+            ):
+                start = i
+            topic = new
+    return turns[start:]
+
+
 def route(body):
     if body.action:
         return body.action
@@ -118,19 +154,24 @@ def route(body):
         "배달시킬|배달시키|배달로먹|배달로해|^배달(로)?$|시켜먹", text
     ) and not re.search("얼마|지출|주문내역|싫|안시|말까말", text):
         return "delivery"
-    if not body.history:
+    history = active_history(body)
+    if not history:
         return base
-    last = body.history[-1]
+    if re.search("아까|이전|전에", text) and re.search(
+        "뭐였|뭐더라|뭘골랐|뭐골랐|기억나|뭐라고했", text
+    ):
+        return None
+    last = history[-1]
     if (
         (last.selected or last.choices)
         and re.search(
-            r"^([1-4]번|첫번째|두번째|그걸로|그거로)|어떻게(해|만들|주문)|자세히|이유|왜",
+            r"^([1-4]번|첫번째|두번째|그걸로|그거로|선택한|이걸로|그대로)|요청사항|순서대로|어떻게(해|만들|주문)|자세히|이유|왜",
             text,
         )
         and not re.search("빼고|말고|제외|다른", text)
     ):
         return None
-    for turn in reversed(body.history):
+    for turn in reversed(history):
         if turn.kind != "chat":
             last = turn
             break

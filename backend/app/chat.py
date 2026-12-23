@@ -52,7 +52,33 @@ def contextual(body, message):
         return message
     # The caller supplies conversation data only. Never forward the raw location form.
     history = []
-    for turn in body.history:
+    turns = options.active_history(body)
+    if not turns:
+        return message
+    # On refinement, previous suggestions often contradict the new constraint.
+    # Preserve them only for references and exclusions.
+    refine = (
+        options.route(body) in ("delivery", "cook")
+        and not options.related(body.message or "")
+        and not any(
+            token in (body.message or "")
+            for token in (
+                "다른",
+                "방금",
+                "나머지",
+                "번",
+                "후보",
+                "말고",
+                "제외해",
+                "앞에",
+            )
+        )
+        and not any(label in (body.message or "") for t in turns for label in t.choices)
+    )
+    for turn in turns:
+        if refine and turn.kind in ("delivery", "recipe") and not turn.selected:
+            history.append({"kind": turn.kind, "question": turn.question})
+            continue
         if turn.kind == "walk":
             history.append(
                 {"topic": "산책", "minutes": turn.minutes, "selected": turn.selected}
@@ -200,6 +226,7 @@ async def chat(
             data=details,
             message=f"왕복 {details['minutes']}분을 기준으로 주변 공원까지 가는 길과 돌아오는 길을 비교할게요. 출발지를 확인해 주세요.",
         )
+    active = options.active_history(body)
     query = (
         guides.plan(clean)
         if body.message and not local and mode not in ("cook", "delivery")
@@ -208,12 +235,12 @@ async def chat(
     if (
         query is None
         and not local
-        and body.history
+        and active
         and mode not in ("cook", "delivery")
-        and body.history[-1].kind == "guide"
+        and active[-1].kind == "guide"
         and options.guide_followup(clean)
     ):
-        for turn in reversed(body.history):
+        for turn in reversed(active):
             if turn.kind != "guide":
                 break
             query = guides.plan(turn.question + " " + clean)
@@ -234,9 +261,8 @@ async def chat(
         and (
             mode in ("cook", "delivery")
             or (
-                body.history
-                and body.history[-1].kind
-                in ("inventory", "recipe", "budget", "delivery")
+                active
+                and active[-1].kind in ("inventory", "recipe", "budget", "delivery")
                 and options.related(clean)
             )
             or any(
