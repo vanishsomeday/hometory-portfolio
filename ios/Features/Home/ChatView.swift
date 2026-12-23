@@ -1,10 +1,13 @@
+import AVFoundation
 import SwiftUI
 
 struct ChatView: View {
   @ObservedObject var model: ChatModel
   @FocusState private var focus: Bool
   @State private var text = ""
-  @State private var dictationTip = false
+  let settingsOpen: Bool
+  @StateObject private var speech = ChatSpeech()
+  @Environment(\.scenePhase) private var scenePhase
 
   var body: some View {
     VStack(spacing: 12) {
@@ -37,6 +40,7 @@ struct ChatView: View {
                 action in
                 Divider()
                 Button {
+                  speech.cancel()
                   Task { _ = await model.send(action.label, action: action.id) }
                 } label: {
                   HStack(spacing: 12) {
@@ -71,21 +75,43 @@ struct ChatView: View {
           .onChange(of: model.turns.count) { proxy.scrollTo("end") }
           .onChange(of: model.partial) { proxy.scrollTo("end") }
       }
-      if !focus {
-        Button {
-          dictationTip = true
-          focus = true
-        } label: {
-          VStack(spacing: 4) {
-            Image("Voice").resizable().frame(width: 22, height: 22).frame(width: 46, height: 46)
-              .background(Color(white: 0.08), in: Circle())
-            Text("음성으로 추가").font(.caption.bold())
+      if let issue = speech.issue {
+        HStack {
+          Text(issue).font(.caption)
+          if speech.needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
+            Link("설정 열기", destination: url).font(.caption.bold())
           }
-        }
+        }.padding(.horizontal)
       }
-      if focus && dictationTip { Text("키보드의 마이크를 눌러 받아쓰세요.").font(.caption) }
-      HStack {
+      if speech.phase != .idle {
+        Text(
+          speech.phase == .listening
+            ? "듣고 있어요 · 다시 누르면 멈춰요" : speech.phase == .preparing ? "마이크 준비 중…" : "문장 정리 중…"
+        ).font(.caption)
+      }
+      HStack(spacing: 8) {
         TextField("메시지 입력", text: $text, axis: .vertical).lineLimit(1...4).focused($focus)
+          .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+          .contentShape(Rectangle())
+          .simultaneousGesture(
+            TapGesture().onEnded {
+              speech.cancel()
+              focus = true
+            })
+        Button {
+          if speech.phase == .idle {
+            focus = false
+            speech.start(draft: $text)
+          } else {
+            speech.stop()
+          }
+        } label: {
+          Image(systemName: speech.phase == .idle ? "mic.fill" : "stop.circle.fill")
+            .font(.title2).foregroundStyle(speech.phase == .idle ? Color.black : Color.red)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .accessibilityLabel(speech.phase == .idle ? "음성 입력 시작" : "음성 입력 중지")
+        .disabled(speech.phase == .finishing)
         if !text.isEmpty {
           Button {
             submit(text)
@@ -94,19 +120,31 @@ struct ChatView: View {
           }
           .accessibilityLabel("보내기")
           .disabled(
-            model.busy || model.pending != nil || text.count > 400
+            speech.phase != .idle || model.busy || model.pending != nil || text.count > 400
               || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-      }.padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 50)
+      }.padding(.leading, 20).padding(.trailing, 10).padding(.vertical, 3).frame(minHeight: 50)
         .background(Color(white: 0.88), in: RoundedRectangle(cornerRadius: 25))
         .padding(.horizontal, 20).padding(.bottom, 8)
       if text.count > 400 { Text("400자 이하로 입력해 주세요.").font(.caption) }
     }
+    .onChange(of: focus) { if focus { speech.cancel() } }
+    .onChange(of: settingsOpen) { if settingsOpen { speech.cancel() } }
+    .onChange(of: scenePhase) {
+      if scenePhase == .background || (scenePhase == .inactive && speech.phase == .listening) {
+        speech.cancel()
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) {
+      _ in
+      speech.cancel()
+    }
+    .onDisappear { speech.cancel() }
   }
 
   private func submit(_ value: String) {
     focus = false
-    dictationTip = false
+    speech.cancel()
     Task {
       if await model.send(value), text == value { text = "" }
     }
