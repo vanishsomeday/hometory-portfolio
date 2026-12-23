@@ -1,0 +1,26 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+ AAAAAAAAAAAAAAAAAAAAAAA1 = {isa = PBXProject; buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAAA2; developmentRegion = ko; knownRegions = (ko, Base); mainGroup = AAAAAAAAAAAAAAAAAAAAAAA3; productRefGroup = AAAAAAAAAAAAAAAAAAAAAAA4; projectDirPath = ""; projectRoot = ""; targets = (AAAAAAAAAAAAAAAAAAAAAAA5); };
+ AAAAAAAAAAAAAAAAAAAAAAA2 = {isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAAA6,AAAAAAAAAAAAAAAAAAAAAAA7); defaultConfigurationName = Release; };
+ AAAAAAAAAAAAAAAAAAAAAAA3 = {isa = PBXGroup; children = (AAAAAAAAAAAAAAAAAAAAAAA8,AAAAAAAAAAAAAAAAAAAAAAA9,AAAAAAAAAAAAAAAAAAAAAA10,AAAAAAAAAAAAAAAAAAAAAAA4); sourceTree = "<group>"; };
+ AAAAAAAAAAAAAAAAAAAAAAA4 = {isa = PBXGroup; children = (AAAAAAAAAAAAAAAAAAAAAA11); name = Products; sourceTree = "<group>"; };
+ AAAAAAAAAAAAAAAAAAAAAAA5 = {isa = PBXNativeTarget; buildConfigurationList = AAAAAAAAAAAAAAAAAAAAAA12; buildPhases = (AAAAAAAAAAAAAAAAAAAAAA13,AAAAAAAAAAAAAAAAAAAAAA14,AAAAAAAAAAAAAAAAAAAAAA15); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (AAAAAAAAAAAAAAAAAAAAAAA8,AAAAAAAAAAAAAAAAAAAAAAA9,AAAAAAAAAAAAAAAAAAAAAA10); name = Team5; productName = Team5; productReference = AAAAAAAAAAAAAAAAAAAAAA11; productType = "com.apple.product-type.application"; };
+ AAAAAAAAAAAAAAAAAAAAAAA6 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; ALWAYS_SEARCH_USER_PATHS = NO; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; }; };
+ AAAAAAAAAAAAAAAAAAAAAAA7 = {isa = XCBuildConfiguration; name = Release; buildSettings = {SDKROOT = iphoneos; ALWAYS_SEARCH_USER_PATHS = NO; IPHONEOS_DEPLOYMENT_TARGET = 17.0; }; };
+ AAAAAAAAAAAAAAAAAAAAAAA8 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+ AAAAAAAAAAAAAAAAAAAAAAA9 = {isa = PBXFileSystemSynchronizedRootGroup; path = Core; sourceTree = "<group>"; };
+ AAAAAAAAAAAAAAAAAAAAAA10 = {isa = PBXFileSystemSynchronizedRootGroup; path = Features; sourceTree = "<group>"; };
+ AAAAAAAAAAAAAAAAAAAAAA11 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Team5.app; sourceTree = BUILT_PRODUCTS_DIR; };
+ AAAAAAAAAAAAAAAAAAAAAA12 = {isa = XCConfigurationList; buildConfigurations = (AAAAAAAAAAAAAAAAAAAAAA16,AAAAAAAAAAAAAAAAAAAAAA17); defaultConfigurationName = Release; };
+ AAAAAAAAAAAAAAAAAAAAAA13 = {isa = PBXSourcesBuildPhase; files = (); };
+ AAAAAAAAAAAAAAAAAAAAAA14 = {isa = PBXFrameworksBuildPhase; files = (); };
+ AAAAAAAAAAAAAAAAAAAAAA15 = {isa = PBXResourcesBuildPhase; files = (); };
+ AAAAAAAAAAAAAAAAAAAAAA16 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; PRODUCT_BUNDLE_IDENTIFIER = org.example.hometory; PRODUCT_NAME = Team5; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1.0; }; };
+ AAAAAAAAAAAAAAAAAAAAAA17 = {isa = XCBuildConfiguration; name = Release; buildSettings = {GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_UILaunchScreen_Generation = YES; INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES; PRODUCT_BUNDLE_IDENTIFIER = org.example.hometory; PRODUCT_NAME = Team5; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = 1; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1.0; }; };
+ };
+ rootObject = AAAAAAAAAAAAAAAAAAAAAAA1;
+}

@@ -1,0 +1,17 @@
+.DS_Store
+.env*
+!.env.example
+*.xcconfig
+*.p8
+*.p12
+*.pem
+*.mobileprovision
+*.xcuserstate
+xcuserdata/
+DerivedData/
+.build/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.pyc
