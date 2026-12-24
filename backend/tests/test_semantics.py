@@ -14,6 +14,10 @@ pytestmark = pytest.mark.skipif(
 CASES = [
     ("오늘 뭐 먹지?", None, "meal_selection", None),
     ("배고파", None, "meal_selection", None),
+    ("두부로 뭐 해먹을까?", None, "cook", None),
+    ("두부로 뭐 해 먹을까?", "delivery", "cook", None),
+    ("배고픈데 계란으로 만들 만한 거 있어?", None, "cook", None),
+    ("두부 요리 시킬까?", None, "delivery", None),
     ("저메추", None, "meal_selection", None),
     ("냉장고 보관법 알려줘", None, "search_guides", None),
     ("배달로 먹기", None, "delivery", None),

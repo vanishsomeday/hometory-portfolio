@@ -18,6 +18,7 @@ def decision_args(**overrides):
             exclude_previous=False,
             use_recipe_sources=False,
             total_minutes=None,
+            cooking_quote="",
             method_change_quote="",
             interval_minutes=None,
             origin="",
@@ -618,3 +619,27 @@ def test_hungry_before_method_selection(monkeypatch):
         )
         action, _ = asyncio.run(dialogue.decide(follow))
         assert action.tool == method and "10분" in action.request
+
+
+@pytest.mark.parametrize("tool", ["meal_selection", "delivery", "cook"])
+def test_explicit_home_cooking_beats_method_prompt_and_previous_delivery(tool):
+    body = harness.Input(
+        request_id=uuid4(),
+        message="두부로 뭐 해먹을까?",
+        history=[dict(kind="delivery", question="주문", answer="추천")],
+    )
+    decision = dialogue.Decision(
+        **decision_args(tool=tool, request=body.message, cooking_quote="뭐 해먹을까")
+    )
+    action = decision.resolve(body)
+    assert action.tool == "cook"
+    context, _ = dialogue.meal_context(body, action)
+    assert "두부" in json.loads(context)["request"]
+    assert json.loads(context)["requests"] == []
+
+
+def test_unquoted_cooking_evidence_does_not_override_hunger():
+    decision = dialogue.Decision(
+        **decision_args(tool="meal_selection", cooking_quote="만들어 먹을까")
+    )
+    assert decision.resolve(question("배고파")).tool == "meal_selection"

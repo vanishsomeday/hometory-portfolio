@@ -94,7 +94,13 @@ struct ChoiceGrid: View {
   }
 }
 
-enum RecipeSearch {
+enum RecipeSearch: String, Identifiable {
+  var id: String { rawValue }
+  func accepts(_ url: URL) -> Bool {
+    let domain = self == .video ? "youtube.com" : "10000recipe.com"
+    guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
+    return host == domain || host.hasSuffix("." + domain)
+  }
   case instructions, video
   func url(for name: String) -> URL? {
     let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -116,6 +122,7 @@ enum RecipeSearch {
 
 struct RecipeCard: View {
   let recipe: Card.Recipe
+  @State private var source: RecipeSearch?
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(alignment: .firstTextBaseline) {
@@ -124,15 +131,15 @@ struct RecipeCard: View {
         Label("약 \(recipe.minutes)분", systemImage: "clock").font(.subheadline).fixedSize()
       }
       HStack(spacing: 12) {
-        if let url = RecipeSearch.instructions.url(for: recipe.title) {
-          Link(destination: url) {
-            Label("레시피 검색", systemImage: "book").frame(maxWidth: .infinity, minHeight: 44)
-          }
+        Button {
+          source = .instructions
+        } label: {
+          Label("다른 레시피", systemImage: "book").frame(maxWidth: .infinity, minHeight: 44)
         }
-        if let url = RecipeSearch.video.url(for: recipe.title) {
-          Link(destination: url) {
-            Label("영상 검색", systemImage: "play.rectangle").frame(maxWidth: .infinity, minHeight: 44)
-          }
+        Button {
+          source = .video
+        } label: {
+          Label("요리 영상", systemImage: "play.rectangle").frame(maxWidth: .infinity, minHeight: 44)
         }
       }.font(.subheadline.bold()).buttonStyle(.bordered)
       Divider()
@@ -151,6 +158,13 @@ struct RecipeCard: View {
     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
       .background(Color(white: 0.96), in: RoundedRectangle(cornerRadius: 20))
       .textSelection(.enabled)
+      #if os(iOS)
+        .sheet(item: $source) { site in
+          if let url = site.url(for: recipe.title) {
+            RecipeBrowser(site: site, title: recipe.title, url: url)
+          }
+        }
+      #endif
   }
 
   private func ingredients(_ title: String, _ list: [String]) -> some View {

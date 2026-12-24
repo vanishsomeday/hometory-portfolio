@@ -11,6 +11,10 @@ struct ChoiceSmoke {
     for source in [RecipeSearch.instructions, .video] {
       let name = "두부부침 & 간장+고추"
       let url = source.url(for: name)!
+      precondition(source.accepts(url))
+      precondition(!source.accepts(URL(string: "https://youtube.com.example.org/watch")!))
+      precondition(!source.accepts(URL(string: "youtube://watch")!))
+      precondition(!source.accepts(URL(string: "https://evil10000recipe.com")!))
       let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)!
       precondition(
         parts.queryItems?.count == 1 && parts.queryItems?.first?.value?.hasPrefix(name) == true)
