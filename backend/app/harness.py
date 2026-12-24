@@ -173,12 +173,21 @@ async def generate(message: str, *, guide: bool = False):
             raise ProviderError("incomplete")
 
 
+class Ingredient(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str
+    amount: str
+
+    def display(self):
+        return f"{self.name} {self.amount}"
+
+
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str
     minutes: int
-    available: list[str]
-    extra: list[str]
+    available: list[Ingredient]
+    extra: list[Ingredient]
     steps: list[str]
 
     @model_validator(mode="after")
@@ -186,8 +195,11 @@ class Recipe(BaseModel):
         fields = [
             self.title,
             *self.steps,
-            *self.available,
-            *self.extra,
+            *(
+                v
+                for item in self.available + self.extra
+                for v in (item.name, item.amount)
+            ),
         ]
         if (
             not 1 <= self.minutes <= 1440
@@ -198,13 +210,23 @@ class Recipe(BaseModel):
             or len(self.available) + len(self.extra) > 16
         ):
             raise ValueError("invalid recipe")
+        # The product form belongs in ingredients. Normalize before duplicate detection.
+        for prefix in ("즉석밥", "즉석 밥"):
+            dish = self.title.removeprefix(prefix).strip()
+            if dish and dish != self.title and dish.endswith("밥"):
+                self.title = dish
+                break
         return self
 
     def for_client(self):
         # Older installations still read three fields. Keep every instruction.
         middle = self.steps[1:-1]
         return self.model_dump() | dict(
-            prepare=self.steps[0], cook="\n".join(middle), finish=self.steps[-1]
+            available=[i.display() for i in self.available],
+            extra=[i.display() for i in self.extra],
+            prepare=self.steps[0],
+            cook="\n".join(middle),
+            finish=self.steps[-1],
         )
 
 
@@ -376,7 +398,7 @@ RECIPE_SYSTEM = (
     + """
 재고만으로 가능한 요리를 우선한다. 주재료나 조리법을 다양하게 구성한다. available에는 재고에 있는 재료만, extra에는 부족한 재료와 양념을 적는다. 재고가 없으면 필요한 재료를 전부 extra에 표시한다.
 title은 한국 식당 메뉴판에서 통용되는 자연스러운 음식명이다. 재고명이나 시판 제품명을 이어 붙이지 않는다. 포장 형태, 보관 상태, 브랜드, 즉석밥 사용 여부는 제목에서 빼고 재료와 조리법에만 쓴다. 예를 들어 즉석밥에 두부를 올리는 덮밥의 이름은 두부덮밥이다.
-minutes는 예상 총 시간이다. 재료에는 1인분 기준 필요한 양을 붙인다. 보유 수량을 레시피 분량으로 착각하지 않는다. steps에는 요리에 필요한 실제 순서를 2~8개로 작성한다. 손질, 불 세기, 조리 시간, 익은 상태 등 필요한 기준을 간결하게 제시한다. 의미 없는 마무리 단계나 없는 재료를 만들지 않는다. 번호, 인사말과 마크다운은 쓰지 않는다."""
+minutes는 예상 총 시간이다. 재료의 name은 재료명만, amount는 1인분 기준 사용량과 단위만 적는다. 보유 수량을 레시피 분량으로 착각하지 않는다. steps에는 요리에 필요한 실제 순서를 2~8개로 작성한다. 손질, 불 세기, 조리 시간, 익은 상태 등 필요한 기준을 간결하게 제시한다. 의미 없는 마무리 단계나 없는 재료를 만들지 않는다. 번호, 인사말과 마크다운은 쓰지 않는다."""
 )
 
 DELIVERY_SYSTEM = (
