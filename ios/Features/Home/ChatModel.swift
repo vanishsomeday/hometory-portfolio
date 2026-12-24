@@ -16,11 +16,19 @@ final class ChatModel: ObservableObject {
         reference: reference)
     }
   }
+  struct Outgoing: Identifiable {
+    let id = UUID()
+    let question: String
+    let action: String?
+  }
+  // Only completed turns enter history and the on-device journal.
+  @Published private(set) var outgoing: Outgoing?
   @Published private var firstTurn = 0
   var conversation: ArraySlice<Turn> { turns.dropFirst(firstTurn) }
   @Published var conversationID = UUID()
   func startConversation() {
     guard !busy, pending == nil else { return }
+    outgoing = nil
     firstTurn = turns.count
     lastOrigin = ""
     conversationID = UUID()
@@ -107,6 +115,7 @@ final class ChatModel: ObservableObject {
     store.clear()
     active = nil
     signedIn = false
+    outgoing = nil
     partial = ""
     lastOrigin = ""
     journal = nil
@@ -218,13 +227,13 @@ final class ChatModel: ObservableObject {
 
   private func recoverResult(_ id: UUID) async {
     if turns.contains(where: { $0.id == id }) {
+      outgoing = nil
       dismissPending()
       return
     }
     do {
       if let card = try await api.result(id, token: try await token()) {
-        turns.append(Turn(id: id, question: "이전 요청", reply: card))
-        persistJournal()
+        complete(id, question: outgoing?.question ?? "이전 요청", card: card)
         issue = nil
         dismissPending()
       } else {
@@ -239,16 +248,33 @@ final class ChatModel: ObservableObject {
     } catch { issue = error.localizedDescription }
   }
 
-  func send(_ text: String, action: String? = nil) async -> Bool {
-    guard !busy, pending == nil, !text.isEmpty else { return false }
+  @discardableResult
+  func send(_ text: String, action: String? = nil) -> Bool {
+    guard !busy, pending == nil, text.count <= 400,
+      !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return false }
+    let message = Outgoing(question: text, action: action)
     busy = true
+    outgoing = message
     issue = nil
     partial = ""
+    Task { await transmit(message) }
+    return true
+  }
+
+  func takeFailedQuestion() -> String? {
+    guard !busy, pending == nil, let message = outgoing else { return nil }
+    outgoing = nil
+    issue = nil
+    return message.question
+  }
+
+  private func transmit(_ message: Outgoing) async {
+    let (id, text, action) = (message.id, message.question, message.action)
     defer {
       busy = false
       partial = ""
     }
-    let id = UUID()
     var body = ["request_id": id.uuidString]
     if let action { body["action"] = action } else { body["message"] = text }
     do {
@@ -259,24 +285,8 @@ final class ChatModel: ObservableObject {
         $0.context(reference: $0.id == conversation.last?.id ? text : nil)
       }
       let card = try await api.stream(body, token: access, history: history) { self.partial += $0 }
-      if card.type == "walk" {
-        if let origin = card.data?.origin, !origin.isEmpty {
-          lastOrigin = origin
-        } else if text.contains("현재") || text.contains("근처") || text.contains("여기") {
-          lastOrigin = ""
-        }
-        let clean = Card(
-          version: card.version, type: card.type, state: card.state, message: card.message,
-          sources: card.sources, actions: card.actions,
-          data: .init(minutes: card.data?.minutes, origin: nil, recipe: nil, options: nil))
-        turns.append(Turn(id: id, question: "산책 경로 추천", reply: clean))
-      } else {
-        lastOrigin = ""
-        turns.append(Turn(id: id, question: text, reply: card))
-      }
-      persistJournal()
+      complete(id, question: text, card: card)
       dismissPending()
-      return true
     } catch APIError.http(let code) {
       if code == 401 { forget() }
       if code != 409 { dismissPending() }
@@ -285,6 +295,25 @@ final class ChatModel: ObservableObject {
       dismissPending()
       issue = APIError.provider.localizedDescription
     } catch { issue = "연결이 끊겼어요. 다시 보내기 전에 처리 결과를 확인해 주세요." }
-    return false
+  }
+
+  private func complete(_ id: UUID, question text: String, card: Card) {
+    outgoing = nil
+    if card.type == "walk" {
+      if let origin = card.data?.origin, !origin.isEmpty {
+        lastOrigin = origin
+      } else if text.contains("현재") || text.contains("근처") || text.contains("여기") {
+        lastOrigin = ""
+      }
+      let clean = Card(
+        version: card.version, type: card.type, state: card.state, message: card.message,
+        sources: card.sources, actions: card.actions,
+        data: .init(minutes: card.data?.minutes, origin: nil, recipe: nil, options: nil))
+      turns.append(Turn(id: id, question: "산책 경로 추천", reply: clean))
+    } else {
+      lastOrigin = ""
+      turns.append(Turn(id: id, question: text, reply: card))
+    }
+    persistJournal()
   }
 }

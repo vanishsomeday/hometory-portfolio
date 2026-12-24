@@ -94,6 +94,26 @@ struct ChoiceGrid: View {
   }
 }
 
+enum RecipeSearch {
+  case instructions, video
+  func url(for name: String) -> URL? {
+    let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !title.isEmpty else { return nil }
+    var parts = URLComponents()
+    parts.scheme = "https"
+    parts.host = self == .video ? "www.youtube.com" : "www.10000recipe.com"
+    parts.path = self == .video ? "/results" : "/recipe/list.html"
+    parts.queryItems = [
+      URLQueryItem(
+        name: self == .video ? "search_query" : "q",
+        value: self == .video ? title + " 만드는 법" : title)
+    ]
+    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
+    return parts.url
+  }
+}
+
 struct RecipeCard: View {
   let recipe: Card.Recipe
   var body: some View {
@@ -103,6 +123,18 @@ struct RecipeCard: View {
         Spacer()
         Label("약 \(recipe.minutes)분", systemImage: "clock").font(.subheadline).fixedSize()
       }
+      HStack(spacing: 12) {
+        if let url = RecipeSearch.instructions.url(for: recipe.title) {
+          Link(destination: url) {
+            Label("레시피 검색", systemImage: "book").frame(maxWidth: .infinity, minHeight: 44)
+          }
+        }
+        if let url = RecipeSearch.video.url(for: recipe.title) {
+          Link(destination: url) {
+            Label("영상 검색", systemImage: "play.rectangle").frame(maxWidth: .infinity, minHeight: 44)
+          }
+        }
+      }.font(.subheadline.bold()).buttonStyle(.bordered)
       Divider()
       if !recipe.available.isEmpty { ingredients("보유 재료", recipe.available) }
       if !recipe.extra.isEmpty { ingredients("추가 재료", recipe.extra) }

@@ -16,7 +16,7 @@
 
 ## 이벤트
 
-SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 허용된 버튼은 cook, delivery다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 자유 대화에서 GPT가 meal_selection을 고르면 계정 데이터 조회 없이 cook과 delivery를 제시한다. cook과 delivery는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
+SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 식사 선택 버튼은 cook, delivery다. 냉장노트의 clear_fridge는 기한을 고려해 보유 재료를 조회하고 추천한다. /food의 stock은 revision, purchased_at, opened_at, expiry_date와 날짜 계산이 가능한 경우 check_date, estimated, days_left를 포함한다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 자유 대화에서 GPT가 meal_selection을 고르면 계정 데이터 조회 없이 cook과 delivery를 제시한다. cook과 delivery는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
 
 모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. 작업 결과는 개인 데이터이며 원문 질문 대신 해시를 보관한다. 응답 보존 기간은 추가 결정이 필요하다.
 
@@ -32,6 +32,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 |---|---|
 | GET /food | 본인 재고 최대 300건, 최근 지출 30건, 서울 월요일 기준 주간 식비, 취향, 최근 7일 미확정 분석 ID |
 | POST /food/preferences | likes, avoid, tools와 weekly를 교체한다. 빈 객체로 기억을 지운다. |
+| POST /food/stock | lot, revision, request_id, expected, quantity, unit, purchased_at, opened_at, expiry_date를 받아 남은 수량과 날짜를 교정한다. 성공한 request_id가 다음 revision이다. 날짜 생략은 해당 날짜를 지운다. 충돌 시 409를 반환한다. |
 | POST /food/use | lot, amount, request_id로 사용량을 기록한다. 잔량을 초과할 수 없다. |
 | POST /receipts | request_id와 base64 jpeg(최대 280만 자)를 받아 분석 작업을 예약한다. |
 | GET /receipts/{key} | running, completed, failed와 분석 결과를 반환한다. 2분을 넘긴 미완료 작업은 실패로 표시한다. |
