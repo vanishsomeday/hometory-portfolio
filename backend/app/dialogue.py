@@ -30,7 +30,7 @@ class Meal(Contract):
     related_turns: list[int]
     exclude_previous: bool
     use_recipe_sources: bool
-    tool: Literal["cook", "delivery"]
+    tool: Literal["cook", "delivery", "clear_fridge"]
 
 
 class Walk(Contract):
@@ -60,6 +60,7 @@ class Decision(Contract):
     tool: Literal[
         "none",
         "meal_selection",
+        "clear_fridge",
         "cook",
         "delivery",
         "prepare_walk",
@@ -90,10 +91,10 @@ class Decision(Contract):
                     answer=self.answer or self.request, choices=self.choices
                 ),
             )
-        if self.tool in ("cook", "delivery"):
+        if self.tool in ("cook", "delivery", "clear_fridge"):
             method = self.tool
             indices = self.related_turns.copy()
-            if body and body.history:
+            if body and body.history and method != "clear_fridge":
                 previous = METHODS.get(body.history[-1].kind)
                 quote = self.method_change_quote.strip()
                 if previous and not (quote and quote in body.message):
@@ -155,6 +156,14 @@ def history(body):
 
 
 async def decide(body):
+    if body.action == "clear_fridge":
+        return Meal(
+            tool="clear_fridge",
+            request="냉장고 재료를 먼저 소진할 요리",
+            related_turns=[],
+            exclude_previous=False,
+            use_recipe_sources=False,
+        ), {}
     if body.action:
         return Meal(
             tool=body.action,
@@ -182,7 +191,7 @@ async def decide(body):
 
 
 def meal_context(body, action):
-    kind = "recipe" if action.tool == "cook" else "delivery"
+    kind = "delivery" if action.tool == "delivery" else "recipe"
     turns = [
         turn
         for i, turn in enumerate(body.history)

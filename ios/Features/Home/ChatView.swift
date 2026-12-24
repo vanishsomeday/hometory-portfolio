@@ -27,7 +27,6 @@ struct ChatView: View {
     _text = State(initialValue: initial)
   }
   @State private var shortcuts = false
-  @State private var cooking = false
 
   private var choices: [ChatChoice] {
     guard !focus, !reviewing, speech.phase == .idle, !model.busy, model.pending == nil
@@ -48,14 +47,12 @@ struct ChatView: View {
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-              if model.conversation.isEmpty && !model.busy {
+              if model.conversation.isEmpty && model.outgoing == nil && !model.busy {
                 Text("토리에게 물어보세요").font(.system(size: 27, weight: .bold)).frame(
                   maxWidth: .infinity, alignment: .leading)
               }
               ForEach(model.conversation) { turn in
-                Text(turn.question).fontWeight(.medium).padding(12)
-                  .background(Color.apricot.opacity(0.22), in: RoundedRectangle(cornerRadius: 16))
-                  .frame(maxWidth: .infinity, alignment: .trailing)
+                questionBubble(turn.question)
                 if let index = turn.selected, turn.reply.options.indices.contains(index) {
                   let option = turn.reply.options[index]
                   VStack(alignment: .leading, spacing: 12) {
@@ -99,8 +96,19 @@ struct ChatView: View {
                   GuideSources(sources: sources)
                 }
               }
+              if let message = model.outgoing {
+                questionBubble(message.question).id(message.id)
+                if !model.busy && model.pending == nil {
+                  Button("다시 편집") {
+                    if let original = model.takeFailedQuestion() {
+                      text = original
+                      focus = true
+                    }
+                  }.disabled(!text.isEmpty || speech.phase != .idle)
+                }
+              }
               if model.busy && model.partial.isEmpty {
-                ProgressView(cooking ? "요리 추천을 준비하고 있어요…" : "확인 중…")
+                ProgressView(model.outgoing?.action == "cook" ? "요리 추천을 준비하고 있어요…" : "확인 중…")
               }
               if !model.partial.isEmpty { Text(model.partial) }
               if let issue = model.issue { Text(issue).foregroundStyle(.red).font(.footnote) }
@@ -114,7 +122,14 @@ struct ChatView: View {
               Color.clear.frame(height: 1).id("end")
             }.padding(.horizontal, 22).padding(.top, 20)
           }.scrollDismissesKeyboard(.interactively)
-            .onAppear { if !model.conversation.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
+            .onAppear {
+              if !model.conversation.isEmpty || model.outgoing != nil {
+                proxy.scrollTo("end", anchor: .bottom)
+              }
+            }
+            .onChange(of: model.outgoing?.id) {
+              if model.outgoing != nil { proxy.scrollTo("end", anchor: .bottom) }
+            }
             .onChange(of: model.conversation.count) {
               if let last = model.conversation.last, last.reply.type == "walk" { walk = last }
               if let last = model.conversation.last, last.reply.data?.recipe != nil {
@@ -291,6 +306,13 @@ struct ChatView: View {
     .onDisappear { speech.cancel() }
   }
 
+  private func questionBubble(_ question: String) -> some View {
+    Text(question).fontWeight(.medium).padding(12)
+      .background(Color.apricot.opacity(0.22), in: RoundedRectangle(cornerRadius: 16))
+      .frame(maxWidth: .infinity, alignment: .trailing)
+      .textSelection(.enabled)
+  }
+
   private func choose(_ choice: ChatChoice) {
     guard !model.busy else { return }
     shortcuts = false
@@ -305,21 +327,16 @@ struct ChatView: View {
       else { return }
       model.select(index, for: id)
     case .cook, .delivery:
-      Task {
-        cooking = choice == .cook
-        defer { cooking = false }
-        _ = await model.send(choice.label, action: choice == .cook ? "cook" : "delivery")
-      }
+      model.send(choice.label, action: choice == .cook ? "cook" : "delivery")
     }
   }
 
   private func submit(_ value: String) {
+    guard model.send(value) else { return }
+    if text == value { text = "" }
     reviewing = false
     shortcuts = false
     focus = false
     speech.cancel()
-    Task {
-      if await model.send(value), text == value { text = "" }
-    }
   }
 }

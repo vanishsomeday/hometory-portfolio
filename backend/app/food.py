@@ -12,6 +12,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from . import rotation
 from .jobs import lookup_job
 from .session import current, database
 
@@ -93,7 +94,28 @@ async def rpc(client, name, body=None):
 
 @router.get("/food")
 async def home(ctx=Depends(current)):
-    return await rpc(ctx[1], "food_home")
+    data = await rpc(ctx[1], "food_home")
+    day = rotation.today()
+    data["stock"] = [rotation.dated(item, day) for item in data["stock"]]
+    return data
+
+
+class StockEdit(Contract):
+    lot: UUID
+    revision: UUID
+    request_id: UUID
+    expected: Qty = Field(multiple_of=0.001)
+    quantity: Qty = Field(multiple_of=0.001)
+    unit: Name
+    purchased_at: date | None = None
+    opened_at: date | None = None
+    expiry_date: date | None = None
+
+
+@router.post("/food/stock")
+async def edit_stock(edit: StockEdit, ctx=Depends(current)):
+    remaining = await rpc(ctx[1], "correct_stock", {"p": edit.model_dump(mode="json")})
+    return {"remaining": remaining}
 
 
 @router.post("/food/preferences")

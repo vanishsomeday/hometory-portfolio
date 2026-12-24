@@ -1,10 +1,14 @@
 """Shared allowlisted projections for stdio and authenticated startup reads."""
 
+from . import rotation
+
 
 def snapshot(data, inventory):
+    day = rotation.today()
     return {
         "stock": [
-            {k: s[k] for k in ("name", "quantity", "unit")} for s in data["stock"]
+            {k: s[k] for k in ("name", "quantity", "unit", "days_left") if k in s}
+            for s in (rotation.dated(row, day) for row in data["stock"])
         ]
         if inventory
         else [],

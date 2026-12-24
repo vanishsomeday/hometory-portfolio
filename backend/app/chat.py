@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import dialogue, food, guides, harness
+from . import dialogue, food, guides, harness, rotation
 from .bridge import bridge
 from .jobs import lookup_job
 from .session import current
@@ -54,6 +54,30 @@ async def with_recipes(ctx, message, stock):
     except HTTPException:
         pass
     return message
+
+
+def rotation_card(card, priority):
+    if not priority:
+        card.message = "기한을 확인할 수 없어 보유 재료로 골랐어요."
+        return card
+    matches = [
+        option
+        for option in card.data["options"]
+        if any(
+            any(item.startswith(name + " ") for name in priority)
+            for item in option["recipe"]["available"]
+        )
+    ]
+    if len(matches) < 2:
+        return harness.card(
+            "chat",
+            "먼저 쓸 재료는 "
+            + ", ".join(priority)
+            + "예요. 해당 재료를 활용한 두 가지 요리를 찾지 못했어요.",
+        )
+    card.data["options"] = matches if len(matches) == 4 else matches[:2]
+    card.message = "기한이 가까운 " + ", ".join(priority) + "부터 활용해 볼까요?"
+    return card
 
 
 def count_usage(total, usage):
@@ -138,12 +162,31 @@ async def respond(body, ctx, q, usage):
     elif isinstance(action, dialogue.Meal):
         delivery = action.tool == "delivery"
         data = await read("get_budget" if delivery else "get_inventory")
+        clearing = action.tool == "clear_fridge"
+        priority = []
+        if not delivery:
+            data = data | {"stock": rotation.ranked(data["stock"])}
+            if clearing:
+                if not data["stock"]:
+                    return harness.card(
+                        "chat",
+                        "지금 추천에 사용할 재료가 없어요. 냉장노트에서 재료와 날짜를 확인해 주세요.",
+                    )
+                priority = rotation.priority(data["stock"])
         context, excluded = dialogue.meal_context(body, action)
+        if clearing:
+            context += (
+                "\n냉털 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
+                + json.dumps(priority, ensure_ascii=False)
+            )
+
         message = food.prompt(context, data, delivery=delivery)
         if not delivery:
             if action.use_recipe_sources:
                 message = await with_recipes(ctx, message, data["stock"])
             card, tokens = await harness.cook_recipe(message)
+            if clearing:
+                card = rotation_card(card, priority)
         elif action.related_turns or action.exclude_previous:
             card, tokens = await harness.refine_menu(message, excluded)
         else:

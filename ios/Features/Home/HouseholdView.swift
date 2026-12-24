@@ -102,11 +102,10 @@ struct HouseholdView: View {
       .sheet(item: $panel, onDismiss: { Task { await reload() } }) { p in
         FoodView(model: model, initial: p)
       }
-      .sheet(item: $lot) { x in
+      .sheet(item: $lot, onDismiss: { Task { await reload() } }) { x in
         UseStock(model: model, item: x) {
           lot = nil
-          await reload()
-        }.presentationDetents([.medium])
+        }.presentationDetents([.large])
       }
       .sheet(item: $detail) { turn in
         LogDetail(turn: turn) {
@@ -274,6 +273,10 @@ struct HouseholdView: View {
                   Spacer()
                   Text(x.location ?? "").font(.caption)
                 }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6).padding(.bottom, 7)
+                if let hint = x.dateHint {
+                  Text(hint).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75).padding(
+                    .horizontal, 6)
+                }
               }.padding(6).background(
                 x.id == home.stock.first?.id ? Color.apricot : .white,
                 in: RoundedRectangle(cornerRadius: 10))
@@ -289,7 +292,12 @@ struct HouseholdView: View {
     } label: {
       Label(snapshot?.pending == nil ? "재료 추가하기" : "영수증 이어서 확인", systemImage: "plus").houseAction()
     }
-    Text("재료를 눌러 사용량을 기록하세요.").font(.footnote).foregroundStyle(.secondary)
+    Button {
+      if model.send("냉털", action: "clear_fridge") { open() }
+    } label: {
+      Label("냉털 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
+    }.disabled(model.busy || model.pending != nil || snapshot?.stock.isEmpty != false)
+    Text("재료를 눌러 수량과 날짜를 수정하거나 사용량을 기록하세요.").font(.footnote).foregroundStyle(.secondary)
     cards
     if let home = snapshot {
       NavigationLink {

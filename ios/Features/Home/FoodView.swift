@@ -22,6 +22,15 @@ struct FoodHome: Decodable {
     let name, unit: String
     let location: String?
     let quantity: Double
+    let revision: UUID?
+    let purchased_at, opened_at, expiry_date, check_date: String?
+    let estimated: Bool?
+    let days_left: Int?
+    var dateHint: String? {
+      guard let date = check_date, let days = days_left else { return nil }
+      let label = estimated == true ? "추정 확인일" : "소비기한"
+      return label + " · " + (days == 0 ? "오늘" : days < 0 ? "경과" : String(date.suffix(5)))
+    }
   }
   struct Expense: Decodable, Identifiable {
     let id: UUID
@@ -106,6 +115,7 @@ struct FoodView: View {
                       } label: {
                         Text(x.name)
                         if let location = x.location { Text(location) }
+                        if let hint = x.dateHint { Text(hint).font(.caption) }
                       }
                     }
                   }
@@ -147,11 +157,10 @@ struct FoodView: View {
       .navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
       .toolbar { Button("닫기") { dismiss() } }
     }
-    .sheet(item: $selected) { x in
+    .sheet(item: $selected, onDismiss: { Task { await reload() } }) { x in
       UseStock(model: model, item: x) {
         selected = nil
-        await reload()
-      }.presentationDetents([.medium])
+      }.presentationDetents([.large])
     }
     .task { await reload() }
   }
@@ -189,6 +198,183 @@ struct FoodView: View {
 }
 
 struct UseStock: View {
+  @ObservedObject var model: ChatModel
+  let item: FoodHome.Stock
+  let done: () async -> Void
+  @Environment(\.dismiss) private var dismiss
+  @State private var editing = true
+  @State private var busy = false
+  @State private var raw = ""
+  @State private var unit = "개"
+  @State private var purchase: Date?
+  @State private var opened: Date?
+  @State private var expiry: Date?
+  @StateObject private var saver: StockAutosave
+  @State private var ready = false
+  @Environment(\.scenePhase) private var phase
+  init(model: ChatModel, item: FoodHome.Stock, done: @escaping () async -> Void) {
+    self.model = model
+    self.item = item
+    self.done = done
+    let values = StockAutosave.Values(
+      quantity: item.quantity, unit: item.unit, purchased_at: item.purchased_at,
+      opened_at: item.opened_at, expiry_date: item.expiry_date)
+    _saver = StateObject(
+      wrappedValue: StockAutosave(lot: item.id, revision: item.revision ?? UUID(), initial: values)
+      { edit in
+        let _: [String: Double] = try await model.food("food/stock", JSONEncoder().encode(edit))
+      })
+  }
+  private static let day: DateFormatter = {
+    let f = DateFormatter()
+    f.locale = Locale(identifier: "en_US_POSIX")
+    f.timeZone = TimeZone(identifier: "Asia/Seoul")
+    f.dateFormat = "yyyy-MM-dd"
+    return f
+  }()
+  private var unknown: Bool { item.unit == "보유분" }
+  private var quantity: Double? {
+    if unknown && raw.isEmpty { return item.quantity }
+    return Double(raw.replacingOccurrences(of: ",", with: "."))
+  }
+  private var values: StockAutosave.Values? {
+    guard ready, let quantity, FoodInput.validQuantity(quantity), item.revision != nil else {
+      return nil
+    }
+    if unknown && raw.isEmpty && saver.saved.unit != "보유분" { return nil }
+    return .init(
+      quantity: quantity, unit: unknown && !raw.isEmpty ? unit : item.unit,
+      purchased_at: purchase.map { Self.day.string(from: $0) },
+      opened_at: opened.map { Self.day.string(from: $0) },
+      expiry_date: expiry.map { Self.day.string(from: $0) })
+  }
+  private var savedItem: FoodHome.Stock {
+    let v = saver.saved
+    return FoodHome.Stock(
+      id: item.id, name: item.name, unit: v.unit, location: item.location, quantity: v.quantity,
+      revision: item.revision, purchased_at: v.purchased_at, opened_at: v.opened_at,
+      expiry_date: v.expiry_date, check_date: nil, estimated: nil, days_left: nil)
+  }
+  var body: some View {
+    NavigationStack {
+      VStack(spacing: 0) {
+        Picker("작업", selection: $editing) {
+          Text("수량 수정").tag(true)
+          Text("사용 기록").tag(false)
+        }.pickerStyle(.segmented).padding().disabled(
+          busy || saver.queued || saver.writing || !saver.error.isEmpty)
+        if editing {
+          Form {
+            Section("현재 남은 수량") {
+              HStack {
+                TextField(unknown ? "수량 미상" : "남은 수량", text: $raw).keyboardType(.decimalPad)
+                if unknown {
+                  Picker("단위", selection: $unit) {
+                    ForEach(
+                      ["개", "모", "팩", "봉", "병", "통", "장", "인분", "g", "kg", "mL", "L"], id: \.self
+                    ) { Text($0) }
+                  }.labelsHidden()
+                } else {
+                  Text(item.unit)
+                }
+              }
+              if let q = quantity, !raw.isEmpty {
+                Stepper("수량 조절", onIncrement: { set(q + 1) }, onDecrement: { set(q - 1) })
+              }
+              if values == nil && ready {
+                Text("0보다 큰 수량을 소수점 세 자리까지 입력하세요.").foregroundStyle(.red).font(.footnote)
+              } else if saver.queued || saver.writing {
+                ProgressView("자동 저장 중").font(.footnote)
+              } else if saver.error.isEmpty {
+                Text("변경하면 자동으로 저장돼요. 다 쓴 재료는 사용 기록에서 처리하세요.").font(.footnote)
+              }
+            }
+            Section("보관 정보") {
+              dateRow("구매일", $purchase)
+              dateRow("개봉일", $opened)
+              dateRow("포장지 소비기한", $expiry, future: true)
+              if let hint = item.dateHint, item.estimated == true {
+                Text("저장된 추정 확인일 · " + (item.check_date ?? hint)).font(.footnote)
+              }
+              Text(
+                "날짜를 모르면 비워 두세요. 일부 냉장 재료만 4°C 이하 보관 기준으로 확인일을 추정해요. 두부는 개봉 후 깨끗한 물에 담아 냉장한 경우에만 해당해요. 추정일은 섭취 가능 여부를 보장하지 않아요."
+              ).font(.footnote)
+            }
+            if !saver.error.isEmpty {
+              Text(saver.error).foregroundStyle(.red)
+              if saver.conflict {
+                Button("최신 재고 불러오기") { Task { await done() } }
+              } else {
+                Button("다시 시도") { saver.change(values) }
+              }
+            }
+          }.disabled(busy).scrollDismissesKeyboard(.interactively)
+        } else {
+          RecordUsage(model: model, item: savedItem, done: done, busy: $busy)
+        }
+      }.navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+          ToolbarItem(placement: .cancellationAction) {
+            Button("닫기") {
+              Task {
+                if saver.queued { await saver.flush() }
+                if !saver.writing && saver.error.isEmpty { dismiss() }
+              }
+            }.disabled(busy || saver.writing)
+          }
+          ToolbarItemGroup(placement: .keyboard) {
+            Spacer()
+            Button("완료") {
+              UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            }
+          }
+        }
+    }.interactiveDismissDisabled(busy || saver.queued || saver.writing)
+      .onChange(of: values) { saver.change(values) }
+      .onChange(of: phase) { if phase != .active { Task { await saver.flush() } } }
+      .environment(\.timeZone, Self.day.timeZone)
+      .onAppear {
+        guard !ready else { return }
+        if !unknown { set(item.quantity) }
+        purchase = item.purchased_at.flatMap { Self.day.date(from: $0) }
+        opened = item.opened_at.flatMap { Self.day.date(from: $0) }
+        expiry = item.expiry_date.flatMap { Self.day.date(from: $0) }
+        ready = true
+      }
+  }
+  private func set(_ q: Double) {
+    guard q > 0 && q <= 999999 else { return }
+    raw = q.formatted(
+      .number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(
+        .fractionLength(0...3)))
+  }
+  @ViewBuilder private func dateRow(_ title: String, _ value: Binding<Date?>, future: Bool = false)
+    -> some View
+  {
+    if let date = value.wrappedValue {
+      HStack {
+        DatePicker(
+          title,
+          selection: Binding(get: { value.wrappedValue ?? date }, set: { value.wrappedValue = $0 }),
+          in: ...(future ? Date.distantFuture : Date()), displayedComponents: .date)
+        Button {
+          value.wrappedValue = nil
+        } label: {
+          Image(systemName: "xmark.circle")
+        }.buttonStyle(.borderless).accessibilityLabel(title + " 지우기")
+      }
+    } else {
+      Button {
+        value.wrappedValue = Date()
+      } label: {
+        LabeledContent(title, value: "날짜 추가")
+      }
+    }
+  }
+}
+
+private struct RecordUsage: View {
   struct Use: Encodable {
     let request_id: UUID
     let lot: UUID
@@ -198,36 +384,34 @@ struct UseStock: View {
   let item: FoodHome.Stock
   let done: () async -> Void
   @State private var amount: Double?
-  @State private var busy = false
+  @Binding var busy: Bool
   @State private var errorText = ""
   @State private var retry: Use?
   @State private var confirm = false
   private var value: Double { retry?.amount ?? (item.unit == "보유분" ? item.quantity : amount ?? 0) }
   var body: some View {
-    NavigationStack {
-      Form {
-        if item.unit == "보유분" {
-          Text("수량을 모르는 재료예요. 모두 사용한 경우에만 기록해 주세요.")
-        } else {
-          LabeledContent("남은 수량", value: item.quantity.formatted() + item.unit)
-          TextField("사용한 수량", value: $amount, format: .number.grouping(.never)).keyboardType(
-            .decimalPad
-          ).disabled(retry != nil)
+    Form {
+      if item.unit == "보유분" {
+        Text("수량을 모르는 재료예요. 모두 사용한 경우에만 기록해 주세요.")
+      } else {
+        LabeledContent("남은 수량", value: item.quantity.formatted() + item.unit)
+        TextField("사용한 수량", value: $amount, format: .number.grouping(.never)).keyboardType(
+          .decimalPad
+        ).disabled(retry != nil)
+      }
+      if amount != nil && (!FoodInput.validQuantity(value) || value > item.quantity) {
+        Text("남은 수량 이내에서 소수점 세 자리까지 입력하세요.")
+      }
+      if !errorText.isEmpty { Text(errorText) }
+      Button(retry != nil ? "같은 요청 다시 확인" : "사용 기록") { confirm = true }
+        .disabled(busy || !FoodInput.validQuantity(value) || value > item.quantity)
+        .confirmationDialog(
+          item.unit == "보유분" ? "모두 사용했나요?" : "\(value.formatted())\(item.unit) 사용했나요?",
+          isPresented: $confirm, titleVisibility: .visible
+        ) {
+          Button("확인") { Task { await apply() } }
         }
-        if amount != nil && (!FoodInput.validQuantity(value) || value > item.quantity) {
-          Text("남은 수량 이내에서 소수점 세 자리까지 입력하세요.")
-        }
-        if !errorText.isEmpty { Text(errorText) }
-        Button(retry != nil ? "같은 요청 다시 확인" : "사용 기록") { confirm = true }
-          .disabled(busy || !FoodInput.validQuantity(value) || value > item.quantity)
-          .confirmationDialog(
-            item.unit == "보유분" ? "모두 사용했나요?" : "\(value.formatted())\(item.unit) 사용했나요?",
-            isPresented: $confirm, titleVisibility: .visible
-          ) {
-            Button("확인") { Task { await apply() } }
-          }
-      }.navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
-    }.interactiveDismissDisabled(busy)
+    }
   }
   private func apply() async {
     guard !busy else { return }
