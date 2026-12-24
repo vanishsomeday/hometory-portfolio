@@ -111,7 +111,35 @@ final class ChatModel: ObservableObject {
     signedIn = true
   }
 
+  private(set) var stockWriters: [UUID: StockAutosave] = [:]
+  @Published private(set) var stockChange = 0
+
+  func stockWriter(lot: UUID, revision: UUID, initial: StockAutosave.Values) -> StockAutosave {
+    if let existing = stockWriters[lot] { return existing }
+    let writer = StockAutosave(lot: lot, revision: revision, initial: initial) { [weak self] edit in
+      guard let self else { throw CancellationError() }
+      let _: [String: Double] = try await self.food("food/stock", JSONEncoder().encode(edit))
+    }
+    writer.notify = { [weak self, weak writer] in
+      guard let self, let writer, self.stockWriters[lot] === writer else { return }
+      self.stockChange += 1
+    }
+    stockWriters[lot] = writer
+    return writer
+  }
+
+  func releaseStock(_ lot: UUID) {
+    stockWriters.removeValue(forKey: lot)?.invalidate()
+  }
+  func reconcileStock(_ revisions: [UUID: UUID]) {
+    for (id, writer) in stockWriters where !writer.editing && writer.status == nil {
+      if revisions[id] == writer.revision || revisions[id] == nil { releaseStock(id) }
+    }
+  }
+
   private func forget() {
+    stockWriters.values.forEach { $0.invalidate() }
+    stockWriters.removeAll()
     store.clear()
     active = nil
     signedIn = false

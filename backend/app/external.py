@@ -252,14 +252,6 @@ async def walking(client, key, p):
     else:
         start = (p.lon, p.lat)
         name = "현재 위치"
-    parks = await search(
-        "공원",
-        centerLon=start[0],
-        centerLat=start[1],
-        radius=5,
-        searchtypCd="R",
-        count=30,
-    )
 
     async def leg(a, b):
         r = await client.post(
@@ -280,8 +272,20 @@ async def walking(client, key, p):
         features = r.raise_for_status().json()["features"]
         prop = features[0]["properties"]
         directions = []
+        turn = b
+        road = ""
         for f in features:
             if f.get("geometry", {}).get("type") == "LineString":
+                street = f.get("properties", {}).get("name")
+                if (
+                    street
+                    and isinstance(street, str)
+                    and street.strip() not in ("A", "B", "도로명없음")
+                ):
+                    road = street.strip()[:50]
+                coords = f["geometry"].get("coordinates")
+                if coords and len(coords[-1]) >= 2:
+                    turn = coords[-1][:2]
                 continue
             sentence = str(f.get("properties", {}).get("description") or "").strip()
             if sentence and (not directions or sentence != directions[-1]):
@@ -289,40 +293,25 @@ async def walking(client, key, p):
         seconds, meters = int(prop["totalTime"]), int(prop["totalDistance"])
         if min(seconds, meters) <= 0:
             raise ValueError
-        return seconds, meters, directions
+        return seconds, meters, directions, turn, road
 
-    candidates = {}
-    for park in parks:
-        title = park.get("name", "").strip()
-        if not title or re.search(
-            "주차장|화장실|관리사무소|편의점|주유소|아파트|공원역|식당|공원로|카페|주차타워|정류장|공원빌라",
-            title,
-        ):
-            continue
-        if "공원" not in title and "공원" not in str(park.get("lowerBizName", "")):
-            continue
-        try:
-            dest = point(park)
-        except (ValueError, TypeError, KeyError):
-            continue
-        if dest != start and dest not in candidates.values():
-            candidates.setdefault(title, dest)
+    limit = p.minutes * 60
+    scale = math.cos(math.radians(start[1]))
 
-    # Shortlist by approximate straight-line range. Display only routed values.
-    def target_gap(place):
-        x, y = place[1]
-        east = (x - start[0]) * math.cos(math.radians(start[1]))
-        distance = 111_000 * math.hypot(east, y - start[1])
-        return abs(distance - p.minutes * 30)
-
-    shortlist = sorted(candidates.items(), key=target_gap)[:3]
-
-    async def route(title, end):
+    async def route(label, east, north, radius):
+        end = (
+            start[0] + radius * east / (111000 * scale),
+            start[1] + radius * north / 111000,
+        )
         out, back = await asyncio.gather(leg(start, end), leg(end, start))
+        seconds = out[0] + back[0]
         return dict(
             origin=name,
-            name=title,
-            minutes=max(1, round((out[0] + back[0]) / 60)),
+            name=label + " 방면" + (" · " + out[4] if out[4] else ""),
+            turnLon=out[3][0],
+            turnLat=out[3][1],
+            seconds=seconds,
+            minutes=math.ceil(seconds / 60),
             meters=out[1] + back[1],
             outbound=out[2],
             inbound=back[2],
@@ -330,14 +319,38 @@ async def walking(client, key, p):
             backMeters=back[1],
         )
 
-    results = await asyncio.gather(
-        *(route(title, end) for title, end in shortlist),
-        return_exceptions=True,
+    # Probe different streets, then resize the closest miss using routed time.
+    radius = p.minutes * 26
+    probes = [("동쪽", 1, 0), ("북쪽", 0, 1)]
+    first = await asyncio.gather(
+        *(route(*d, radius) for d in probes), return_exceptions=True
     )
-    valid = [r for r in results if isinstance(r, dict)]
-    if results and not valid:
-        raise ValueError("no usable routes")
-    return sorted(valid, key=lambda r: abs(p.minutes - r["minutes"]))[:2]
+
+    def fits(r):
+        return 0.8 * limit <= r["seconds"] <= limit
+
+    measured = [
+        (d, r) for d, r in zip(probes, first, strict=True) if isinstance(r, dict)
+    ]
+    valid = [r for _, r in measured if fits(r)]
+    if len(valid) < 2:
+        misses = [(d, r) for d, r in measured if not fits(r)]
+        direction = ("남서쪽", -math.sqrt(0.5), -math.sqrt(0.5))
+        if misses:
+            direction, miss = min(
+                misses, key=lambda pair: abs(pair[1]["seconds"] - limit)
+            )
+            radius *= 0.91 * limit / miss["seconds"]
+            radius = min(radius, p.minutes * 40)
+        try:
+            last = await route(*direction, radius)
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
+            if not measured:
+                raise
+        else:
+            if fits(last):
+                valid.append(last)
+    return sorted(valid, key=lambda r: -r["seconds"])
 
 
 async def lookup(kind, params):

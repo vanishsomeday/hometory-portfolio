@@ -24,11 +24,12 @@ struct FoodHome: Decodable {
     let quantity: Double
     let revision: UUID?
     let purchased_at, opened_at, expiry_date, check_date: String?
+    var expiry_type: String? = nil
     let estimated: Bool?
     let days_left: Int?
     var dateHint: String? {
       guard let date = check_date, let days = days_left else { return nil }
-      let label = estimated == true ? "추정 확인일" : "소비기한"
+      let label = expiry_type == "check" ? "확인일" : estimated == true ? "추정 기한" : "소비기한"
       return label + " · " + (days == 0 ? "오늘" : days < 0 ? "경과" : String(date.suffix(5)))
     }
   }
@@ -102,7 +103,7 @@ struct FoodView: View {
                 }
                 Section("생활 정보") {
                   NavigationLink("이달의 식재료") { MonthlyView(model: model, home: home) }
-                  NavigationLink("공원 산책 코스") { WalkingView(model: model) }
+                  NavigationLink("시간별 산책 코스") { WalkingView(model: model) }
                 }
                 Section("보유 재료 · 눌러서 사용 기록") {
                   if home.stock.isEmpty { Text("등록한 재료가 없어요.") }
@@ -111,7 +112,7 @@ struct FoodView: View {
                       selected = x
                     } label: {
                       LabeledContent {
-                        Text(x.unit == "보유분" ? "보유" : x.quantity.formatted() + x.unit)
+                        StockQuantity(model: model, item: x)
                       } label: {
                         Text(x.name)
                         if let location = x.location { Text(location) }
@@ -154,7 +155,7 @@ struct FoodView: View {
           }.disabled(busy)
         }
       }
-      .navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
+      .houseSurface().navigationTitle(page.rawValue).navigationBarTitleDisplayMode(.inline)
       .toolbar { Button("닫기") { dismiss() } }
     }
     .sheet(item: $selected, onDismiss: { Task { await reload() } }) { x in
@@ -163,12 +164,15 @@ struct FoodView: View {
       }.presentationDetents([.large])
     }
     .task { await reload() }
+    .onChange(of: model.stockChange) {
+      if page == .stock && selected == nil { Task { await reload() } }
+    }
   }
   private func reload() async {
     busy = true
     defer { busy = false }
     do {
-      let data: FoodHome = try await model.food("food")
+      let data = try await model.stockSnapshot()
       snapshot = data
       likes = data.preferences.likes ?? ""
       avoid = data.preferences.avoid ?? ""
@@ -220,10 +224,8 @@ struct UseStock: View {
       quantity: item.quantity, unit: item.unit, purchased_at: item.purchased_at,
       opened_at: item.opened_at, expiry_date: item.expiry_date)
     _saver = StateObject(
-      wrappedValue: StockAutosave(lot: item.id, revision: item.revision ?? UUID(), initial: values)
-      { edit in
-        let _: [String: Double] = try await model.food("food/stock", JSONEncoder().encode(edit))
-      })
+      wrappedValue: model.stockWriter(
+        lot: item.id, revision: item.revision ?? UUID(), initial: values))
   }
   private static let day: DateFormatter = {
     let f = DateFormatter()
@@ -292,7 +294,11 @@ struct UseStock: View {
             Section("보관 정보") {
               dateRow("구매일", $purchase)
               dateRow("개봉일", $opened)
-              dateRow("포장지 소비기한", $expiry, future: true)
+              dateRow(
+                item.estimated == true
+                  && item.expiry_date == expiry.map({ Self.day.string(from: $0) })
+                  ? (item.expiry_type == "check" ? "확인 권장일" : "추정 소비기한") : "포장지 소비기한", $expiry,
+                future: true)
               if let hint = item.dateHint, item.estimated == true {
                 Text("저장된 추정 확인일 · " + (item.check_date ?? hint)).font(.footnote)
               }
@@ -303,7 +309,10 @@ struct UseStock: View {
             if !saver.error.isEmpty {
               Text(saver.error).foregroundStyle(.red)
               if saver.conflict {
-                Button("최신 재고 불러오기") { Task { await done() } }
+                Button("최신 재고 불러오기") {
+                  model.releaseStock(item.id)
+                  Task { await done() }
+                }
               } else {
                 Button("다시 시도") { saver.change(values) }
               }
@@ -312,15 +321,10 @@ struct UseStock: View {
         } else {
           RecordUsage(model: model, item: savedItem, done: done, busy: $busy)
         }
-      }.navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
+      }.houseSurface().navigationTitle(item.name).navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            Button("닫기") {
-              Task {
-                if saver.queued { await saver.flush() }
-                if !saver.writing && saver.error.isEmpty { dismiss() }
-              }
-            }.disabled(busy || saver.writing)
+            Button("닫기") { dismiss() }.disabled(busy)
           }
           ToolbarItemGroup(placement: .keyboard) {
             Spacer()
@@ -330,16 +334,24 @@ struct UseStock: View {
             }
           }
         }
-    }.interactiveDismissDisabled(busy || saver.queued || saver.writing)
-      .onChange(of: values) { saver.change(values) }
+    }.interactiveDismissDisabled(busy)
+      .onDisappear { saver.endEditing(values) }
+      .onChange(of: values) { before, after in
+        if before != nil || after != saver.current { saver.change(after) }
+      }
       .onChange(of: phase) { if phase != .active { Task { await saver.flush() } } }
       .environment(\.timeZone, Self.day.timeZone)
       .onAppear {
+        saver.beginEditing()
         guard !ready else { return }
-        if !unknown { set(item.quantity) }
-        purchase = item.purchased_at.flatMap { Self.day.date(from: $0) }
-        opened = item.opened_at.flatMap { Self.day.date(from: $0) }
-        expiry = item.expiry_date.flatMap { Self.day.date(from: $0) }
+        let v = saver.current
+        if v.unit != "보유분" {
+          unit = v.unit
+          set(v.quantity)
+        }
+        purchase = v.purchased_at.flatMap { Self.day.date(from: $0) }
+        opened = v.opened_at.flatMap { Self.day.date(from: $0) }
+        expiry = v.expiry_date.flatMap { Self.day.date(from: $0) }
         ready = true
       }
   }
@@ -421,10 +433,42 @@ private struct RecordUsage: View {
     retry = data
     do {
       let _: [String: Double] = try await model.food("food/use", JSONEncoder().encode(data))
+      model.releaseStock(item.id)
       await done()
     } catch APIError.http(422) {
       retry = nil
       errorText = "재고와 수량을 확인해 주세요. 소수점 세 자리까지 입력할 수 있어요."
     } catch { errorText = "사용 기록을 확인하지 못했어요. 같은 요청으로 다시 확인해 주세요." }
+  }
+}
+
+extension ChatModel {
+  func stockSnapshot() async throws -> FoodHome {
+    let generation = stockChange
+    var data: FoodHome = try await food("food")
+    if generation != stockChange { data = try await food("food") }
+    if generation == stockChange {
+      reconcileStock(
+        Dictionary(
+          uniqueKeysWithValues: data.stock.compactMap { row in row.revision.map { (row.id, $0) } }))
+    }
+    return data
+  }
+}
+
+struct StockQuantity: View {
+  @ObservedObject var model: ChatModel
+  let item: FoodHome.Stock
+  var body: some View {
+    let writer = model.stockWriters[item.id]
+    let unit = writer?.current.unit ?? item.unit
+    let quantity = writer?.current.quantity ?? item.quantity
+    VStack(alignment: .leading) {
+      Text(unit == "보유분" ? "보유" : quantity.formatted() + unit)
+      if let status = writer?.status {
+        Text(status).font(.caption2).foregroundStyle(
+          writer?.error.isEmpty == true ? Color.secondary : Color.red)
+      }
+    }
   }
 }

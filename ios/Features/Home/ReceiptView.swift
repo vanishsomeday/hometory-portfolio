@@ -2,20 +2,6 @@ import AVFoundation
 import PhotosUI
 import SwiftUI
 
-struct ReceiptLine: Codable, Identifiable {
-  var id = UUID()
-  var original: String?
-  var name: String?
-  var quantity: Double?
-  var unit: String?
-  var amount: Int?
-  var food = true
-  var stock = true
-  var location = "냉장고"
-  enum CodingKeys: String, CodingKey {
-    case original, name, quantity, unit, amount, food, stock, location
-  }
-}
 struct ReceiptForm: Codable {
   var request_id: UUID?
   var merchant: String?
@@ -37,6 +23,9 @@ struct ReceiptView: View {
   @ObservedObject var model: ChatModel
   let home: FoodHome?
   let pending: UUID?
+  @State private var completed: UUID?
+  @State private var completedPending: UUID?
+  private var activePending: UUID? { completedPending == pending ? nil : pending }
   var busyState: Binding<Bool> = .constant(false)
   let saved: () async -> Void
   @State private var photo: PhotosPickerItem?
@@ -53,6 +42,46 @@ struct ReceiptView: View {
   @State private var balance: FoodHome?
   @State private var discard = false
   @State private var frozen: Data?
+  private struct EstimateInput: Hashable, Encodable {
+    let name: String
+    let location: String
+  }
+  @FocusState private var typingIngredient: Bool
+  @State private var requested: Set<EstimateInput> = []
+  @State private var fetchingDates = false
+  private var inputs: [EstimateInput] {
+    guard job == nil, activePending == nil, frozen == nil, !typingIngredient,
+      stage == .editing || stage == .review
+    else { return [] }
+    return form.items.compactMap { line in
+      guard line.stock, line.expiry_type == "check", let name = line.name, !name.isEmpty,
+        name.count <= 80
+      else { return nil }
+      return EstimateInput(name: name, location: line.location)
+    }
+  }
+
+  private func fillUnknownDates() async {
+    let batch = inputs.filter { !requested.contains($0) }
+    guard !batch.isEmpty else { return }
+    do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+    requested.formUnion(batch)
+    fetchingDates = true
+    defer { fetchingDates = false }
+    struct Result: Decodable { let days: [Int] }
+    do {
+      let result: Result = try await model.food("food/estimates", JSONEncoder().encode(batch))
+      guard frozen == nil, result.days.count == batch.count else { return }
+      for index in form.items.indices {
+        let row = form.items[index]
+        guard row.stock, row.expiry_type == "check",
+          let match = batch.firstIndex(
+            of: EstimateInput(name: row.name ?? "", location: row.location))
+        else { continue }
+        form.items[index].updateEstimate(modelDays: result.days[match])
+      }
+    } catch { if Task.isCancelled { requested.subtract(batch) } }
+  }
   private var sum: Int { form.items.reduce(0) { $0 + min(max($1.amount ?? 0, 0), 999_999_999) } }
   private var validation: String? {
     func nameValid(_ name: String?) -> Bool {
@@ -81,6 +110,7 @@ struct ReceiptView: View {
     Form {
       if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
       if working { ProgressView("확인 중…") }
+      if fetchingDates { ProgressView("소비기한 추정 중…").font(.caption) }
       if stage == .saved {
         success
       } else if stage == .review {
@@ -89,7 +119,7 @@ struct ReceiptView: View {
         scanSummary
       } else if stage == .editing {
         editor
-      } else if let id = job ?? pending {
+      } else if let id = job ?? activePending {
         Section("분석 중이거나 확인할 영수증이 있어요") {
           Button("결과 불러오기") { Task { await recover(id) } }
           Button("이 영수증 그만 보기", role: .destructive) { discard = true }
@@ -135,7 +165,7 @@ struct ReceiptView: View {
               }
             } else {
               Text("현재 냉장노트").bold()
-              ForEach(home?.stock ?? []) { row in
+              ForEach((balance ?? home)?.stock ?? []) { row in
                 LabeledContent(
                   row.name, value: row.unit == "보유분" ? "보유" : row.quantity.formatted() + row.unit)
               }
@@ -148,8 +178,9 @@ struct ReceiptView: View {
         }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
       }
     }
+    .task(id: inputs) { await fillUnknownDates() }
     .safeAreaInset(edge: .bottom) {
-      if stage == .input && job == nil && pending == nil {
+      if stage == .input && job == nil && activePending == nil {
         HStack(spacing: 10) {
           Button {
             Task { await saved() }
@@ -199,7 +230,7 @@ struct ReceiptView: View {
   @ViewBuilder private var editor: some View {
     VStack(alignment: .leading, spacing: 10) {
       Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.apricot)
-      Text("수량과 할인 후 결제 금액을 확인하세요.").font(.footnote)
+      Text("수량과 할인 후 결제 금액을 확인하세요. 기한 추정이 필요한 직접 입력 품목은 이름과 보관 장소만 AI에 전달됩니다.").font(.footnote)
       preview
     }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
     Group {
@@ -214,7 +245,10 @@ struct ReceiptView: View {
       ForEach($form.items) { $line in
         Section {
           if let original = line.original { Text("원문 · " + original).font(.caption) }
-          TextField("품목명", text: $line.name.filled)
+          TextField("품목명", text: $line.name.filled).focused($typingIngredient)
+            .onChange(of: line.name) { line.updateEstimate() }
+            .onChange(of: line.location) { line.updateEstimate() }
+            .onChange(of: line.stock) { line.updateEstimate() }
           HStack {
             TextField("수량", value: $line.quantity, format: .number.grouping(.never)).keyboardType(
               .decimalPad)
@@ -229,7 +263,10 @@ struct ReceiptView: View {
           }
           Toggle("식비로 계산", isOn: $line.food)
           Toggle("재고에 등록", isOn: $line.stock)
-          if line.stock { TextField("보관 장소", text: $line.location) }
+          if line.stock {
+            TextField("보관 장소", text: $line.location).focused($typingIngredient)
+            expiryField($line)
+          }
           Button("품목 삭제", role: .destructive) {
             let removed = line.id
             form.items.removeAll { $0.id == removed }
@@ -241,8 +278,11 @@ struct ReceiptView: View {
     Section {
       LabeledContent("품목 합계", value: "\(sum.formatted())원")
       if let validation { Text(validation).font(.footnote) }
-      Button(frozen == nil ? "품목과 금액 확인" : "같은 요청으로 저장 확인") { stage = .review }
-        .disabled(!valid)
+      Button(frozen == nil ? "품목과 금액 확인" : "같은 요청으로 저장 확인") {
+        typingIngredient = false
+        stage = .review
+      }
+      .disabled(!valid)
     }
   }
 
@@ -295,6 +335,27 @@ struct ReceiptView: View {
     guard let date = formatter.date(from: form.day ?? "") else { return false }
     return c.isDate(date, equalTo: Date(), toGranularity: .weekOfYear)
   }
+  @ViewBuilder private func expiryField(_ binding: Binding<ReceiptLine>) -> some View {
+    let line = binding.wrappedValue
+    if let raw = line.expiry_date, let date = ReceiptLine.day.date(from: raw) {
+      DatePicker(
+        line.expiryTitle,
+        selection: Binding(get: { date }, set: { binding.wrappedValue.overrideDate($0) }),
+        displayedComponents: .date
+      )
+      .environment(\.timeZone, ReceiptLine.day.timeZone)
+      if line.expiry_type == "label" {
+        Button("자동 추정으로 되돌리기") { binding.wrappedValue.resetEstimate() }.buttonStyle(.borderless)
+          .font(.caption)
+      } else {
+        Text(
+          line.expiry_type == "check"
+            ? "기한을 판단하기 어려워 오늘 확인하도록 표시했어요. 포장지 날짜로 바꿔 주세요."
+            : "오늘 기준 추정치예요. 포장에 표시된 날짜와 보관 상태를 확인해 주세요."
+        ).font(.caption).foregroundStyle(.secondary)
+      }
+    }
+  }
   @ViewBuilder private var review: some View {
     Section {
       Text(stockItems.isEmpty ? "지출을 저장할까요?" : "두 곳에 함께 저장할까요?").font(.title3.bold())
@@ -303,15 +364,18 @@ struct ReceiptView: View {
     }.listRowBackground(Color.clear)
     if !stockItems.isEmpty {
       Section("냉장노트 · 재료 \(stockItems.count)건 추가") {
-        ForEach(stockItems) { line in
-          LabeledContent(
-            line.name ?? "", value: (line.quantity ?? 0).formatted() + (line.unit ?? ""))
+        ForEach($form.items) { $line in
+          if line.stock {
+            LabeledContent(
+              line.name ?? "", value: (line.quantity ?? 0).formatted() + (line.unit ?? ""))
+            expiryField($line).disabled(frozen != nil)
+          }
         }
       }
     }
     Section("살림지갑 · 지출 1건 추가") {
       LabeledContent("결제액", value: "\(sum.formatted())원")
-      if thisWeek, let home, let weekly = home.preferences.weekly {
+      if thisWeek, let home = balance ?? home, let weekly = home.preferences.weekly {
         let left = weekly - home.spent
         LabeledContent("예상 잔액", value: "\(left.formatted()) → \((left-spend).formatted())원")
           .foregroundStyle(Color.apricot)
@@ -342,6 +406,9 @@ struct ReceiptView: View {
           Text((line.quantity?.formatted() ?? "?") + (line.unit ?? ""))
         } label: {
           Text(line.name ?? "이름 확인 필요")
+          if line.stock, let day = line.expiry_date {
+            Text(line.expiryTitle + " · " + day).font(.caption)
+          }
           Text(line.amount.map { "\($0.formatted())원" } ?? "금액 확인 필요")
         }
       }
@@ -388,10 +455,28 @@ struct ReceiptView: View {
         LabeledContent("지출", value: "\(sum.formatted())원")
       }
     }
-    Button {
-      Task { await saved() }
-    } label: {
-      Text("냉장노트 보기").houseAction()
+    VStack(spacing: 10) {
+      Button {
+        completedPending = pending
+        job = nil
+        key = UUID()
+        form = ReceiptForm()
+        photo = nil
+        jpeg = nil
+        frozen = nil
+        issue = ""
+        inputKind = 0
+        requested.removeAll()
+        typingIngredient = false
+        stage = .input
+      } label: {
+        Text("계속 추가하기").houseAction()
+      }
+      Button {
+        Task { await saved() }
+      } label: {
+        Text("냉장노트 보기").houseAction(primary: false)
+      }
     }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
   }
   private func openCamera() async {
@@ -441,6 +526,9 @@ struct ReceiptView: View {
         let result: ScanState = try await model.food("receipts/" + id.uuidString)
         if var payload = result.result {
           payload.request_id = id
+          for index in payload.items.indices {
+            payload.items[index].updateEstimate(modelDays: payload.items[index].storage_days)
+          }
           form = payload
           stage = .summary
           return
@@ -473,7 +561,12 @@ struct ReceiptView: View {
       let _: [String: String] = try await model.food("receipts/confirm", payload)
       stage = .saved
       jpeg = nil
-      balance = try? await model.food("food")
+      let receipt = form.request_id
+      completed = receipt
+      Task {
+        let fresh: FoodHome? = try? await model.food("food")
+        if completed == receipt { balance = fresh }
+      }
     } catch APIError.http(422) {
       frozen = nil
       stage = .editing

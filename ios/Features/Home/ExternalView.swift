@@ -25,30 +25,43 @@ struct MonthlyView: View {
   @State private var busy = false
   @State private var error = ""
   var body: some View {
-    Form {
-      Section("농촌진흥청 · 농사로와 공공데이터포털") {
-        Text("냉장고에 같은 이름으로 등록된 재료를 제외합니다. 가격 하락 정보는 포함하지 않아요.")
+    ScrollView {
+      VStack(alignment: .leading, spacing: 18) {
+        SeasonalBanner(link: false)
         if let budget = home.preferences.weekly {
-          LabeledContent("이번 주 남은 식비", value: "\((budget-home.spent).formatted())원")
+          LabeledContent("이번 주 남은 식비", value: "\((budget-home.spent).formatted())원").font(.headline)
         }
         if let result {
-          if let day = result.as_of { Text("농사로 목록 기준일 · " + day).font(.footnote) }
-          if let day = result.day, let names = result.confirmed, !names.isEmpty {
-            Text("포털 확인 · " + day + " · " + names.joined(separator: ", ")).font(.footnote)
+          if !result.items.isEmpty {
+            SeasonalGrid(names: result.items)
+          } else if result.status == "ok" || result.status == "empty" {
+            Text("이번 달에 새로 추천할 재료가 없어요.").padding().raised()
           }
-          if !result.notice.isEmpty { Text(result.notice) }
-          ForEach(result.items, id: \.self) { Text($0) }
+          if !result.notice.isEmpty && result.status != "empty" { Text(result.notice) }
+          VStack(alignment: .leading, spacing: 6) {
+            Text("농촌진흥청 농사로 · 공공데이터포털")
+            if let day = result.as_of { Text("목록 기준일 · " + day) }
+            if let day = result.day, let names = result.confirmed, !names.isEmpty {
+              Text("확인일 " + day + " · " + names.joined(separator: ", "))
+            }
+          }.font(.footnote).foregroundStyle(.secondary)
         }
-        if busy {
-          ProgressView()
-        } else {
-          if !error.isEmpty { Text(error) }
-          Button("다시 조회") { Task { await load() } }
-        }
+        if busy { ProgressView("제철 재료를 찾고 있어요").frame(maxWidth: .infinity) }
+        if !error.isEmpty { Text(error) }
+      }.padding(20)
+    }.background(Color.springLeaf.opacity(0.5)).navigationTitle("냉장노트")
+      .navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        Button {
+          Task { await load() }
+        } label: {
+          Label("다시 조회", systemImage: "arrow.clockwise")
+        }.disabled(busy)
       }
-    }.navigationTitle("이달의 식재료").task { await load() }
+      .refreshable { await load() }.task { if result == nil { await load() } }
   }
   private func load() async {
+    guard !busy else { return }
     busy = true
     error = ""
     result = nil
@@ -116,7 +129,9 @@ struct MarketView: View {
         if busy { ProgressView() } else { Button("시세 비교") { Task { await load() } } }
         if !info.isEmpty { Text(info) }
       }
-    }.navigationTitle("소매 시세 비교").disabled(busy).onChange(of: query) { info = "" }
+    }.houseSurface().navigationTitle("소매 시세 비교").navigationBarTitleDisplayMode(.inline).disabled(
+      busy
+    ).onChange(of: query) { info = "" }
   }
   private func load() async {
     guard !query.region.isEmpty, !query.day.isEmpty, !query.name.isEmpty, !query.grade.isEmpty,
@@ -205,7 +220,8 @@ struct WalkingView: View {
     let name, origin: String
     let minutes, meters: Int
     let outbound, inbound: [String]?
-    let outMeters, backMeters: Int?
+    let outMeters, backMeters, seconds: Int?
+    let turnLat, turnLon: Double?
   }
   let onSelect: (String, Int, String) -> Void
   init(
@@ -242,6 +258,14 @@ struct WalkingView: View {
   @State private var busy = false
   var body: some View {
     Form {
+      Section {
+        Label("왕복 \(minutes)분 이내", systemImage: "figure.walk").font(.title2.bold())
+        Text("출발지로 돌아오는 시간까지 계산해요. 실제 시간은 걷는 속도와 신호에 따라 달라져요.").font(.footnote).foregroundStyle(
+          .secondary)
+        Stepper("목표 시간 \(minutes)분", value: $minutes, in: 5...240, step: 5).onChange(of: minutes) {
+          clear()
+        }
+      }
       Section("출발지") {
         TextField("지역과 장소명 또는 역 이름", text: $origin).onChange(of: origin) {
           if !origin.isEmpty { location.cancel() }
@@ -253,15 +277,16 @@ struct WalkingView: View {
           location.request()
         }
         if !location.info.isEmpty { Text(location.info) }
-        Stepper("목표 왕복 \(minutes)분", value: $minutes, in: 5...240, step: 5).onChange(of: minutes) {
-          clear()
-        }
         Text("조회할 때 출발 장소 또는 좌표를 서버와 TMAP에 전달합니다. 장소명은 첫 검색 결과가 출발지이므로 결과에서 확인해 주세요.").font(
           .footnote)
-        Button("왕복 코스 조회") { Task { await load() } }.disabled(
-          origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && location.point == nil)
       }
-      if busy { ProgressView() }
+      Button {
+        Task { await load() }
+      } label: {
+        Text("왕복 코스 조회").houseAction()
+      }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).disabled(
+        origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && location.point == nil)
+      if busy { ProgressView("왕복 시간을 계산하고 있어요") }
       if !info.isEmpty { Text(info) }
       ForEach(trips.indices, id: \.self) { i in
         let x = trips[i]
@@ -274,6 +299,11 @@ struct WalkingView: View {
                 if open { onSelect("\(x.name) 왕복 약 \(x.minutes)분 · \(x.meters)m", minutes, origin) }
               })
           ) {
+            if let lat = x.turnLat, let lon = x.turnLon,
+              let url = URL(string: "https://maps.apple.com/?ll=\(lat),\(lon)&q=반환점")
+            {
+              Link("지도에서 반환점 보기", destination: url).foregroundStyle(Color.pineInk)
+            }
             directions("가는 길", x.outMeters, x.outbound)
             directions("돌아오는 길", x.backMeters, x.inbound)
           } label: {
@@ -285,7 +315,8 @@ struct WalkingView: View {
           }
         }
       }
-    }.navigationTitle("TMAP 공원 산책").disabled(busy).onDisappear { location.cancel() }
+    }.houseSurface().navigationTitle("동네 산책").navigationBarTitleDisplayMode(.inline).disabled(busy)
+      .onDisappear { location.cancel() }
   }
   private func clear() {
     expanded = nil
@@ -301,8 +332,13 @@ struct WalkingView: View {
       lon: location.point?.longitude)
     do {
       let r: Lookup<Trip> = try await model.food("external/walk", JSONEncoder().encode(q))
-      trips = r.items
-      info = r.notice
+      trips = r.items.filter { trip in
+        let seconds = trip.seconds ?? trip.minutes * 60
+        return (q.minutes * 48...q.minutes * 60).contains(seconds)
+      }
+      info =
+        trips.isEmpty && ["ok", "empty"].contains(r.status)
+        ? "왕복 \(q.minutes)분에 맞는 길을 찾지 못했어요. 출발지나 시간을 바꿔 보세요." : r.notice
     } catch { info = error.localizedDescription }
   }
 }
