@@ -98,9 +98,7 @@ def test_food_routes(monkeypatch):
             minutes=10,
             available=["소면", "두부"],
             extra=[],
-            prepare="준비",
-            cook="삶기",
-            finish="담기",
+            steps=["준비", "삶기", "담기"],
         )
         return harness.recipe_choices(
             [dish, dish.model_copy(update={"title": "계란밥"})]
@@ -196,16 +194,14 @@ def test_recipe_contract(monkeypatch):
         minutes=10,
         available=["즉석밥", "계란"],
         extra=[],
-        prepare="밥을 데워요.",
-        cook="계란을 익혀요.",
-        finish="밥에 올려요.",
+        steps=["밥을 데워요.", "계란을 풀어요.", "계란을 익혀요.", "밥에 올려요."],
     )
     calls = []
 
     def respond(req):
         body = json.loads(req.content)
         calls.append(body)
-        assert body["max_completion_tokens"] == 700
+        assert body["max_completion_tokens"] == 1500
         shape = body["response_format"]["json_schema"]
         assert shape["strict"] and not shape["schema"]["additionalProperties"]
         assert set(shape["schema"]["required"]) == {"first", "second", "more"}
@@ -239,13 +235,17 @@ def test_recipe_contract(monkeypatch):
     )
     card, usage = asyncio.run(harness.cook_recipe("요리"))
     assert len(calls) == 1 and usage["completion_tokens"] == 85
-    assert card.data["options"][0]["recipe"] == recipe
+    rendered = card.data["options"][0]["recipe"]
+    assert rendered["steps"] == recipe["steps"]
+    assert rendered["cook"] == "계란을 풀어요.\n계란을 익혀요."
+    assert rendered["finish"] == recipe["steps"][-1]
     assert card.data["options"][1]["label"] == "달걀죽"
     with pytest.raises(harness.ProviderError):
         harness.recipe_choices([harness.Recipe(**recipe)] * 2)
     for patch in (
         {"minutes": 0},
-        {"cook": " "},
+        {"steps": ["준비", " "]},
+        {"steps": ["준비"]},
         {"title": "두 줄\n메뉴"},
         {"extra": [""]},
         {"untrusted": "yes"},

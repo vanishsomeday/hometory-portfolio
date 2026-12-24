@@ -147,9 +147,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
                 minutes=15,
                 available=["재료"],
                 extra=[],
-                prepare="준비",
-                cook="조리",
-                finish="담기",
+                steps=["준비", "조리", "담기"],
             )
 
         body = {"first": option(1), "second": option(2), "more": None}
@@ -202,7 +200,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
                 ]
                 return card
 
-            original = {"message": "오늘 뭐 먹지?", "request_id": str(uuid4())}
+            original = {"message": "집에서 뭐 만들어 먹지?", "request_id": str(uuid4())}
             local = await c.post(
                 "/chat", json=original, headers={"X-Local-Only": "true"}
             )
@@ -281,7 +279,7 @@ def test_bad_model_output_is_not_replaced_with_preset_recipes(monkeypatch):
 
     monkeypatch.setattr(harness, "structured", fail)
     with pytest.raises(harness.ProviderError):
-        asyncio.run(harness.cook_recipe("오늘 뭐 먹지?"))
+        asyncio.run(harness.cook_recipe("집에서 뭐 만들어 먹지?"))
     with pytest.raises(harness.ProviderError):
         harness.distinct(["같은 이름", "같은이름"])
     with pytest.raises(harness.ProviderError):
@@ -587,3 +585,36 @@ def test_method_switch_evidence(message, quote, method):
         **decision_args(tool="cook", request="추천", method_change_quote=quote)
     )
     assert decision.resolve(body).tool == method
+
+
+def test_hungry_before_method_selection(monkeypatch):
+    from app import chat
+
+    body = question("배고파")
+
+    async def structured(payload, system, schema):
+        assert "meal_selection" in system and json.loads(payload)["current"] == "배고파"
+        return schema(**decision_args(tool="meal_selection")), {}
+
+    async def forbidden(*args, **kwargs):
+        pytest.fail("premature data read")
+
+    monkeypatch.setattr(harness, "structured", structured)
+    monkeypatch.setattr(bridge, "call", forbidden)
+    card = asyncio.run(chat.respond(body, None, asyncio.Queue(), {}))
+    assert card.type == "meal_selection" and [a.id for a in card.actions] == [
+        "cook",
+        "delivery",
+    ]
+    for method in ("cook", "delivery"):
+        follow = harness.Input(
+            request_id=uuid4(),
+            action=method,
+            history=[
+                dict(
+                    kind=card.type, question="10분 안에 먹고 싶어", answer=card.message
+                )
+            ],
+        )
+        action, _ = asyncio.run(dialogue.decide(follow))
+        assert action.tool == method and "10분" in action.request
