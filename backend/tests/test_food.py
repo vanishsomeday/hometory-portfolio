@@ -96,7 +96,10 @@ def test_food_routes(monkeypatch):
         dish = harness.Recipe(
             title="두부 소면",
             minutes=10,
-            available=["소면", "두부"],
+            available=[
+                dict(name="소면", amount="100g"),
+                dict(name="두부", amount="반 모"),
+            ],
             extra=[],
             steps=["준비", "삶기", "담기"],
         )
@@ -192,7 +195,7 @@ def test_recipe_contract(monkeypatch):
     recipe = dict(
         title="계란밥",
         minutes=10,
-        available=["즉석밥", "계란"],
+        available=[dict(name="즉석밥", amount="1팩"), dict(name="계란", amount="1개")],
         extra=[],
         steps=["밥을 데워요.", "계란을 풀어요.", "계란을 익혀요.", "밥에 올려요."],
     )
@@ -236,6 +239,18 @@ def test_recipe_contract(monkeypatch):
     card, usage = asyncio.run(harness.cook_recipe("요리"))
     assert len(calls) == 1 and usage["completion_tokens"] == 85
     rendered = card.data["options"][0]["recipe"]
+    assert rendered["available"] == ["즉석밥 1팩", "계란 1개"]
+    for raw, expected in [
+        ("즉석밥두부덮밥", "두부덮밥"),
+        ("즉석밥 계란덮밥", "계란덮밥"),
+        ("두부덮밥", "두부덮밥"),
+    ]:
+        dish = harness.Recipe.model_validate(recipe | dict(title=raw))
+        option = harness.recipe_choices([dish, harness.Recipe(**recipe)]).data[
+            "options"
+        ][0]
+        assert option["recipe"]["title"] == option["label"] == expected
+        assert "즉석밥 1팩" in option["recipe"]["available"]
     assert rendered["steps"] == recipe["steps"]
     assert rendered["cook"] == "계란을 풀어요.\n계란을 익혀요."
     assert rendered["finish"] == recipe["steps"][-1]
@@ -248,6 +263,7 @@ def test_recipe_contract(monkeypatch):
         {"steps": ["준비"]},
         {"title": "두 줄\n메뉴"},
         {"extra": [""]},
+        {"extra": [dict(name="기름", amount=" ")]},
         {"untrusted": "yes"},
     ):
         with pytest.raises(ValidationError):

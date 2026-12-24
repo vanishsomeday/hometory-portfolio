@@ -145,7 +145,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             return dict(
                 title=label,
                 minutes=15,
-                available=["재료"],
+                available=[dict(name="재료", amount="1개")],
                 extra=[],
                 steps=["준비", "조리", "담기"],
             )
