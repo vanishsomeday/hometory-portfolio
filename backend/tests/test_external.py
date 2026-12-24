@@ -137,19 +137,14 @@ def test_refs(monkeypatch):
 def test_walk():
     legs = []
 
+    times = iter([2300, 2200, 900, 901, 830, 870])
+
     def handler(r):
-        if r.method == "GET":
-            rows = [
-                dict(name=str(i) + "공원", frontLon=str(i), frontLat="37")
-                for i in (126, 127, 128)
-            ]
-            return httpx.Response(200, json={"searchPoiInfo": {"pois": {"poi": rows}}})
+        assert r.method == "POST"
         q = json.loads(r.content)
-        a, b = q["startX"], q["endX"]
+        a, b = (q["startX"], q["startY"]), (q["endX"], q["endY"])
         legs.append((a, b))
-        if a == 128:
-            return httpx.Response(503)
-        seconds = 600 if a == 127 or b == 127 else 120
+        seconds = next(times, 2250)
         return httpx.Response(
             200,
             json={
@@ -165,11 +160,13 @@ def test_walk():
             },
         )
 
-    trips = run(handler, e.walking, e.Walk(minutes=19, lon=129, lat=37))
-    assert len(legs) == 6 and (129, 127) in legs and (127, 129) in legs
-    assert [t["minutes"] for t in trips] == [20, 4] and trips[0]["meters"] == 800
-    assert trips[0]["outbound"] == ["129.0에서 127.0 방향으로 직진"]
-    assert trips[0]["inbound"] == ["127.0에서 129.0 방향으로 직진"]
+    request = e.Walk(minutes=30, lon=129, lat=37)
+    trips = run(handler, e.walking, request)
+    assert len(legs) == 6 and all((b, a) in legs for a, b in legs)
+    assert [t["minutes"] for t in trips] == [29] and trips[0]["meters"] == 800
+    assert trips[0]["seconds"] == 1700
+    assert trips[0]["outbound"] and trips[0]["inbound"]
+    assert run(handler, e.walking, request) == []
     assert not e.cache
 
 

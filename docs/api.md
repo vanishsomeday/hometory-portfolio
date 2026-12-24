@@ -66,8 +66,12 @@ POST /chat은 생활 안내에 type=guide를 사용한다. sources 배열은 검
 
 POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 문답을 보내며 각 항목은 question, answer, kind, choices(최대 4개), selected(선택한 내용), minutes(산책 목표 시간)를 담는다. 이전 기록은 참고 자료로만 사용한다. 새 대화는 history를 생략한다.
 
-GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한다. 자유 입력에 직접 쓴 주소는 해당 요청에서 OpenAI로 전송된다. 작업 결과에는 출발지 필드를 비워 저장한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
+GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한다. 자유 입력에 직접 쓴 주소는 해당 요청에서 OpenAI로 전송된다. 작업 결과에는 출발지 필드를 비워 저장한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. seconds는 양방향 소요 시간의 합이고 minutes는 분 단위 올림이다. 요청 시간의 80~100%만 반환한다. turnLat와 turnLon은 반환점이며 지도 링크를 열면 Apple 지도에 전달된다. 장소명 검색 최대 1회와 보행자 경로 최대 6회를 사용한다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
 
 ## 읽기 전용 질문 및 복구
 
 재고, 냉장고, 식비, 가계부, 이번 주 식비, 식사 선택은 정확한 명령으로만 모델 없이 처리한다. 자유 질문은 GPT가 작업을 선택한 뒤 필요한 경우에만 계정 도구로 조회한다. 금액과 수량은 서버에서 직접 표시한다. 예산 초과액은 양수로 표시한다. 재고 차감 amount는 소수점 이하 세 자리까지의 양수다. /jobs/{key} 조회 시 시작 후 2분이 지난 running 작업은 해당 사용자·요청·작업 종류와 running 상태가 모두 일치할 때 DB에 failed와 result_unconfirmed를 기록하며 자동으로 같은 요청을 재실행하지 않는다.
+
+## 재료 등록과 날짜
+
+인증된 POST /food/estimates는 name, location 객체 배열을 1~30개 받아 같은 순서의 days 배열을 반환한다. 0은 당일 확인을 뜻한다. 영수증 분석의 storage_days는 앱에서 한국 날짜 기준으로 변환한다. POST /receipts/confirm에 expiry_date와 expiry_type을 함께 전달한다. label은 사용자 입력, estimate는 추정, check는 확인 권장일이다. 수량만 수정하면 기존 구분을 유지한다. DB 변경을 먼저 적용한다.

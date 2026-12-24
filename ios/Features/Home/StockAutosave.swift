@@ -18,7 +18,29 @@ import SwiftUI
   @Published private(set) var error = ""
   @Published private(set) var conflict = false
   @Published private(set) var queued = false
-  private var revision: UUID
+  private(set) var revision: UUID
+  private(set) var editing = false
+  var current: Values { latest ?? saved }
+  var notify: (() -> Void)?
+  var status: String? {
+    if !error.isEmpty { return "저장 실패 · 다시 열기" }
+    return writing || queued ? "저장 중" : nil
+  }
+  func beginEditing() { editing = true }
+  func endEditing(_ value: Values?) {
+    guard editing else { return }
+    editing = false
+    if let value, value != current { change(value) }
+    notify?()
+    // Keep the writer alive independently of SwiftUI's view task lifetime.
+    if queued && !writing { Task { await self.flush() } }
+  }
+  func invalidate() {
+    timer?.cancel()
+    latest = nil
+    queued = false
+    notify = nil
+  }
   private let lot: UUID
   private var latest: Values?
   private var timer: Task<Void, Never>?
@@ -46,8 +68,13 @@ import SwiftUI
 
   func flush() async {
     guard !writing, !conflict, queued else { return }
+    // A new edit can cancel the debounce timer but must never cancel a request in flight.
+    timer = nil
     writing = true
-    defer { writing = false }
+    defer {
+      writing = false
+      if !editing { notify?() }
+    }
     while let value = latest, value != saved || retry != nil {
       // An interrupted request may already have committed. Resolve its ID before the next edit.
       let (target, edit) =

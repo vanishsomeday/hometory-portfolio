@@ -37,7 +37,7 @@ struct HouseholdView: View {
     loading = true
     defer { loading = false }
     do {
-      snapshot = try await model.food("food")
+      snapshot = try await model.stockSnapshot()
       issue = ""
     } catch { issue = error.localizedDescription }
   }
@@ -96,6 +96,7 @@ struct HouseholdView: View {
       }
     }.buttonStyle(.plain)
       .task { await reload() }
+      .onChange(of: model.stockChange) { if lot == nil && !adding { Task { await reload() } } }
       .onChange(of: phase) {
         if phase == .active && !adding && !chat && panel == nil { Task { await reload() } }
       }
@@ -205,7 +206,9 @@ struct HouseholdView: View {
     }
   }
   private var dashboard: some View {
-    let name = snapshot?.stock.first?.name
+    let name = snapshot?.stock.filter { ($0.days_left ?? 0) >= 0 }.min {
+      ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max)
+    }?.name
     return VStack(alignment: .leading, spacing: 21) {
       Button {
         open(name.map { "\($0)로 뭐 해 먹을까?" } ?? "오늘 뭐 먹지?")
@@ -251,8 +254,9 @@ struct HouseholdView: View {
           }
         }
       } else {
+        let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-          ForEach(Array(home.stock.prefix(page == .home ? 2 : home.stock.count))) { x in
+          ForEach(Array(sorted.prefix(page == .home ? 2 : home.stock.count))) { x in
             Button {
               lot = x
             } label: {
@@ -269,7 +273,7 @@ struct HouseholdView: View {
                   RoundedRectangle(cornerRadius: 9))
                 Text(x.name).font(.subheadline.bold()).lineLimit(1).padding(.horizontal, 6)
                 HStack {
-                  Text(x.unit == "보유분" ? "보유" : x.quantity.formatted() + x.unit).font(.headline)
+                  StockQuantity(model: model, item: x).font(.headline)
                   Spacer()
                   Text(x.location ?? "").font(.caption)
                 }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6).padding(.bottom, 7)
@@ -278,7 +282,7 @@ struct HouseholdView: View {
                     .horizontal, 6)
                 }
               }.padding(6).background(
-                x.id == home.stock.first?.id ? Color.apricot : .white,
+                (x.days_left ?? Int.max) <= 3 ? Color.apricot.opacity(0.18) : .white,
                 in: RoundedRectangle(cornerRadius: 10))
             }
           }
@@ -297,16 +301,22 @@ struct HouseholdView: View {
     } label: {
       Label("냉털 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
     }.disabled(model.busy || model.pending != nil || snapshot?.stock.isEmpty != false)
-    Text("재료를 눌러 수량과 날짜를 수정하거나 사용량을 기록하세요.").font(.footnote).foregroundStyle(.secondary)
-    cards
     if let home = snapshot {
       NavigationLink {
         MonthlyView(model: model, home: home)
       } label: {
-        Label("이달의 식재료", systemImage: "leaf").houseAction(primary: false)
+        SeasonalBanner()
+      }.buttonStyle(.plain)
+      HStack {
+        Text("보관 중 \(home.stock.count)건").font(.headline)
+        Spacer()
+        Button("취향 · 조리도구") { panel = .taste }.font(.footnote.bold())
       }
+      Text(
+        home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿀 수 있어요."
+      ).font(.footnote).foregroundStyle(.secondary)
+      cards
     }
-    Button("내 취향 · 조리도구 설정") { panel = .taste }
   }
   @ViewBuilder private var wallet: some View {
     if let home = snapshot {
@@ -314,7 +324,7 @@ struct HouseholdView: View {
         Text("이번 주 남은 식비").font(.subheadline)
         Text(remaining.map { "\($0.formatted())원" } ?? "미설정").font(.largeTitle.bold())
         Text("식비 지출 \(home.spent.formatted())원").font(.footnote)
-        Button("주간 예산 설정") { panel = .taste }.foregroundStyle(Color.blue)
+        Button("주간 예산 설정") { panel = .taste }.foregroundStyle(Color.apricot)
       }.frame(maxWidth: .infinity, alignment: .leading).padding().raised()
       Button {
         page = .stock
@@ -323,7 +333,11 @@ struct HouseholdView: View {
         Text("영수증 등록").houseAction()
       }
       Text("최근 지출").font(.headline)
-      if home.ledger.isEmpty { Text("등록한 지출이 없어요.").foregroundStyle(.secondary) }
+      if home.ledger.isEmpty {
+        Label("영수증을 등록하면 지출이 여기에 모여요.", systemImage: "receipt").font(.subheadline).foregroundStyle(
+          .secondary
+        ).padding().frame(maxWidth: .infinity, alignment: .leading).raised()
+      }
       ForEach(home.ledger) { x in
         HStack {
           VStack(alignment: .leading) {
@@ -343,13 +357,14 @@ struct HouseholdView: View {
     } label: {
       Text("일정 추가").houseAction()
     }
-    reminders(limit: nil)
     Text("일정은 이 기기에 저장됩니다. 별도 알림은 발송되지 않아요.").font(.footnote).foregroundStyle(.secondary)
     NavigationLink {
       WalkingView(model: model)
     } label: {
-      Label("공원 산책 코스", systemImage: "figure.walk").houseAction(primary: false)
+      Label("시간별 산책 코스", systemImage: "figure.walk").houseAction(primary: false)
     }
+    Text("내 일정").font(.headline)
+    reminders(limit: nil)
   }
   private func addReminder() { reminder = .init(title: "", category: "루틴", date: Date()) }
   @ViewBuilder private func reminders(limit: Int?) -> some View {

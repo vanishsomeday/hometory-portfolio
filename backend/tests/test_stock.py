@@ -75,3 +75,64 @@ def test_priority_is_enforced():
     )
     assert len(chat.rotation_card(card, ["두부"]).data["options"]) == 2
     assert chat.rotation_card(card, ["계란"]).type == "chat"
+
+
+def test_storage_estimates_minimize_data_and_validate(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    requests = []
+
+    async def predict(message, system, schema):
+        requests.append(message)
+        return schema(days=[7, 999]), {}
+
+    monkeypatch.setattr(harness, "structured", predict)
+    items = [food.EstimateItem(name=n, location="냉장고") for n in ["사과", "우유"]]
+    assert asyncio.run(food.estimates(items, None)) == {"days": [7, 0]}
+    assert "사과" in requests[0] and "amount" not in requests[0]
+    assert asyncio.run(food.estimates(items[:1], None)) == {"days": [0]}
+
+
+def test_estimate_is_not_a_label_and_stays_fixed():
+    item = dict(
+        name="계란",
+        location="냉장고",
+        purchased_at="2026-11-04",
+        expiry_date="2026-12-29",
+        expiry_type="estimate",
+    )
+    first = rotation.dated(item, date(2026, 12, 24))
+    second = rotation.dated(item, date(2026, 12, 25))
+    assert first["estimated"] and first["days_left"] == 5
+    assert second["estimated"] and second["days_left"] == 4
+    assert not rotation.dated(item | dict(expiry_type="label"), date(2026, 12, 25))[
+        "estimated"
+    ]
+
+
+def test_old_and_new_receipt_payloads(monkeypatch):
+    payloads = []
+
+    async def save(client, name, body):
+        payloads.append(body["p"]["items"][0])
+        return str(uuid4())
+
+    monkeypatch.setattr(food, "rpc", save)
+
+    def commit(**fields):
+        line = food.Line(
+            name="두부",
+            quantity=1,
+            unit="모",
+            amount=0,
+            food=True,
+            stock=True,
+            **fields,
+        )
+        purchase = food.Purchase(
+            request_id=uuid4(), merchant="test", total=0, day=date.today(), items=[line]
+        )
+        asyncio.run(food.confirm(purchase, (None, None)))
+
+    commit()
+    commit(expiry_date="2027-01-01", expiry_type="estimate")
+    assert "expiry_date" not in payloads[0] and payloads[1]["expiry_type"] == "estimate"

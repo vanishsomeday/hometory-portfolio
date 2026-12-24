@@ -28,7 +28,7 @@ def dated(item, day):
     estimate = None
     if item.get("location") in ("냉장고", "냉장", "냉장실"):
         days = COLD_DAYS.get(item["name"])
-        if days and start and not opened:
+        if days and start and not opened and not label:
             estimate = date.fromisoformat(start) + timedelta(days=days)
         # OSU Extension: opened plain tofu, refrigerated in clean fresh water.
         if item["name"] == "두부" and opened:
@@ -40,7 +40,8 @@ def dated(item, day):
     return item | {
         "days_left": (due - day).days,
         "check_date": due.isoformat(),
-        "estimated": due.isoformat() != label,
+        "estimated": due.isoformat() != label
+        or item.get("expiry_type") in ("estimate", "check"),
     }
 
 

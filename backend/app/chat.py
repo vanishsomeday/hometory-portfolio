@@ -133,7 +133,7 @@ async def respond(body, ctx, q, usage):
             type="walk",
             state="needs_input",
             data=dict(minutes=action.minutes, origin=origin),
-            message=f"왕복 {action.minutes}분을 기준으로 주변 공원까지 가는 길과 돌아오는 길을 비교할게요. 출발지를 확인해 주세요.",
+            message=f"왕복 {action.minutes}분 안에 돌아올 수 있는 동네 산책길을 찾아볼게요. 출발지를 확인해 주세요.",
         )
     if isinstance(action, dialogue.Guide):
         sources = await guides.retrieve(ctx, guides.query(action.topics))
