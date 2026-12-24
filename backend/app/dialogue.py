@@ -21,6 +21,10 @@ class Read(Contract):
     tool: Literal["get_inventory", "get_budget", "get_monthly_foods"]
 
 
+class ChooseMethod(Contract):
+    tool: Literal["meal_selection"]
+
+
 class Meal(Contract):
     request: str
     related_turns: list[int]
@@ -55,6 +59,7 @@ class Decision(Contract):
     method_change_quote: str
     tool: Literal[
         "none",
+        "meal_selection",
         "cook",
         "delivery",
         "prepare_walk",
@@ -76,6 +81,8 @@ class Decision(Contract):
     choices: harness.AlternativePair | None
 
     def resolve(self, body=None):
+        if self.tool == "meal_selection":
+            return ChooseMethod(tool=self.tool)
         if self.tool == "none":
             return Reply(
                 tool=self.tool,
@@ -129,7 +136,8 @@ SYSTEM = """한국어 1인 가구 생활 도우미. current와 시간순 history
 none이면 answer에 실제 한국어 답변을 반드시 작성한다. 어디부터 할지 묻거나 추천을 원하면 choices에 두 대안을 채운다. 다른 작업은 answer="", choices=null. 쓰지 않는 필드는 빈 문자열, 빈 배열, false, 숫자는 null이다.
 none: 일상 대화, 취소, 주문 방법, 설명, 일반 비교·추천, 불명확한 질문은 직접 답한다. 비교·추천은 choices 두 가지와 각각 구체적 실행법(detail), 그 외 choices=null. 쓰기, 주문, 실시간 날씨, 가게 조회는 지원하지 않는다. 수행했다고 말하지 않는다.
 get_inventory: 현재 보유 재료 조회. get_budget: 이번 주 식비/잔액 조회만. 다른 기간은 none으로 한계를 설명. get_monthly_foods: 이달 제철 식재료 목록.
-cook: 직접 만드는 요리나 일반 메뉴 추천. delivery: 배달 방법 결정 또는 배달 메뉴 추천. 배달 고민도 배달 추천이다.
+meal_selection: 배고픔이나 식사 고민을 표현했고 조리·배달 방법이 정해지지 않은 경우 반드시 두 방법부터 제안한다. 예를 들어 '배고파', '저녁 뭐 먹을까'는 meal_selection이다. 재고를 물어봤다는 이유만으로 요리를 선택하지 않는다. 배고프지 않다는 말은 none이다.
+cook: 직접 요리하거나 보유 재료를 활용하겠다는 요청, 레시피 요청. delivery: 배달 방법 결정 또는 배달 메뉴 추천. 배달 고민도 배달 추천이다.
 active_method가 있으면 method_change_quote는 현재 발화 중 식사 방식 자체를 변경·초기화하겠다는 명시적인 부분만 원문 그대로 복사한다. 음식 종류·조리 스타일·재료·맛·수량만 지정하면 반드시 빈 문자열이다. 식사 방법이 정해진 뒤 음식 종류나 조건만 말해도 그 방법을 유지한다. 취소하거나 주제를 바꾸면 이전 방식은 무효다. request는 유효한 조건과 현재 의도를 합친 독립 요청. related_turns는 연결할 과거 식사 추천의 id 목록, 새 주제는 []. 다른 후보를 원할 때만 exclude_previous=true. 공식 요리 자료가 필요할 때만 use_recipe_sources=true.
 prepare_walk: 산책 경로 또는 그 시간 변경. total_minutes는 총 분(미지정 시 직전 산책 시간 또는 30), origin은 현재 직접 명시한 출발지 이외에는 빈 문자열. 날씨를 묻지 않는다.
 timed_plan: 총 시간(total_minutes)과 분할 간격(interval_minutes)이 있는 활동 계획. 직전 질문이 10분 동안 할 일이고 현재 2분씩 나누라고 하면 total_minutes=10, interval_minutes=2. 모두 분 단위로 변환하고 request에 선택과 제한을 반영한다.
@@ -150,7 +158,13 @@ async def decide(body):
     if body.action:
         return Meal(
             tool=body.action,
-            request="집에서 요리 추천" if body.action == "cook" else "배달 메뉴 추천",
+            request=(
+                body.history[-1].question
+                if body.history and body.history[-1].kind == "meal_selection"
+                else "집에서 요리 추천"
+                if body.action == "cook"
+                else "배달 메뉴 추천"
+            ),
             related_turns=[],
             exclude_previous=False,
             use_recipe_sources=False,

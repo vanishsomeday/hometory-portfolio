@@ -104,11 +104,11 @@ struct RecipeCard: View {
         Label("약 \(recipe.minutes)분", systemImage: "clock").font(.subheadline).fixedSize()
       }
       Divider()
-      ingredients("보유 재료", recipe.available)
-      ingredients("추가 재료", recipe.extra)
+      if !recipe.available.isEmpty { ingredients("보유 재료", recipe.available) }
+      if !recipe.extra.isEmpty { ingredients("추가 재료", recipe.extra) }
       Divider()
       Text("만드는 법").font(.headline)
-      ForEach(Array([recipe.prepare, recipe.cook, recipe.finish].enumerated()), id: \.offset) {
+      ForEach(Array(recipe.instructions.enumerated()), id: \.offset) {
         index, step in
         HStack(alignment: .top, spacing: 10) {
           Text("\(index+1)").font(.caption.bold()).foregroundStyle(.white)
@@ -124,7 +124,7 @@ struct RecipeCard: View {
   private func ingredients(_ title: String, _ list: [String]) -> some View {
     VStack(alignment: .leading, spacing: 5) {
       Text(title).font(.subheadline.bold()).foregroundStyle(.secondary)
-      Text(list.isEmpty ? "없음" : list.joined(separator: " · ")).fixedSize(
+      Text(list.joined(separator: " · ")).fixedSize(
         horizontal: false, vertical: true)
     }
   }

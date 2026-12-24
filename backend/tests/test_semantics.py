@@ -12,9 +12,9 @@ pytestmark = pytest.mark.skipif(
     os.getenv("TEAM5_LIVE_ROUTING") != "1", reason="requires explicit GPT budget"
 )
 CASES = [
-    ("오늘 뭐 먹지?", None, "cook", None),
-    ("배고파", None, "cook", None),
-    ("저메추", None, "cook", None),
+    ("오늘 뭐 먹지?", None, "meal_selection", None),
+    ("배고파", None, "meal_selection", None),
+    ("저메추", None, "meal_selection", None),
     ("냉장고 보관법 알려줘", None, "search_guides", None),
     ("배달로 먹기", None, "delivery", None),
     ("집에서 요리", None, "cook", None),

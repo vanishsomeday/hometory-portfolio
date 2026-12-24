@@ -76,6 +76,8 @@ async def respond(body, ctx, q, usage):
         q.put_nowait(event("tool", {"name": name}))
         return data
 
+    if isinstance(action, dialogue.ChooseMethod):
+        return harness.card("meal_selection", "오늘은 어떻게 먹을까요?")
     if isinstance(action, dialogue.Reply):
         return action.response.render()
     if isinstance(action, dialogue.Read):

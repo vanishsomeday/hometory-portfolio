@@ -52,6 +52,11 @@ struct Card: Codable, Identifiable {
     let minutes: Int
     let available, extra: [String]
     let prepare, cook, finish: String
+    let steps: [String]?
+    var instructions: [String] {
+      if let steps, !steps.isEmpty { return steps }
+      return [prepare, cook, finish].filter { !$0.isEmpty }
+    }
   }
   struct Option: Codable {
     let label: String
@@ -113,7 +118,7 @@ struct ConversationEntry: Encodable, Sendable {
     guard let r = option.recipe else { return option.label + " · " + (option.detail ?? "") }
     return [
       option.label, "\(r.minutes)분", "보유 " + r.available.joined(separator: ", "),
-      "추가 " + r.extra.joined(separator: ", "), r.prepare, r.cook, r.finish,
+      "추가 " + r.extra.joined(separator: ", "), r.instructions.joined(separator: " · "),
     ].joined(separator: " · ")
   }
   let question, answer, kind: String

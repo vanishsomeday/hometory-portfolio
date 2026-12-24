@@ -179,17 +179,13 @@ class Recipe(BaseModel):
     minutes: int
     available: list[str]
     extra: list[str]
-    prepare: str
-    cook: str
-    finish: str
+    steps: list[str]
 
     @model_validator(mode="after")
     def validate_recipe(self):
         fields = [
             self.title,
-            self.prepare,
-            self.cook,
-            self.finish,
+            *self.steps,
             *self.available,
             *self.extra,
         ]
@@ -198,10 +194,18 @@ class Recipe(BaseModel):
             or not (self.available or self.extra)
             or any(not field or "\n" in field or len(field) > 140 for field in fields)
             or len(self.title) > 50
-            or len(fields) > 20
+            or not 2 <= len(self.steps) <= 8
+            or len(self.available) + len(self.extra) > 16
         ):
             raise ValueError("invalid recipe")
         return self
+
+    def for_client(self):
+        # Older installations still read three fields. Keep every instruction.
+        middle = self.steps[1:-1]
+        return self.model_dump() | dict(
+            prepare=self.steps[0], cook="\n".join(middle), finish=self.steps[-1]
+        )
 
 
 def distinct(titles):
@@ -217,7 +221,7 @@ def recipe_choices(recipes):
         type="recipe",
         message="어떤 요리를 해 볼까요?",
         data={
-            "options": [{"label": r.title, "recipe": r.model_dump()} for r in recipes]
+            "options": [{"label": r.title, "recipe": r.for_client()} for r in recipes]
         },
     )
 
@@ -371,7 +375,8 @@ RECIPE_SYSTEM = (
     MENU_SYSTEM
     + """
 재고만으로 가능한 요리를 우선한다. 주재료나 조리법을 다양하게 구성한다. available에는 재고에 있는 재료만, extra에는 부족한 재료와 양념을 적는다. 재고가 없으면 필요한 재료를 전부 extra에 표시한다.
-각 title은 12자 이하의 메뉴명, minutes는 예상 총 시간, 재료는 짧은 이름만 쓴다. prepare, cook, finish는 각각 준비, 조리, 마무리 한 문장씩 25자 이내로 쓴다. 번호, 인사말과 마크다운은 쓰지 않는다."""
+title은 한국 식당 메뉴판에서 통용되는 자연스러운 음식명이다. 재고명이나 시판 제품명을 이어 붙이지 않는다. 포장 형태, 보관 상태, 브랜드, 즉석밥 사용 여부는 제목에서 빼고 재료와 조리법에만 쓴다. 예를 들어 즉석밥에 두부를 올리는 덮밥의 이름은 두부덮밥이다.
+minutes는 예상 총 시간이다. 재료에는 1인분 기준 필요한 양을 붙인다. 보유 수량을 레시피 분량으로 착각하지 않는다. steps에는 요리에 필요한 실제 순서를 2~8개로 작성한다. 손질, 불 세기, 조리 시간, 익은 상태 등 필요한 기준을 간결하게 제시한다. 의미 없는 마무리 단계나 없는 재료를 만들지 않는다. 번호, 인사말과 마크다운은 쓰지 않는다."""
 )
 
 DELIVERY_SYSTEM = (
@@ -390,9 +395,10 @@ async def structured(message, system, schema):
     payload = {
         "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
         "store": False,
-        "max_completion_tokens": 700
-        if schema in (RecipeMenu, DeliveryPool)
-        or schema.__name__ in ("TimedPlan", "Decision")
+        "max_completion_tokens": 1500
+        if schema is RecipeMenu
+        else 700
+        if schema is DeliveryPool or schema.__name__ in ("TimedPlan", "Decision")
         else 300,
         "messages": [
             {"role": "system", "content": system + CONTINUITY},
