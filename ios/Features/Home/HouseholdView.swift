@@ -13,6 +13,10 @@ struct HouseholdView: View {
   @State private var draft = ""
   @State private var voice = false
   @State private var chat = false
+  @State private var menu = false
+  @State private var showSettingsAfterChat = false
+  @State private var notices = false
+  @Environment(\.dynamicTypeSize) private var type
   @State private var filter = "전체"
   @State private var detail: ChatModel.Turn?
   @State private var adding = false
@@ -47,7 +51,24 @@ struct HouseholdView: View {
         ViewThatFits(in: .vertical) {
           intro
           ScrollView { intro }
-        }
+        }.accessibilityHidden(menu)
+          .overlay(alignment: .trailing) {
+            if menu {
+              Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { menu = false }
+              ChatDrawer(
+                close: { menu = false },
+                select: { tab in
+                  menu = false
+                  if let tab {
+                    page = tab
+                    introduced = true
+                  } else {
+                    settings = true
+                  }
+                }
+              ).transition(.move(edge: .trailing))
+            }
+          }
       } else {
         NavigationStack {
           VStack(spacing: 0) {
@@ -60,7 +81,7 @@ struct HouseholdView: View {
               }
             } else {
               ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: page == .stock ? 13 : 20) {
                   if !issue.isEmpty {
                     Button(issue + " · 다시 시도") { Task { await reload() } }.font(.footnote)
                       .foregroundStyle(.red)
@@ -73,7 +94,7 @@ struct HouseholdView: View {
                   case .calendar: calendar
                   }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(
-                  .top, page == .home ? 18 : 32
+                  .top, page == .home ? 18 : 14
                 ).padding(.bottom, 24)
               }.refreshable { await reload() }.id(page)
               if page == .log {
@@ -81,10 +102,8 @@ struct HouseholdView: View {
                   open("", true)
                 } label: {
                   VStack(spacing: 6) {
-                    Image("DiaryMic").resizable().scaledToFit().frame(height: 24).foregroundStyle(
-                      .white
-                    ).frame(width: 56, height: 56).background(Color.apricot, in: Circle()).shadow(
-                      color: .apricot.opacity(0.4), radius: 5)
+                    Image("Tori").resizable().scaledToFill().frame(width: 56, height: 56)
+                      .background(Color.apricot).clipShape(Circle())
                     Text("토리와 더 이야기 나누기").font(.footnote.bold())
                   }.padding(.bottom, 16)
                 }
@@ -115,7 +134,24 @@ struct HouseholdView: View {
         }
       }
       .sheet(item: $reminder) { r in ReminderEditor(item: r, model: model) }
-      .fullScreenCover(isPresented: $chat, onDismiss: { Task { await reload() } }) {
+      .sheet(isPresented: $notices) {
+        HouseNotices(stock: snapshot?.stock ?? [], reminders: model.reminders, remaining: remaining)
+        { tab in
+          notices = false
+          page = tab
+        }
+      }
+      .fullScreenCover(
+        isPresented: $chat,
+        onDismiss: {
+          menu = false
+          if showSettingsAfterChat {
+            showSettingsAfterChat = false
+            settings = true
+          }
+          Task { await reload() }
+        }
+      ) {
         VStack(spacing: 0) {
           HStack {
             Button {
@@ -123,7 +159,7 @@ struct HouseholdView: View {
             } label: {
               Image(systemName: "chevron.left").frame(width: 44, height: 44)
             }.accessibilityLabel("돌아가기")
-            Text("토리와 이야기").font(.headline)
+            Text("토리와 이야기하기").font(.headline).lineLimit(1).minimumScaleFactor(0.8)
             Spacer()
             Button {
               model.startConversation()
@@ -133,15 +169,31 @@ struct HouseholdView: View {
             } label: {
               Image(systemName: "square.and.pencil").frame(width: 40, height: 44)
             }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 대화")
-            Button("토리로그") {
-              page = .log
-              chat = false
-            }.font(.subheadline.bold())
+            Button {
+              withAnimation(.easeOut(duration: 0.2)) { menu = true }
+            } label: {
+              Image(systemName: "line.3.horizontal").font(.title2.bold()).foregroundStyle(
+                Color.inkOrange
+              )
+              .frame(width: 44, height: 44)
+            }.accessibilityLabel("메뉴 열기")
           }.padding(.trailing, 20)
           ChatView(
-            model: model, settingsOpen: false, initial: draft, listen: voice, keyboard: typing
+            model: model, settingsOpen: menu, initial: draft, listen: voice, keyboard: typing
           ).id(model.conversationID)
-        }.background(Color.paper.ignoresSafeArea()).preferredColorScheme(.light).tint(.black)
+        }.accessibilityHidden(menu)
+          .overlay(alignment: .trailing) {
+            if menu {
+              Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { menu = false }
+              ChatDrawer(
+                close: { menu = false },
+                select: { tab in
+                  if let tab { page = tab } else { showSettingsAfterChat = true }
+                  chat = false
+                }
+              ).transition(.move(edge: .trailing))
+            }
+          }.background(Color.paper.ignoresSafeArea()).preferredColorScheme(.light).tint(.black)
       }
   }
   private var intro: some View {
@@ -154,7 +206,7 @@ struct HouseholdView: View {
         } else {
           open(text == "냉장고 털이" ? "냉장고 재료로 뭐 해 먹을까?" : text, mic, keyboard: !mic)
         }
-      }, done: { introduced = true })
+      }, done: { withAnimation(.easeOut(duration: 0.2)) { menu = true } })
   }
   private var header: some View {
     HStack(spacing: 6) {
@@ -181,10 +233,17 @@ struct HouseholdView: View {
       }.accessibilityHint("홈으로 돌아갑니다")
       Spacer()
       if loading { ProgressView() }
+      if page == .home {
+        Button {
+          notices = true
+        } label: {
+          Image(systemName: "bell").frame(width: 44, height: 44)
+        }.accessibilityLabel("알림 보기")
+      }
       Button {
         open()
       } label: {
-        Image(systemName: "bubble.left").frame(width: 42, height: 44)
+        Image(systemName: "bubble.left").frame(width: 44, height: 44)
       }.accessibilityLabel("채팅 열기")
       Button {
         settings = true
@@ -236,7 +295,7 @@ struct HouseholdView: View {
           Text(tab.rawValue)
           Spacer()
           Image(systemName: "chevron.right").font(.caption2)
-        }.font(.subheadline.bold()).foregroundStyle(Color.sky)
+        }.font(.subheadline.bold()).foregroundStyle(Color(red: 0.13, green: 0.39, blue: 0.64))
         Text(value).font(.system(size: 19, weight: .bold)).minimumScaleFactor(0.7).lineLimit(1)
         Text(caption).font(.caption).foregroundStyle(.secondary)
       }.padding(14).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
@@ -255,35 +314,52 @@ struct HouseholdView: View {
         }
       } else {
         let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+        LazyVGrid(
+          columns: Array(
+            repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
+          spacing: 10
+        ) {
           ForEach(Array(sorted.prefix(page == .home ? 2 : home.stock.count))) { x in
             Button {
               lot = x
             } label: {
-              VStack(alignment: .leading, spacing: 7) {
-                Group {
-                  switch x.name {
-                  case "두부": Image("Tofu").resizable().scaledToFill()
-                  case "계란", "달걀": Image("Eggs").resizable().scaledToFill()
-                  default:
-                    Image(systemName: "leaf").font(.largeTitle).foregroundStyle(Color.apricot)
-                      .frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper)
+              let urgent = (x.days_left ?? Int.max) <= 3
+              VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: 3) {
+                  if let hint = x.dateHint {
+                    Text(hint).font(.footnote.bold()).foregroundStyle(
+                      urgent ? Color.inkOrange : Color.noteInk
+                    )
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(urgent ? Color.apricot.opacity(0.24) : Color.white, in: Capsule())
+                    .frame(maxWidth: .infinity, alignment: .leading)
                   }
-                }.frame(maxWidth: .infinity).frame(height: 74).clipShape(
-                  RoundedRectangle(cornerRadius: 9))
-                Text(x.name).font(.subheadline.bold()).lineLimit(1).padding(.horizontal, 6)
-                HStack {
-                  StockQuantity(model: model, item: x).font(.headline)
-                  Spacer()
-                  Text(x.location ?? "").font(.caption)
-                }.lineLimit(1).minimumScaleFactor(0.6).padding(.horizontal, 6).padding(.bottom, 7)
-                if let hint = x.dateHint {
-                  Text(hint).font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.75).padding(
-                    .horizontal, 6)
-                }
+                  if page == .home && ["두부", "계란", "달걀"].contains(x.name) {
+                    Color.clear.frame(height: 76).overlay {
+                      Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
+                    }.clipped()
+                  } else {
+                    IngredientArt(name: x.name, size: 52)
+                  }
+                }.padding(4).frame(maxWidth: .infinity, minHeight: 84)
+                  .background(Color.paper).clipShape(RoundedRectangle(cornerRadius: 9))
+                Text(x.name).font(.body.bold()).fixedSize(horizontal: false, vertical: true)
+                  .padding(.horizontal, 6)
+                ViewThatFits(in: .horizontal) {
+                  HStack {
+                    StockQuantity(model: model, item: x).font(.title3.bold()).fixedSize()
+                    Spacer(minLength: 4)
+                    Text(x.location ?? "").font(.footnote).fixedSize()
+                  }
+                  VStack(alignment: .leading) {
+                    StockQuantity(model: model, item: x).font(.headline)
+                    Text(x.location ?? "").font(.footnote)
+                  }
+                }.padding(.horizontal, 6).padding(.bottom, 7)
               }.padding(6).background(
-                (x.days_left ?? Int.max) <= 3 ? Color.apricot.opacity(0.18) : .white,
-                in: RoundedRectangle(cornerRadius: 10))
+                urgent ? Color.apricot.opacity(0.22) : .clear,
+                in: RoundedRectangle(cornerRadius: 12)
+              ).raised()
             }
           }
         }
@@ -308,7 +384,7 @@ struct HouseholdView: View {
         SeasonalBanner()
       }.buttonStyle(.plain)
       HStack {
-        Text("보관 중 \(home.stock.count)건").font(.headline)
+        Text("보관 중 \(home.stock.count)건").font(.title3.bold())
         Spacer()
         Button("취향 · 조리도구") { panel = .taste }.font(.footnote.bold())
       }
@@ -425,7 +501,7 @@ struct HouseholdView: View {
     let filtered = model.turns.filter { filter == "전체" || category($0) == filter }
     let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.date) }
     VStack(alignment: .leading, spacing: 7) {
-      Text("토리와 나눈 이야기").font(.headline).foregroundStyle(Color.apricot)
+      Text("토리와 나눈 이야기").font(.title3.bold()).foregroundStyle(Color.inkOrange)
       Text("이 기기에서 토리에게 했던 말과 답변을 모았어요.").font(.footnote).foregroundStyle(.secondary)
     }
     HStack(spacing: 6) {
@@ -433,9 +509,11 @@ struct HouseholdView: View {
         Button {
           filter = label
         } label: {
-          Text(label).font(.caption).bold(filter == label).frame(maxWidth: .infinity, minHeight: 34)
-            .background(filter == label ? Color.apricot : .white, in: Capsule()).shadow(
-              color: .apricot.opacity(0.16), radius: 4, y: 2)
+          Text(label).font(.footnote).bold(filter == label).frame(
+            maxWidth: .infinity, minHeight: 40
+          )
+          .background(filter == label ? Color.apricot : .white, in: Capsule()).shadow(
+            color: .apricot.opacity(0.16), radius: 4, y: 2)
         }
       }
     }
@@ -463,8 +541,8 @@ struct HouseholdView: View {
                 .caption
               ).foregroundStyle(.secondary)
               VStack(alignment: .leading, spacing: 5) {
-                Text(category(turn)).font(.caption).foregroundStyle(Color.apricot)
-                Text("“\(turn.question)”").font(.subheadline.bold()).lineLimit(2)
+                Text(category(turn)).font(.footnote.bold()).foregroundStyle(Color.inkOrange)
+                Text("“\(turn.question)”").font(.body.weight(.medium)).lineLimit(2)
               }
               Spacer()
               Image(systemName: "chevron.right").font(.caption2)

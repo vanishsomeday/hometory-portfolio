@@ -33,7 +33,7 @@ struct ChatView: View {
     else { return [] }
     if shortcuts { return ChatChoice.home }
     guard text.isEmpty else { return [] }
-    if model.conversation.isEmpty { return ChatChoice.home }
+    if model.conversation.isEmpty { return [] }
     if let turn = model.conversation.last, !turn.reply.options.isEmpty {
       return turn.selected == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
     }
@@ -48,8 +48,11 @@ struct ChatView: View {
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
               if model.conversation.isEmpty && model.outgoing == nil && !model.busy {
-                Text("토리에게 물어보세요").font(.system(size: 27, weight: .bold)).frame(
-                  maxWidth: .infinity, alignment: .leading)
+                VStack(spacing: 12) {
+                  ToriPortrait()
+                  Text("안녕하세요! 저는 토리예요.").font(.title3.bold())
+                  Text("무엇이든 편하게 물어보세요.").foregroundStyle(Color.noteInk)
+                }.frame(maxWidth: .infinity).padding(.vertical, 24)
               }
               ForEach(model.conversation) { turn in
                 questionBubble(turn.question)
@@ -82,7 +85,9 @@ struct ChatView: View {
                 } else {
                   Text(turn.reply.message).font(
                     turn.reply.type == "meal_selection" ? .title3.bold() : .body
-                  ).textSelection(.enabled)
+                  ).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
+                    .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
+                    .textSelection(.enabled)
                 }
                 if turn.reply.type == "walk" {
                   if let summary = turn.walkSummary { Text(summary).font(.headline) }
@@ -209,18 +214,18 @@ struct ChatView: View {
           ).font(.caption)
         }
         HStack(spacing: 4) {
-          if !model.conversation.isEmpty && !model.busy && model.pending == nil {
+          if !model.busy && model.pending == nil {
             Button {
               let close = shortcuts && !focus && speech.phase == .idle
               speech.cancel()
               focus = false
               shortcuts = !close
             } label: {
-              Image(systemName: shortcuts && !focus ? "xmark" : "square.grid.2x2")
-                .font(.title3).frame(width: 44, height: 44)
+              Image(systemName: shortcuts && !focus ? "xmark" : "plus")
+                .foregroundStyle(Color.inkOrange).font(.title2).frame(width: 44, height: 44)
             }.accessibilityLabel(shortcuts && !focus ? "바로가기 닫기" : "바로가기 열기")
           }
-          TextField("메시지 입력", text: $text, axis: .vertical).lineLimit(1...4).focused($focus)
+          TextField("토리에게 이야기해 보세요", text: $text, axis: .vertical).lineLimit(1...4).focused($focus)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
             .simultaneousGesture(
@@ -254,7 +259,7 @@ struct ChatView: View {
               speech.phase != .idle || model.busy || model.pending != nil || text.count > 400
                 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
-        }.padding(.leading, model.conversation.isEmpty ? 20 : 6).padding(.trailing, 10).padding(
+        }.padding(.leading, 6).padding(.trailing, 10).padding(
           .vertical, 3
         ).frame(minHeight: 50)
           .raised(25)
@@ -293,7 +298,12 @@ struct ChatView: View {
         speech.cancel()
       }
     }
-    .onChange(of: settingsOpen) { if settingsOpen { speech.cancel() } }
+    .onChange(of: settingsOpen) {
+      if settingsOpen {
+        focus = false
+        speech.cancel()
+      }
+    }
     .onChange(of: scenePhase) {
       if scenePhase == .background || (scenePhase == .inactive && speech.phase == .listening) {
         speech.cancel()
@@ -307,7 +317,7 @@ struct ChatView: View {
   }
 
   private func questionBubble(_ question: String) -> some View {
-    Text(question).fontWeight(.medium).padding(12)
+    Text(question).fontWeight(.medium).lineSpacing(4).padding(12)
       .background(Color.apricot.opacity(0.22), in: RoundedRectangle(cornerRadius: 16))
       .frame(maxWidth: .infinity, alignment: .trailing)
       .textSelection(.enabled)

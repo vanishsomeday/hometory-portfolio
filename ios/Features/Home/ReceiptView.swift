@@ -34,7 +34,7 @@ struct ReceiptView: View {
   @State private var key = UUID()
   @State private var job: UUID?
   @State private var form = ReceiptForm()
-  private enum Stage { case input, summary, editing, review, saved }
+  private enum Stage: Int { case input, summary, editing, review, saved }
   @State private var stage: Stage = .input
   @State private var working = false
   @State private var issue = ""
@@ -129,7 +129,7 @@ struct ReceiptView: View {
         }
       } else {
         VStack(alignment: .leading, spacing: 14) {
-          Text("무엇으로 재료를 추가할까요?").font(.headline).foregroundStyle(Color.apricot)
+          Text("무엇으로 재료를 추가할까요?").font(.headline).foregroundStyle(Color.inkOrange)
           Text("사진을 찍거나 직접 입력해 기록할 수 있어요.").font(.footnote).foregroundStyle(.secondary)
           Text("입력 유형").font(.headline).padding(.top, 16)
           HStack(spacing: 9) {
@@ -178,6 +178,21 @@ struct ReceiptView: View {
         }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
       }
     }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if stage != .saved {
+        HStack(spacing: 0) {
+          ForEach(0..<4, id: \.self) { index in
+            if index > 0 {
+              Rectangle().fill(index <= stage.rawValue ? Color.apricot : Color.gray.opacity(0.3))
+                .frame(width: 40, height: 2)
+            }
+            Circle().fill(index <= stage.rawValue ? Color.apricot : Color.gray.opacity(0.3)).frame(
+              width: 12, height: 12)
+          }
+        }.padding(.vertical, 12).frame(maxWidth: .infinity).background(Color.paper)
+          .accessibilityElement(children: .ignore).accessibilityLabel("4단계 중 \(stage.rawValue+1)단계")
+      }
+    }
     .task(id: inputs) { await fillUnknownDates() }
     .safeAreaInset(edge: .bottom) {
       if stage == .input && job == nil && activePending == nil {
@@ -196,7 +211,9 @@ struct ReceiptView: View {
             stage = .editing
             issue = ""
           } label: {
-            Text("직접 입력").houseAction()
+            Text("직접 입력").font(.headline).frame(maxWidth: .infinity, minHeight: 51).foregroundStyle(
+              .white
+            ).background(Color.black, in: RoundedRectangle(cornerRadius: 9))
           }
         }.buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 10).background(
           Color.paper)
@@ -229,7 +246,7 @@ struct ReceiptView: View {
 
   @ViewBuilder private var editor: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.apricot)
+      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.inkOrange)
       Text("수량과 할인 후 결제 금액을 확인하세요. 기한 추정이 필요한 직접 입력 품목은 이름과 보관 장소만 AI에 전달됩니다.").font(.footnote)
       preview
     }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
@@ -298,10 +315,11 @@ struct ReceiptView: View {
       VStack(spacing: 8) {
         Image(icon).resizable().scaledToFit().frame(width: 18, height: 18)
         Text(title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
-        Text(caption).font(.caption).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(
-          .center)
+        Text(caption).font(.footnote).fixedSize(horizontal: false, vertical: true)
+          .multilineTextAlignment(
+            .center)
       }.padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 124)
-        .foregroundStyle(inputKind == id ? Color.white : .primary)
+        .foregroundStyle(Color.primary)
         .background(inputKind == id ? Color.apricot : .white, in: RoundedRectangle(cornerRadius: 9))
         .shadow(color: .apricot.opacity(0.2), radius: 5, y: 2)
     }.accessibilityAddTraits(inputKind == id ? .isSelected : [])
@@ -359,7 +377,7 @@ struct ReceiptView: View {
   @ViewBuilder private var review: some View {
     Section {
       Text(stockItems.isEmpty ? "지출을 저장할까요?" : "두 곳에 함께 저장할까요?").font(.title3.bold())
-        .foregroundStyle(Color.apricot)
+        .foregroundStyle(Color.inkOrange)
       Text("저장 전에는 기록이 바뀌지 않아요.").font(.footnote)
     }.listRowBackground(Color.clear)
     if !stockItems.isEmpty {
@@ -378,7 +396,7 @@ struct ReceiptView: View {
       if thisWeek, let home = balance ?? home, let weekly = home.preferences.weekly {
         let left = weekly - home.spent
         LabeledContent("예상 잔액", value: "\(left.formatted()) → \((left-spend).formatted())원")
-          .foregroundStyle(Color.apricot)
+          .foregroundStyle(Color.inkOrange)
       }
     }
     VStack(spacing: 6) {
@@ -396,7 +414,7 @@ struct ReceiptView: View {
   }
   @ViewBuilder private var scanSummary: some View {
     Section {
-      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.apricot)
+      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.inkOrange)
       Text("촬영한 영수증 원본과 비교해 수량과 금액을 수정하세요.").font(.footnote)
       preview
     }.listRowBackground(Color.clear)
@@ -412,7 +430,7 @@ struct ReceiptView: View {
           Text(line.amount.map { "\($0.formatted())원" } ?? "금액 확인 필요")
         }
       }
-      LabeledContent("합계", value: "\(sum.formatted())원").foregroundStyle(Color.apricot)
+      LabeledContent("합계", value: "\(sum.formatted())원").foregroundStyle(Color.inkOrange)
     }
     Text(valid ? "아직 기록에 반영되지 않았어요." : "빈칸이나 금액을 먼저 수정하세요.").font(.footnote).listRowBackground(
       Color.clear)
@@ -432,7 +450,7 @@ struct ReceiptView: View {
   @ViewBuilder private var success: some View {
     VStack(spacing: 12) {
       ToriPortrait(done: true)
-      Text("반영 완료").font(.title3.bold()).foregroundStyle(Color.apricot)
+      Text("반영 완료").font(.title3.bold()).foregroundStyle(Color.inkOrange)
       Text("같은 영수증은 한 번만 반영돼요.").font(.footnote)
     }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
     if !stockItems.isEmpty {

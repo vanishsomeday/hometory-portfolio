@@ -27,30 +27,39 @@ struct MonthlyView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
-        SeasonalBanner(link: false)
-        if let budget = home.preferences.weekly {
-          LabeledContent("이번 주 남은 식비", value: "\((budget-home.spent).formatted())원").font(.headline)
+        HStack {
+          VStack(alignment: .leading, spacing: 7) {
+            Text("이달의 제철 식재료").font(.title3.bold()).foregroundStyle(Color.inkOrange)
+            Text("재료를 눌러 만들 수 있는 요리를 확인하세요.").font(.subheadline).foregroundStyle(Color.noteInk)
+          }
+          Spacer(minLength: 4)
+          Text(Date.now.formatted(.dateTime.locale(Locale(identifier: "ko_KR")).month()))
+            .font(.subheadline.bold()).fixedSize().padding(.horizontal, 12).padding(.vertical, 7)
+            .foregroundStyle(Color.pineInk).background(Color.springLeaf, in: Capsule())
         }
         if let result {
           if !result.items.isEmpty {
-            Text("재료를 눌러 만들 수 있는 요리를 확인하세요.").font(.subheadline)
             SeasonalGrid(names: result.items, model: model)
           } else if result.status == "ok" || result.status == "empty" {
             Text("이번 달에 새로 추천할 재료가 없어요.").padding().raised()
           }
           if !result.notice.isEmpty && result.status != "empty" { Text(result.notice) }
+          if let budget = home.preferences.weekly {
+            LabeledContent("이번 주 남은 식비", value: "\((budget-home.spent).formatted())원").font(
+              .headline)
+          }
           VStack(alignment: .leading, spacing: 6) {
             Text("농촌진흥청 농사로 · 공공데이터포털")
             if let day = result.as_of { Text("목록 기준일 · " + day) }
             if let day = result.day, let names = result.confirmed, !names.isEmpty {
               Text("확인일 " + day + " · " + names.joined(separator: ", "))
             }
-          }.font(.footnote).foregroundStyle(.secondary)
+          }.font(.footnote).foregroundStyle(Color.noteInk)
         }
         if busy { ProgressView("제철 재료를 찾고 있어요").frame(maxWidth: .infinity) }
         if !error.isEmpty { Text(error) }
       }.padding(20)
-    }.background(Color.springLeaf.opacity(0.5)).navigationTitle("냉장노트")
+    }.background(Color.paper).navigationTitle("냉장노트")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         Button {

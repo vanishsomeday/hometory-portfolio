@@ -73,17 +73,17 @@ struct ChoiceGrid: View {
                   Spacer(minLength: 0)
                 }
                 if case .option(_, _, _, let minutes?) = choice, side >= 110 {
-                  Label("약 \(minutes)분", systemImage: "clock").font(.caption).foregroundStyle(
+                  Label("약 \(minutes)분", systemImage: "clock").font(.footnote).foregroundStyle(
                     .secondary)
                 }
                 Text(choice.label).font(.headline).minimumScaleFactor(0.65).lineLimit(2)
               }
               .padding(min(18, side * 0.1))
               .frame(width: side, height: side, alignment: .bottomLeading)
-              .foregroundStyle(primary ? Color.white : Color.primary)
+              .foregroundStyle(Color.primary)
               .background(
                 primary ? Color(red: 251 / 255, green: 148 / 255, blue: 80 / 255) : Color.white,
-                in: RoundedRectangle(cornerRadius: min(22, side * 0.16), style: .continuous)
+                in: RoundedRectangle(cornerRadius: min(13, side * 0.13), style: .continuous)
               )
               .shadow(color: Color.orange.opacity(0.14), radius: 5, y: 2).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(choice.label)
@@ -152,7 +152,7 @@ struct RecipeCard: View {
         HStack(alignment: .top, spacing: 10) {
           Text("\(index+1)").font(.caption.bold()).foregroundStyle(.white)
             .frame(width: 23, height: 23).background(Color(white: 0.15), in: Circle())
-          Text(step).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+          Text(step).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
         }
       }
     }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
@@ -170,8 +170,9 @@ struct RecipeCard: View {
   private func ingredients(_ title: String, _ list: [String]) -> some View {
     VStack(alignment: .leading, spacing: 5) {
       Text(title).font(.subheadline.bold()).foregroundStyle(.secondary)
-      Text(list.joined(separator: " · ")).fixedSize(
-        horizontal: false, vertical: true)
+      ForEach(Array(list.enumerated()), id: \.offset) { _, item in
+        Text("• " + item).fixedSize(horizontal: false, vertical: true)
+      }
     }
   }
 }

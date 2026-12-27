@@ -10,19 +10,18 @@ extension View {
   }
 }
 struct SeasonalBanner: View {
-  var link = true
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: "leaf.fill").font(.title2).frame(width: 46, height: 46).background(
-        .white.opacity(0.75), in: Circle())
+      IngredientArt(name: "귤", size: 36).frame(width: 50, height: 50).background(
+        Color.paper, in: Circle())
       VStack(alignment: .leading, spacing: 5) {
-        Text("이달의 식재료").font(.headline)
-        Text("냉장노트에 없는 제철 재료").font(.subheadline)
+        Text("이달의 제철 식재료").font(.headline)
+        Text("냉장노트에 없는 재료로 요리 찾기").font(.subheadline)
       }
       Spacer(minLength: 0)
-      if link { Image(systemName: "chevron.right").font(.footnote.bold()) }
-    }.padding(16).foregroundStyle(Color.pineInk).background(
-      Color.springLeaf, in: RoundedRectangle(cornerRadius: 16))
+      Image(systemName: "chevron.right").font(.footnote.bold())
+    }.padding(15).foregroundStyle(Color.pineInk).background(
+      Color.springLeaf, in: RoundedRectangle(cornerRadius: 14))
   }
 }
 
@@ -30,21 +29,22 @@ struct SeasonalGrid: View {
   let names: [String]
   let model: ChatModel
   @State private var cache: [String: [Card.Recipe]] = [:]
-
+  @Environment(\.dynamicTypeSize) private var type
   var body: some View {
-    LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 12)], spacing: 12) {
+    let count = type.isAccessibilitySize ? 1 : type >= .xxLarge ? 2 : 3
+    LazyVGrid(
+      columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: count), spacing: 10
+    ) {
       ForEach(names, id: \.self) { name in
         NavigationLink {
           SeasonalRecipes(name: name, model: model, cache: $cache)
         } label: {
-          HStack(spacing: 8) {
-            Image(systemName: "leaf").font(.subheadline)
-            Text(name).font(.body.bold()).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right").font(.caption.bold())
-          }.padding(12).frame(maxWidth: .infinity, minHeight: 64)
-            .foregroundStyle(Color.pineInk)
-            .background(.white, in: RoundedRectangle(cornerRadius: 14))
+          VStack(spacing: 5) {
+            IngredientArt(name: name)
+            Text(name).font(.subheadline.bold()).multilineTextAlignment(.center)
+              .fixedSize(horizontal: false, vertical: true)
+          }.padding(6).frame(maxWidth: .infinity, minHeight: 94)
+            .raised(11)
         }.buttonStyle(.plain).accessibilityLabel("\(name) 요리 보기")
       }
     }
@@ -87,13 +87,20 @@ private struct SeasonalRecipes: View {
           ProgressView("\(name) 요리를 찾고 있어요").frame(maxWidth: .infinity).padding()
         } else {
           Text(issue)
-          Button("다시 시도") { issue = ""; attempt += 1 }
+          Button("다시 시도") {
+            issue = ""
+            attempt += 1
+          }
         }
         Divider()
-        Button { source = .instructions } label: {
+        Button {
+          source = .instructions
+        } label: {
           Label("만개의레시피에서 \(name) 검색", systemImage: "book")
         }
-        Button { source = .video } label: {
+        Button {
+          source = .video
+        } label: {
           Label("\(name) 요리 영상 보기", systemImage: "play.rectangle")
         }
       }.padding(20)
