@@ -345,3 +345,26 @@ final class ChatModel: ObservableObject {
     persistJournal()
   }
 }
+
+extension ChatModel {
+  func seasonalRecipes(_ name: String) async throws -> [Card.Recipe] {
+    let access = try await token()
+    try Task.checkCancellation()
+    let id = UUID().uuidString
+    let card: Card
+    do {
+      card = try await api.stream(
+        ["request_id": id, "action": "cook", "seasonal_ingredient": name],
+        token: access
+      ) { _ in }
+    } catch APIError.http(422) {
+      // Older servers reject the new field before creating a job.
+      try Task.checkCancellation()
+      card = try await api.stream(
+        ["request_id": id, "message": "제철 재료 \(name)을 주재료로 쓰는 요리를 추천해 줘. 모든 메뉴에 \(name)을 넣어 줘."],
+        token: access
+      ) { _ in }
+    }
+    return card.recipes(using: name)
+  }
+}

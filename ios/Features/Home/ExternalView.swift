@@ -33,7 +33,8 @@ struct MonthlyView: View {
         }
         if let result {
           if !result.items.isEmpty {
-            SeasonalGrid(names: result.items)
+            Text("재료를 눌러 만들 수 있는 요리를 확인하세요.").font(.subheadline)
+            SeasonalGrid(names: result.items, model: model)
           } else if result.status == "ok" || result.status == "empty" {
             Text("이번 달에 새로 추천할 재료가 없어요.").padding().raised()
           }

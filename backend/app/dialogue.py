@@ -174,6 +174,14 @@ def history(body):
 
 
 async def decide(body):
+    if body.seasonal_ingredient:
+        return Meal(
+            tool="cook",
+            request=f"제철 재료 {body.seasonal_ingredient} 중심의 요리. 모든 후보의 재료명에 이 이름을 그대로 쓰고 조리 단계에도 사용한다. 미보유 재료는 추가 재료로 표시한다.",
+            related_turns=[],
+            exclude_previous=False,
+            use_recipe_sources=True,
+        ), {}
     if body.action == "clear_fridge":
         return Meal(
             tool="clear_fridge",

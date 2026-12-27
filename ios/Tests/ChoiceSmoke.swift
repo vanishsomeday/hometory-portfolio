@@ -24,6 +24,16 @@ struct ChoiceSmoke {
       #"{"version":1,"type":"recipe","state":"ready","message":"두부 간장 소면","actions":[],"data":{"recipe":{"title":"두부 간장 소면","minutes":15,"available":["두부 반 모","소면 1인분","간장 1큰술"],"extra":[],"prepare":"두부를 먹기 좋게 썰어 주세요.","cook":"소면을 삶고 찬물에 헹궈 주세요.","finish":"두부를 얹고 간장에 비벼 주세요."}}}"#
     let recipe = try JSONDecoder().decode(Card.self, from: Data(sample.utf8)).data!.recipe!
     precondition(recipe.minutes == 15 && recipe.instructions.count == 3)
+    let options = ["찜", "구이", "전", "국"].map { title in
+      Card.Option(label: title, recipe: Card.Recipe(
+        title: title, minutes: 10, available: ["무순 5g"], extra: ["늙은 호박 200g"],
+        prepare: "", cook: "", finish: "", steps: nil), detail: nil)
+    }
+    let seasonal = Card(version: 1, type: "recipe", state: "ready", message: "추천",
+      sources: nil, actions: [], data: .init(recipe: nil, options: options))
+    precondition(seasonal.recipes(using: "늙은호박").count == 4)
+    precondition(seasonal.recipes(using: "무").isEmpty)
+    precondition(seasonal.recipes(using: "무순").count == 4)
     let updated = sample.replacingOccurrences(
       of: #""prepare":"#, with: #""steps":["손질","삶기","헹구기","비비기"],"prepare":"#)
     let fresh = try JSONDecoder().decode(Card.self, from: Data(updated.utf8))
