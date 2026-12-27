@@ -479,7 +479,9 @@ async def refine_menu(message, excluded):
 
 
 async def timed_plan(message, slots):
-    fields = {f"step{i}": (str, ...) for i in range(1, len(slots) + 1)}
+    fields = {}
+    for number in range(1, len(slots) + 1):
+        fields[f"step{number}"] = (str, ...)
     schema = create_model(
         "TimedPlan",
         __config__=ConfigDict(extra="forbid", str_strip_whitespace=True),

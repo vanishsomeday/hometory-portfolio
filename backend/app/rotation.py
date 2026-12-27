@@ -55,4 +55,11 @@ def ranked(stock):
 def priority(stock):
     if not stock or "days_left" not in stock[0]:
         return []
-    return [s["name"] for s in stock if s.get("days_left") == stock[0]["days_left"]][:4]
+    earliest = stock[0]["days_left"]
+    names = []
+    for item in stock:
+        if item.get("days_left") == earliest:
+            names.append(item["name"])
+            if len(names) == 4:
+                break
+    return names

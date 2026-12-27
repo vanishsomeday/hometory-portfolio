@@ -75,3 +75,7 @@ GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한�
 ## 재료 등록과 날짜
 
 인증된 POST /food/estimates는 name, location 객체 배열을 1~30개 받아 같은 순서의 days 배열을 반환한다. 0은 당일 확인을 뜻한다. 영수증 분석의 storage_days는 앱에서 한국 날짜 기준으로 변환한다. POST /receipts/confirm에 expiry_date와 expiry_type을 함께 전달한다. label은 사용자 입력, estimate는 추정, check는 확인 권장일이다. 수량만 수정하면 기존 구분을 유지한다. DB 변경을 먼저 적용한다.
+
+## 웹
+
+GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과 동일한 인증을 사용한다. q는 앞뒤 공백을 제거한 뒤 품목명 부분 문자열을 검색하며 short=true는 지출을 최근 3건으로 줄인다. 브라우저는 품목 검색어를 서버로 보내지 않고 탭 메모리 안에서 필터링한다. 인증된 응답에는 stock, ledger, weekly, spent, remaining만 포함한다. 미설정 예산의 remaining은 null이다.
