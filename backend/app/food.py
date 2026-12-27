@@ -123,6 +123,7 @@ class Dashboard:
         self.spent = home["spent"]
         self.weekly = home["preferences"].get("weekly")
         self.ledger = home["ledger"]
+        self.pending = home.get("pending")
 
     def view(self, q: str | None = None, short: bool = False) -> dict:
         term = (q or "").strip().casefold()
@@ -139,6 +140,11 @@ class Dashboard:
                             "location",
                             "check_date",
                             "estimated",
+                            "id",
+                            "revision",
+                            "purchased_at",
+                            "opened_at",
+                            "expiry_date",
                             "expiry_type",
                             "days_left",
                         )
@@ -146,6 +152,7 @@ class Dashboard:
                 )
         result = {
             "stock": rows,
+            "pending": self.pending,
             "spent": self.spent,
             "weekly": self.weekly,
             "remaining": None if self.weekly is None else self.weekly - self.spent,

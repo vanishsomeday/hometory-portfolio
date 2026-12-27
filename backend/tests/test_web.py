@@ -36,7 +36,10 @@ def test_web_routes(monkeypatch):
                 return {
                     "preferences": {"weekly": 10000, "likes": "secret"},
                     "spent": 11000,
-                    "stock": [{"name": "두부", "id": "hidden"}, {"name": "계란"}],
+                    "stock": [
+                        {"name": "두부", "id": "stock-id", "revision": "rev1"},
+                        {"name": "계란"},
+                    ],
                     "ledger": [{"merchant": "마트", "id": "hidden", "total": 1000}] * 5,
                 }
 
@@ -47,6 +50,10 @@ def test_web_routes(monkeypatch):
             short = await c.get("/web/home?q=두부&short=true")
             assert "secret" not in short.text and "hidden" not in short.text
             data = short.json()
+            assert (
+                data["stock"][0]["id"] == "stock-id"
+                and data["stock"][0]["revision"] == "rev1"
+            )
             assert data["remaining"] == -1000 and len(data["ledger"]) == 3
             assert [s["name"] for s in data["stock"]] == ["두부"]
             assert len((await c.get("/web/home")).json()["ledger"]) == 5

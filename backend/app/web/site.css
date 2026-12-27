@@ -585,3 +585,225 @@ dialog::backdrop {
     font-size: 13px;
   }
 }
+
+#boot {
+  padding: 20vh 0;
+  text-align: center;
+}
+#boot ~ main,
+#boot ~ aside {
+  display: none;
+}
+#receiptOpen {
+  background: #ba4816;
+  color: white;
+}
+.soft,
+#resume,
+.dismiss,
+.remove {
+  background: #ffefe1;
+  color: #903b14;
+}
+#resume {
+  margin: 8px 0 16px;
+  width: 100%;
+}
+.row button {
+  font-size: 14px;
+  flex-shrink: 0;
+  padding: 10px 13px;
+}
+#edit,
+#receipt {
+  max-height: 90dvh;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  padding: 26px;
+}
+#edit {
+  width: min(94vw, 500px);
+}
+#receipt {
+  width: min(94vw, 810px);
+}
+#receipt:has(#pick:not([hidden])),
+#receipt:has(#saved:not([hidden])) {
+  width: min(94vw, 525px);
+}
+.dismiss {
+  font-size: 25px;
+  padding: 4px 13px;
+}
+#editForm,
+#pick,
+#saved,
+#lines {
+  display: grid;
+  gap: 15px;
+}
+#pick p,
+#saved p,
+#edit p {
+  margin: 0;
+}
+#edit input,
+#receipt input,
+#edit select {
+  width: 100%;
+  max-width: 100%;
+  font: inherit;
+  min-height: 44px;
+  background: white;
+  color: inherit;
+}
+#edit select {
+  border: 1px solid #ddd6ce;
+  border-radius: 12px;
+  padding: 10px;
+}
+#edit select:disabled {
+  color: #625349;
+  background: #faf8f4;
+}
+#preview {
+  width: 100%;
+  max-height: 35vh;
+  object-fit: contain;
+}
+#receipt fieldset {
+  padding: 0;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+#receipt .itemLine {
+  background: #fbf8f4;
+  padding: 18px;
+  border-radius: 16px;
+}
+#lines {
+  margin: 18px 0;
+}
+#receipt .itemLine .heading {
+  margin-bottom: 10px;
+}
+.remove {
+  padding: 8px 13px;
+  font-size: 14px;
+}
+.pair,
+.meta {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.meta {
+  grid-template-columns: 1fr 0.85fr 1.2fr;
+}
+#receipt label,
+#edit label {
+  min-width: 0;
+}
+.checks {
+  display: flex;
+  gap: 20px;
+  margin: 16px 0 6px;
+  flex-wrap: wrap;
+}
+#receipt .checks label {
+  display: flex;
+  align-items: center;
+  padding: 4px;
+}
+#receipt input[type="checkbox"] {
+  width: 19px;
+  height: 19px;
+  min-height: 0;
+  accent-color: #a9400f;
+}
+#receiptStatus {
+  font-size: 15px;
+  color: #7b451f;
+  margin: 12px 0 0;
+}
+.receiptFoot {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  bottom: -26px;
+  background: white;
+  padding: 16px 0;
+  border-top: 1px solid #eee5dd;
+  margin-top: 12px;
+}
+.receiptFoot button {
+  flex-shrink: 0;
+}
+@media (max-width: 700px) {
+  .account:has(#receiptOpen:not([hidden])) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: end;
+  }
+  .account:has(#receiptOpen:not([hidden])) small {
+    display: none;
+  }
+  header:has(#receiptOpen:not([hidden])) {
+    align-items: start;
+    flex-wrap: wrap;
+  }
+  #edit,
+  #receipt {
+    padding: 16px;
+  }
+  #receipt .itemLine {
+    padding: 12px;
+  }
+  .meta {
+    grid-template-columns: 1fr;
+  }
+  .receiptFoot {
+    bottom: -16px;
+    flex-wrap: wrap;
+  }
+  #receipt input,
+  #edit input {
+    padding: 10px 7px;
+    font-size: 16px;
+  }
+  .row button {
+    font-size: 13px;
+    padding: 9px;
+  }
+  .row {
+    flex-wrap: wrap;
+  }
+  .row div {
+    min-width: 72px;
+  }
+}
+@media (max-width: 385px) {
+  .storage,
+  #editForm .pair {
+    grid-template-columns: 1fr;
+  }
+  .receiptFoot button {
+    width: 100%;
+  }
+}
+
+#originalImage {
+  width: 100%;
+  max-height: 50dvh;
+  object-fit: contain;
+}
+#receipt .formNote {
+  font-size: 14px;
+  margin: 0 0 16px;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
