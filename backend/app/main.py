@@ -1,9 +1,11 @@
+from pathlib import Path
 from typing import Literal
 
 import httpx
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import chat, food, session
@@ -11,6 +13,23 @@ from .bridge import bridge, lifespan
 from .external import REGIONS, Price, Walk
 
 app = FastAPI(title="AI Team5", version="0.1.0", lifespan=lifespan)
+
+
+WEB = Path(__file__).with_name("web")
+app.mount("/static", StaticFiles(directory=WEB), name="static")
+
+
+@app.get("/", include_in_schema=False)
+async def index():
+    return FileResponse(WEB / "index.html")
+
+
+@app.get("/web/home")
+async def dashboard(
+    q: str | None = None, short: bool = False, ctx=Depends(session.current)
+):
+    home = await food.home(ctx)
+    return food.Dashboard(home).view(q, short)
 
 
 class Health(BaseModel):
@@ -51,7 +70,9 @@ async def month(ctx=Depends(session.current)):
     result = await bridge.call(ctx, "get_monthly_foods", params={})
     if result["status"] in ("ok", "snapshot"):
         home = await bridge.call(ctx, "get_inventory")
-        names = {x["name"].replace(" ", "") for x in home["stock"]}
+        names = set()
+        for item in home["stock"]:
+            names.add(item["name"].replace(" ", ""))
         result["items"] = [
             x for x in result["items"] if x.replace(" ", "") not in names
         ]
@@ -67,6 +88,13 @@ async def month(ctx=Depends(session.current)):
 async def no_cache(request: Request, call_next):
     response = await call_next(request)
     response.headers["Cache-Control"] = "no-store"
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "base-uri 'none'; form-action 'self'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 

@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>차곡 · 오늘의 살림</title>
+    <link rel="icon" href="/static/HouseMark.png" />
+    <link rel="stylesheet" href="/static/site.css" />
+    <script src="/static/site.js" defer></script>
+  </head>
+  <body>
+    <aside>
+      <a class="brand" href="#home"
+        ><img src="/static/HouseMark.png" alt="" />차곡</a
+      >
+      <nav aria-label="주요 메뉴"></nav>
+      <div class="sidefoot">AI TEAM 5</div>
+    </aside>
+    <main>
+      <header>
+        <div>
+          <p id="date"></p>
+          <h1>오늘의 살림</h1>
+        </div>
+        <div class="account">
+          <small id="mode">예시 데이터</small
+          ><button id="account">로그인</button>
+        </div>
+      </header>
+      <div id="alert" role="status"></div>
+      <section id="talk">
+        <div id="welcome">
+          <div>
+            <h2>오늘은 뭘 해 먹을까요?</h2>
+            <p>냉장고에 있는 재료로 토리와 함께 메뉴를 골라보세요.</p>
+          </div>
+          <img src="/static/Tori.png" alt="손을 흔드는 토리" />
+        </div>
+        <div id="messages" role="log" aria-label="토리와의 대화" hidden></div>
+        <form id="ask">
+          <input
+            id="question"
+            aria-label="토리에게 질문"
+            maxlength="400"
+            required
+            placeholder="토리에게 물어보세요"
+            autocomplete="off"
+          /><button aria-label="보내기">↑</button>
+        </form>
+        <div id="suggest">
+          <button data-ask="냉털">냉털 요리 추천</button
+          ><button data-ask="배고파">오늘 뭐 먹지?</button
+          ><button data-ask="이번 주 식비 얼마 남았어?">남은 식비 확인</button
+          ><button id="reset" hidden>새 대화</button>
+        </div>
+      </section>
+      <div class="columns">
+        <section id="stock">
+          <div class="heading">
+            <h2>냉장노트</h2>
+            <a href="#fridge">전체 보기 →</a>
+          </div>
+          <input
+            id="search"
+            placeholder="보관 중인 재료 검색"
+            type="search"
+            aria-label="식재료 검색"
+            hidden
+          />
+          <div id="items"></div>
+        </section>
+        <section id="wallet">
+          <div class="heading">
+            <h2>살림지갑</h2>
+            <a href="#money">지출 내역 →</a>
+          </div>
+          <p>이번 주 남은 식비</p>
+          <strong id="left"></strong>
+          <progress id="bar" aria-label="이번 주 식비 사용 비율"></progress>
+          <div id="amounts"></div>
+          <div id="ledger"></div>
+        </section>
+      </div>
+      <section id="season" hidden>
+        <h2>이달의 식재료</h2>
+        <p>냉장노트에 없는 제철 재료를 찾아보세요.</p>
+        <button id="monthly">제철 재료 조회</button>
+        <div id="foods" aria-live="polite"></div>
+      </section>
+      <section id="walk" hidden>
+        <h2>동네 산책</h2>
+        <p>
+          출발지로 돌아오는 시간까지 포함합니다. 조회 시 장소명을 TMAP에
+          전달합니다.
+        </p>
+        <form id="route">
+          <label
+            >출발지<input
+              id="origin"
+              placeholder="예시 · 서울시청"
+              required
+              maxlength="100"
+          /></label>
+          <label
+            >왕복 시간(분)<input
+              type="number"
+              id="minutes"
+              min="5"
+              max="240"
+              value="30"
+              required
+          /></label>
+          <button>산책길 찾기</button>
+        </form>
+        <div id="trips" aria-live="polite"></div>
+      </section>
+    </main>
+    <dialog aria-labelledby="signTitle">
+      <button id="close" aria-label="닫기">×</button>
+      <img src="/static/HouseMark.png" alt="" width="82" />
+      <h2 id="signTitle">차곡 로그인</h2>
+      <p>앱에서 사용하던 계정으로 이어서 이용하세요.</p>
+      <form id="login">
+        <label
+          >이메일<input
+            type="email"
+            id="email"
+            autocomplete="username"
+            required
+        /></label>
+        <label
+          >비밀번호<input
+            id="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        /></label>
+        <p id="error" role="alert"></p>
+        <button>로그인</button>
+      </form>
+    </dialog>
+  </body>
+</html>

@@ -1,0 +1,91 @@
+import asyncio
+from uuid import uuid4
+
+import httpx
+import pytest
+from pydantic import ValidationError
+
+from app import dialogue, food, rotation, session
+from app.main import app
+
+
+def test_web_routes(monkeypatch):
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            index = await c.get("/")
+            assert (
+                "차곡" in index.text
+                and "frame-ancestors 'none'" in index.headers["content-security-policy"]
+            )
+            for file in [
+                "site.js",
+                "site.css",
+                "HouseMark.png",
+                "Tori.png",
+                "Eggs.png",
+                "Tofu.png",
+            ]:
+                assert (await c.get("/static/" + file)).status_code == 200
+            assert (await c.get("/static/session.py")).status_code == 404
+            assert (await c.get("/web/home")).status_code == 401
+
+            async def home(ctx):
+                assert ctx == "authorised"
+                return {
+                    "preferences": {"weekly": 10000, "likes": "secret"},
+                    "spent": 11000,
+                    "stock": [{"name": "두부", "id": "hidden"}, {"name": "계란"}],
+                    "ledger": [{"merchant": "마트", "id": "hidden", "total": 1000}] * 5,
+                }
+
+            monkeypatch.setattr(food, "home", home)
+            monkeypatch.setitem(
+                app.dependency_overrides, session.current, lambda: "authorised"
+            )
+            short = await c.get("/web/home?q=두부&short=true")
+            assert "secret" not in short.text and "hidden" not in short.text
+            data = short.json()
+            assert data["remaining"] == -1000 and len(data["ledger"]) == 3
+            assert [s["name"] for s in data["stock"]] == ["두부"]
+            assert len((await c.get("/web/home")).json()["ledger"]) == 5
+
+    asyncio.run(run())
+
+
+def test_exam_equivalence():
+    for total in range(1, 125):
+        for width in range(1, 35):
+            expected = (
+                [(i, min(i + width, total)) for i in range(0, total, width)]
+                if width < total <= 12 * width
+                else []
+            )
+            assert dialogue.time_slots(total, width) == expected
+    rows = [dict(name=str(i), days_left=i % 2) for i in range(10)]
+    assert rotation.priority(rows) == ["0", "2", "4", "6"]
+    assert rotation.priority([]) == []
+    assert rotation.priority(rotation.ranked([{"name": "우유", "days_left": -1}])) == []
+    assert (
+        food.Dashboard(dict(stock=[], spent=0, preferences={}, ledger=[])).view()[
+            "remaining"
+        ]
+        is None
+    )
+
+
+def test_exam_purchase_contract():
+    data = dict(
+        request_id=str(uuid4()),
+        merchant="상점",
+        day="2026-12-24",
+        items=[dict(name="두부", amount=500, unit="모", quantity=0.125)] * 2,
+        total=1000,
+    )
+    assert food.Purchase(**data).line_totals() == (1000, True)
+    with pytest.raises(ValidationError):
+        food.Purchase(**(data | {"total": 999}))
+    data["items"][0]["quantity"] = 0.0009
+    with pytest.raises(ValidationError):
+        food.Purchase(**data)

@@ -235,7 +235,13 @@ def meal_context(body, action):
 def time_slots(total, width):
     if not 0 < width < total <= 12 * width or total > 1440:
         return []
-    return [(i, min(i + width, total)) for i in range(0, total, width)]
+    slots = []
+    start = 0
+    while start < total:
+        end = min(start + width, total)
+        slots.append((start, end))
+        start = end
+    return slots
 
 
 def plan_context(body, action):

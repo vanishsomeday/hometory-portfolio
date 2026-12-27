@@ -35,15 +35,16 @@ cache: OrderedDict = OrderedDict()
 def query(topics):
     if not topics:
         return (), ()
-    features = [int(name in topics) for name in get_args(Topic)]
+    features = []
+    for name in get_args(Topic):
+        matched = name in topics
+        features.append(int(matched))
     if any(features[3:7]):
         features[2] = 0.15 if any(features[4:7]) else 0.2
-    terms = {
-        tag
-        for weight, tags in zip(features, TAGS, strict=True)
-        if weight == 1
-        for tag in tags
-    }
+    terms = set()
+    for weight, tags in zip(features, TAGS, strict=True):
+        if weight == 1:
+            terms.update(tags)
     return tuple(sorted(terms)[:16]), tuple(features)
 
 

@@ -72,11 +72,20 @@ class Purchase(Contract):
     total: Won
     items: list[Line] = Field(min_length=1, max_length=30)
 
+    def line_totals(self) -> tuple[int, bool]:
+        """Accumulate the won total and check quantity precision in one pass."""
+        total = 0
+        valid = True
+        for item in self.items:
+            total += item.amount
+            if round(item.quantity, 3) != item.quantity:
+                valid = False
+        return total, valid
+
     @model_validator(mode="after")
     def balanced(self):
-        if sum(x.amount for x in self.items) != self.total or any(
-            round(x.quantity, 3) != x.quantity for x in self.items
-        ):
+        total, valid = self.line_totals()
+        if total != self.total or not valid:
             raise ValueError("Check total and quantities")
         return self
 
@@ -104,6 +113,48 @@ async def home(ctx=Depends(current)):
     day = rotation.today()
     data["stock"] = [rotation.dated(item, day) for item in data["stock"]]
     return data
+
+
+class Dashboard:
+    """Read-only web projection. Keep expired rows visible for inspection."""
+
+    def __init__(self, home: dict):
+        self.stock = home["stock"]
+        self.spent = home["spent"]
+        self.weekly = home["preferences"].get("weekly")
+        self.ledger = home["ledger"]
+
+    def view(self, q: str | None = None, short: bool = False) -> dict:
+        term = (q or "").strip().casefold()
+        rows = []
+        for item in self.stock:
+            if term in item["name"].casefold():
+                rows.append(
+                    {
+                        key: item.get(key)
+                        for key in (
+                            "name",
+                            "quantity",
+                            "unit",
+                            "location",
+                            "check_date",
+                            "estimated",
+                            "expiry_type",
+                            "days_left",
+                        )
+                    }
+                )
+        result = {
+            "stock": rows,
+            "spent": self.spent,
+            "weekly": self.weekly,
+            "remaining": None if self.weekly is None else self.weekly - self.spent,
+            "ledger": [
+                {k: row.get(k) for k in ("merchant", "day", "items", "total")}
+                for row in (self.ledger[:3] if short else self.ledger)
+            ],
+        }
+        return result
 
 
 class EstimateItem(Contract):

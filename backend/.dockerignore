@@ -3,3 +3,7 @@
 !app/*.py
 !uv.lock
 !pyproject.toml
+
+!app/monthly.json
+!app/web/
+!app/web/*
