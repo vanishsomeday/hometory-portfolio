@@ -7,8 +7,11 @@
     <link rel="icon" href="/static/HouseMark.png" />
     <link rel="stylesheet" href="/static/site.css" />
     <script src="/static/site.js" defer></script>
+    <script src="/static/stock.js" defer></script>
+    <script src="/static/receipts.js" defer></script>
   </head>
   <body>
+    <p id="boot" role="status">로그인 확인 중…</p>
     <aside>
       <a class="brand" href="#home"
         ><img src="/static/HouseMark.png" alt="" />차곡</a
@@ -23,7 +26,8 @@
           <h1>오늘의 살림</h1>
         </div>
         <div class="account">
-          <small id="mode">예시 데이터</small
+          <button id="receiptOpen" hidden>＋ 영수증 등록</button
+          ><small id="mode">예시 데이터</small
           ><button id="account">로그인</button>
         </div>
       </header>
@@ -67,6 +71,7 @@
             aria-label="식재료 검색"
             hidden
           />
+          <button id="resume" hidden>분석한 영수증 이어서 확인 →</button>
           <div id="items"></div>
         </section>
         <section id="wallet">
@@ -139,5 +144,130 @@
         <button>로그인</button>
       </form>
     </dialog>
+    <dialog id="edit" aria-labelledby="editTitle">
+      <div class="heading">
+        <h2 id="editTitle"></h2>
+        <button class="dismiss" aria-label="닫기">×</button>
+      </div>
+      <form id="editForm">
+        <div class="pair">
+          <label
+            >남은 수량<input
+              name="quantity"
+              type="number"
+              step="0.001"
+              min="0.001"
+              max="999999"
+              required
+          /></label>
+          <label>단위<select name="unit" required></select></label>
+        </div>
+        <div class="pair">
+          <label>구매일<input name="purchased_at" type="date" /></label
+          ><label>개봉일<input name="opened_at" type="date" /></label>
+        </div>
+        <label
+          ><span id="dateKind">소비기한</span
+          ><input name="expiry_date" type="date"
+        /></label>
+        <p id="editStatus" role="status"></p>
+        <button type="button" id="retryStock" hidden>다시 시도</button>
+        <button type="submit">닫기</button>
+      </form>
+    </dialog>
+    <dialog id="receipt" aria-labelledby="receiptTitle">
+      <div class="heading">
+        <h2 id="receiptTitle">영수증 등록</h2>
+        <button class="dismiss" aria-label="닫기">×</button>
+      </div>
+      <div id="pick">
+        <p>
+          영수증 사진을 선택하면 AI가 품목과 금액을 읽습니다. 개인정보는 가린 뒤
+          올려 주세요.
+        </p>
+        <label
+          >영수증 사진<input id="photo" type="file" accept="image/*"
+        /></label>
+        <img id="preview" alt="선택한 영수증" hidden />
+        <button id="scan" disabled>사진 분석하기</button>
+        <button id="manual" class="soft">직접 입력하기</button>
+      </div>
+      <form id="review" hidden>
+        <details id="originalReceipt" hidden>
+          <summary>영수증 원본 보기</summary>
+          <img id="originalImage" alt="업로드한 영수증" />
+        </details>
+        <p class="formNote">
+          품목과 금액을 확인하세요. 추정 기한은 포장지의 날짜로 수정할 수
+          있습니다.
+        </p>
+        <fieldset>
+          <div class="meta">
+            <label
+              >구매처<input name="merchant" maxlength="80" required /></label
+            ><label>구매일<input name="day" type="date" required /></label
+            ><label
+              >결제 금액 (원)<input
+                name="total"
+                type="number"
+                min="0"
+                max="999999999"
+                required
+            /></label>
+          </div>
+          <div id="lines"></div>
+          <button id="addLine" type="button" class="soft">＋ 품목 추가</button>
+        </fieldset>
+        <div class="receiptFoot">
+          <strong id="sum"></strong><button id="confirm">확인 후 등록</button>
+        </div>
+      </form>
+      <div id="saved" hidden>
+        <h3>등록을 마쳤어요.</h3>
+        <p id="summary"></p>
+        <button id="again">계속 추가하기</button
+        ><button id="viewStock" class="soft">냉장노트 보기</button>
+      </div>
+      <p id="receiptStatus" role="status"></p>
+      <button id="recover" hidden>분석 결과 다시 확인</button>
+    </dialog>
+    <template id="itemLine"
+      ><fieldset class="itemLine">
+        <div class="heading">
+          <strong></strong><button type="button" class="remove">삭제</button>
+        </div>
+        <div class="meta">
+          <label>품목명<input name="name" maxlength="80" required /></label
+          ><label
+            >품목 합계 (원)<input
+              name="amount"
+              type="number"
+              min="0"
+              max="999999999"
+              required
+          /></label>
+          <div class="pair">
+            <label
+              >수량<input
+                name="quantity"
+                type="number"
+                min="0.001"
+                max="999999"
+                step="0.001"
+                required /></label
+            ><label>단위<input name="unit" maxlength="80" required /></label>
+          </div>
+        </div>
+        <div class="checks">
+          <label><input name="food" type="checkbox" />식비 포함</label
+          ><label><input name="stock" type="checkbox" />재고 등록</label>
+        </div>
+        <div class="pair storage">
+          <label>보관 장소<input name="location" maxlength="30" /></label>
+          <label
+            ><span>소비기한</span><input name="expiry" type="date"
+          /></label>
+        </div></fieldset
+    ></template>
   </body>
 </html>

@@ -52,6 +52,22 @@ let auth = null,
   version = 0,
   refreshing;
 const dialog = $("dialog");
+const channel =
+  typeof BroadcastChannel === "function"
+    ? new BroadcastChannel("chagok-auth")
+    : null;
+function webSession(action, body = {}) {
+  const run = () => request("/web/session/" + action, body);
+  return navigator.locks
+    ? navigator.locks.request("chagok-session", run)
+    : run();
+}
+if (channel)
+  channel.onmessage = () => {
+    dialog.close();
+    changeAccount(null);
+  };
+
 function requireUser() {
   if (auth) return true;
   dialog.showModal();
@@ -67,6 +83,9 @@ function resetChat() {
 }
 function changeAccount(session) {
   epoch++;
+  window.dispatchEvent(new Event("accountchange"));
+  $("#receiptOpen").hidden = !session;
+  $("#resume").hidden = true;
   auth = session;
   refreshing = null;
   busy = false;
@@ -96,6 +115,7 @@ async function request(path, body, token) {
   const r = await fetch(path, {
     method: body ? "POST" : "GET",
     headers: {
+      ...(path.startsWith("/web/session/") ? { "X-Chagok-Web": "1" } : {}),
       ...(token ? { Authorization: "Bearer " + token } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
@@ -133,13 +153,15 @@ async function api(path, body) {
     } catch (e) {
       if (id !== epoch || e.status !== 401) throw e;
       if (token === auth.access_token) {
-        refreshing ??= request("/auth/refresh", {
-          refresh_token: auth.refresh_token,
-        }).finally(() => {
+        refreshing ??= webSession("restore").finally(() => {
           if (id === epoch) refreshing = null;
         });
         const renewed = await refreshing;
         if (id !== epoch) return;
+        if (!renewed)
+          throw Object.assign(new Error("로그인이 필요합니다."), {
+            status: 401,
+          });
         auth = renewed;
       }
       data = await request(path, body, auth.access_token);
@@ -157,13 +179,23 @@ async function api(path, body) {
 $("#account").onclick = async () => {
   if (!requireUser()) return;
   const token = auth.access_token;
-  changeAccount(null);
+  if (
+    hasPendingStock() &&
+    !confirm("저장이 진행 중입니다. 저장을 확인하지 않고 로그아웃할까요?")
+  )
+    return;
+  $("#account").disabled = true;
   try {
+    await webSession("logout");
+    changeAccount(null);
+    channel?.postMessage("logout");
     await request("/auth/logout", {}, token);
   } catch {
-    if (!auth)
-      $("#alert").textContent =
-        "브라우저에서 로그아웃했습니다. 서버 세션 종료는 확인하지 못했습니다.";
+    $("#alert").textContent = auth
+      ? "연결을 확인하고 로그아웃을 다시 시도해 주세요."
+      : "이 기기에서 로그아웃했습니다. 서버 종료 여부는 확인하지 못했습니다.";
+  } finally {
+    $("#account").disabled = false;
   }
 };
 $("#close").onclick = () => dialog.close();
@@ -175,13 +207,14 @@ $("#login").onsubmit = async (e) => {
   e.preventDefault();
   const button = $("#login button");
   button.disabled = true;
+  $("#close").disabled = true;
   $("#error").textContent = "로그인 중…";
   try {
-    const session = await request("/auth/login", {
+    const session = await webSession("login", {
       email: $("#email").value.trim(),
       password: $("#password").value,
     });
-    if (!dialog.open) return;
+    channel?.postMessage("login");
     const draft = $("#question").value;
     dialog.close();
     $("#email").value = "";
@@ -191,6 +224,7 @@ $("#login").onsubmit = async (e) => {
     $("#error").textContent =
       e.status === 401 ? "이메일과 비밀번호를 확인해 주세요." : e.message;
   } finally {
+    $("#close").disabled = false;
     button.disabled = false;
   }
 };
@@ -215,6 +249,8 @@ function row(title, info, value, picture) {
   return r;
 }
 function show(data) {
+  $("#resume").hidden = !data.pending;
+  $("#resume").dataset.key = data.pending || "";
   const stock = data.stock.filter((x) =>
     x.name.toLowerCase().includes($("#search").value.trim().toLowerCase()),
   );
@@ -228,14 +264,14 @@ function show(data) {
             ? "추정 "
             : "기한 ") + x.check_date
       : "";
-    items.append(
-      row(
-        x.name,
-        [x.location, hint].filter(Boolean).join(" · "),
-        x.quantity + x.unit,
-        true,
-      ),
+    const entry = row(
+      x.name,
+      [x.location, hint].filter(Boolean).join(" · "),
+      x.quantity + x.unit,
+      true,
     );
+    if (auth && x.id && x.revision) bindStock(entry, x);
+    items.append(entry);
   }
   if (!stock.length) items.append(el("p", "표시할 재료가 없어요."));
   $("#left").textContent =
@@ -504,4 +540,26 @@ $("#route").onsubmit = async (e) => {
     form.querySelector("button").disabled = false;
   }
 };
-render();
+
+dialog.oncancel = (e) => {
+  if ($("#close").disabled) e.preventDefault();
+};
+async function boot() {
+  const start = epoch;
+  try {
+    const session = await webSession("restore");
+    if (start === epoch) changeAccount(session || null);
+  } catch (e) {
+    if (start !== epoch) return;
+    changeAccount(null);
+    if (e.status !== 401)
+      $("#alert").textContent =
+        "자동 로그인에 연결하지 못했어요. 새로고침하거나 다시 로그인해 주세요.";
+  } finally {
+    $("#boot").remove();
+  }
+}
+window.addEventListener("DOMContentLoaded", boot);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import chat, food, session
+from . import chat, food, session, web_session
 from .bridge import bridge, lifespan
 from .external import REGIONS, Price, Walk
 
@@ -45,6 +45,7 @@ async def health(response: Response) -> Health:
 
 
 app.include_router(session.router)
+app.include_router(web_session.router)
 app.include_router(chat.router)
 app.include_router(food.router)
 
@@ -90,7 +91,7 @@ async def no_cache(request: Request, call_next):
     response.headers["Cache-Control"] = "no-store"
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; object-src 'none'; frame-ancestors 'none'; "
+            "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; "
             "base-uri 'none'; form-action 'self'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"
