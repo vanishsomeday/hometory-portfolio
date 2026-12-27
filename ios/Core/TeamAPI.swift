@@ -278,3 +278,23 @@ struct TeamAPI {
     throw APIError.invalid
   }
 }
+
+extension Card {
+  func recipes(using ingredient: String) -> [Recipe] {
+    let key = ingredient.replacingOccurrences(of: " ", with: "")
+    guard !key.isEmpty else { return [] }
+    let candidates = options.compactMap(\.recipe).filter { recipe in
+      (recipe.available + recipe.extra).contains { item in
+        var prefix = ""
+        for word in item.split(separator: " ") {
+          prefix += word
+          if prefix == key { return true }
+          if !key.hasPrefix(prefix) { break }
+        }
+        return false
+      }
+    }
+    guard candidates.count >= 2 else { return [] }
+    return candidates.count == 4 ? candidates : Array(candidates.prefix(2))
+  }
+}

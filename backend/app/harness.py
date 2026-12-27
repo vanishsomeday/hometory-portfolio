@@ -46,12 +46,20 @@ class Input(BaseModel):
     request_id: UUID
     message: str | None = Field(default=None, min_length=1, max_length=400)
     action: ActionID | None = None
+    seasonal_ingredient: str | None = Field(default=None, min_length=1, max_length=15)
     history: list[PriorTurn] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def one_input(self):
         if (self.message is None) == (self.action is None):
             raise ValueError("one input required")
+        if self.seasonal_ingredient is not None:
+            from .external import MONTHLY
+
+            if self.action != "cook" or self.history or not any(
+                self.seasonal_ingredient in names for names in MONTHLY["months"].values()
+            ):
+                raise ValueError("invalid seasonal selection")
         return self
 
 

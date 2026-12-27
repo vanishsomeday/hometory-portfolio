@@ -78,6 +78,7 @@ async def public(key, loader):
 
 
 async def recipes(client, key, ingredient):
+    ingredient = ingredient.replace(" ", "")
     if not re.fullmatch("[가-힣]{1,15}", ingredient):
         return []
     url = f"https://openapi.foodsafetykorea.go.kr/api/{quote(key, safe='')}/COOKRCP01/json/1/5/RCP_PARTS_DTLS={quote(ingredient)}"
@@ -91,7 +92,7 @@ async def recipes(client, key, ingredient):
             "method": r["RCP_WAY2"][:30],
         }
         for r in rows["row"]
-        if ingredient in r["RCP_PARTS_DTLS"]
+        if ingredient in r["RCP_PARTS_DTLS"].replace(" ", "")
     ][:3]
 
 

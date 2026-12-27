@@ -193,3 +193,45 @@ def test_recover_stale_request():
                     )
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("stock", [[], [{"name": "두부", "quantity": 1, "unit": "모"}]])
+@pytest.mark.parametrize("configured", [True, False])
+def test_seasonal_selection(monkeypatch, stock, configured):
+    from app import chat
+
+    if configured:
+        monkeypatch.setenv("FOODSAFETY_KEY", "fixture")
+    else:
+        monkeypatch.delenv("FOODSAFETY_KEY", raising=False)
+    calls = []
+
+    async def lookup(ctx, name, params=None):
+        calls.append((name, params))
+        if name == "get_inventory":
+            return {"preferences": {}, "stock": stock, "spent": 0}
+        return {"items": [{"name": "고구마찜"}]}
+
+    async def cook(message):
+        assert "제철 재료 고구마" in message
+        assert ("고구마찜" in message) == configured
+        return harness.card("chat", "ok"), {}
+
+    monkeypatch.setattr(chat.bridge, "call", lookup)
+    monkeypatch.setattr(harness, "cook_recipe", cook)
+    body = harness.Input(
+        request_id=uuid4(), action="cook", seasonal_ingredient="고구마"
+    )
+    asyncio.run(chat.respond(body, None, asyncio.Queue(), {}))
+    expected = [("get_inventory", None)]
+    if configured:
+        expected.append(("find_recipes", {"ingredient": "고구마"}))
+    assert calls == expected
+
+
+def test_seasonal_selection_requires_known_food_and_cook():
+    for action, ingredient in [("delivery", "고구마"), ("cook", "임의요청")]:
+        with pytest.raises(ValidationError):
+            harness.Input(
+                request_id=uuid4(), action=action, seasonal_ingredient=ingredient
+            )
