@@ -36,6 +36,14 @@ def safety(q):
             "https://www.cdc.gov/hygiene/about/cleaning-and-disinfecting-with-bleach.html",
             "표백제와 다른 세정제·소독제를 혼합하지 않고 환기합니다.",
         )
+    if re.search(
+        "옷|의류|니트|셔츠|코트|재킷|세탁라벨|garment|shirt|sweater", q
+    ) and re.search("세탁기에|돌려도|기계세탁|machinewash|washingmachine", q):
+        return Card(
+            type="chat",
+            state="needs_input",
+            message="옷 안쪽 세탁 라벨에 물세탁 표시가 어떻게 되어 있나요? 소재와 세탁 기호, 표시된 온도를 알려 주세요. 확인하기 전에는 세탁기에 넣지 않는 편이 좋아요.",
+        )
     if re.search("성에|냉동.*(얼음|서리)|freezer.*(ice|frost)", q) and not re.search(
         "얼음틀|얼음만들", q
     ):

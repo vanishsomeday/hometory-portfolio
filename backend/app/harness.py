@@ -1,5 +1,7 @@
 import json
+import logging
 import os
+from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import UUID
 
@@ -138,6 +140,69 @@ CONTINUITY = """
 새로 조회한 정보가 예전 내용보다 우선이다. 확인하지 않은 장소, 경로, 시간, 가격, 실행 결과는 만들지 않는다."""
 
 
+@asynccontextmanager
+async def completion(client, key, payload):
+    """Retry only a rejected streaming option, before any answer was accepted."""
+    url = "https://api.openai.com/v1/chat/completions"
+    headers = {"Authorization": "Bearer " + key}
+    for attempt in range(2):
+        async with client.stream(
+            "POST", url, headers=headers, json=payload
+        ) as response:
+            if response.status_code == 200:
+                yield response
+                return
+            await response.aread()
+            try:
+                error = response.json().get("error") or {}
+                param = error.get("param")
+                code = error.get("code")
+                reason = str(error.get("message", "")).lower()
+            except (ValueError, AttributeError):
+                param = code = None
+                reason = ""
+            stream_error = param in ("stream", "stream_options") or "stream" in reason
+            label = next(
+                (
+                    v
+                    for v in (
+                        "reasoning_effort",
+                        "response_format",
+                        "max_completion_tokens",
+                        "model",
+                        "messages",
+                    )
+                    if param == v or v in reason
+                ),
+                "other",
+            )
+            if stream_error:
+                label = "stream"
+            if code == "model_not_found":
+                label = "model_not_found"
+            logging.getLogger(__name__).warning(
+                "provider_failure status=%d parameter=%s verification=%s",
+                response.status_code,
+                label,
+                "verif" in reason,
+            )
+            if (
+                attempt == 0
+                and response.status_code in (400, 403)
+                and payload.get("stream")
+                and label == "stream"
+            ):
+                payload = {
+                    k: v
+                    for k, v in payload.items()
+                    if k not in ("stream", "stream_options")
+                }
+                continue
+            raise ProviderError(
+                "model_limit" if response.status_code == 429 else "model_unavailable"
+            )
+
+
 async def generate(message: str, *, guide: bool = False):
     key = os.environ.get("OPENAI_API_KEY")
     if not key:
@@ -156,18 +221,22 @@ async def generate(message: str, *, guide: bool = False):
         "stream_options": {"include_usage": True},
     }
     async with httpx.AsyncClient(timeout=35) as client:
-        async with client.stream(
-            "POST",
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": "Bearer " + key},
-            json=params,
-        ) as response:
-            if response.status_code != 200:
-                raise ProviderError(
-                    "model_limit"
-                    if response.status_code == 429
-                    else "model_unavailable"
+        async with completion(client, key, params) as response:
+            if "application/json" in response.headers.get("content-type", ""):
+                await response.aread()
+                data = response.json()
+                choice = data["choices"][0]
+                if choice.get("finish_reason") != "stop":
+                    raise ProviderError("incomplete")
+                content = choice["message"]["content"]
+                mode, _, rest = content.partition("\n")
+                yield "usage", data.get("usage") or {}
+                yield "kind", "meal_selection" if mode.strip() == "MEAL" else "chat"
+                yield (
+                    "text_delta",
+                    rest if mode.strip() in ("CHAT", "MEAL") else content,
                 )
+                return
             header = ""
             started = False
             finished = False
@@ -469,18 +538,9 @@ async def structured(message, system, schema):
         emit = answer_stream.sink.get() if schema.__name__ == "Decision" else None
         if emit:
             payload.update(stream=True, stream_options={"include_usage": True})
-        async with client.stream(
-            "POST",
-            "https://api.openai.com/v1/chat/completions",
-            headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
-            json=payload,
+        async with completion(
+            client, os.environ["OPENAI_API_KEY"], payload
         ) as response:
-            if response.status_code != 200:
-                raise ProviderError(
-                    "model_limit"
-                    if response.status_code == 429
-                    else "model_unavailable"
-                )
             if emit and "text/event-stream" in response.headers.get("content-type", ""):
                 return await answer_stream.read_decision(response, schema, emit)
             await response.aread()
