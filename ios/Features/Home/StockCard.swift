@@ -1,45 +1,55 @@
 import SwiftUI
 
 struct StockCard<Art: View, Quantity: View>: View {
-  let name: String
-  let days: Int?
-  let deadline: String
+  let group: StockGroup
   @ViewBuilder let art: () -> Art
   @ViewBuilder let quantity: () -> Quantity
-
-  private var urgent: Bool { (days ?? Int.max) <= 3 }
-  private var due: String {
-    guard let days else { return "" }
-    if days < 0 { return deadline + " 경과" }
-    return deadline + (days == 0 ? " 오늘" : " D-\(days)")
+  private var places: String {
+    let values = Set(group.lots.compactMap(\.location).filter { !$0.isEmpty })
+    if values.count > 1 { return "\(values.count)곳" }
+    let place = values.first ?? ""
+    return place == "냉장고" ? "냉장" : place
   }
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Color.clear.aspectRatio(1.54, contentMode: .fit)
-        .overlay { art() }
-        .clipShape(UnevenRoundedRectangle(topLeadingRadius: 8, topTrailingRadius: 8))
-        .padding([.horizontal, .top], 6)
-      VStack(alignment: .leading, spacing: 4) {
-        Text(name).font(.subheadline.bold()).fixedSize(horizontal: false, vertical: true)
+    let item = group.first
+    VStack(alignment: .leading, spacing: 9) {
+      Color.clear.aspectRatio(159 / 84, contentMode: .fit).overlay { art() }
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(alignment: .topLeading) {
+          if let hint = item.dateHint {
+            Text(
+              hint.replacingOccurrences(of: " · ", with: " ").replacingOccurrences(
+                of: "-", with: ".")
+            )
+            .font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
+            .padding(.horizontal, 9).padding(.vertical, 4)
+            .background((item.days_left ?? 1) < 0 ? Color.red : Color.apricot, in: Capsule())
+            .padding(5)
+          }
+        }
+      VStack(alignment: .leading, spacing: 5) {
+        HStack {
+          Text(item.name).font(.subheadline.bold())
+          if group.lots.count > 1 {
+            Text("\(group.lots.count)건").font(.caption).foregroundStyle(.secondary)
+          }
+        }
         ViewThatFits(in: .horizontal) {
-          HStack(alignment: .lastTextBaseline, spacing: 3) {
+          HStack(alignment: .lastTextBaseline, spacing: 4) {
             quantity().fixedSize(horizontal: true, vertical: false)
             Spacer(minLength: 0)
-            hint.fixedSize(horizontal: true, vertical: false)
+            Text(places).font(.caption).fixedSize()
           }
-          VStack(alignment: .leading, spacing: 3) {
+          VStack(alignment: .leading) {
             quantity()
-            hint
+            Text(places).font(.caption)
           }
         }.font(.title3.bold())
-      }.padding(.horizontal, 12).padding(.vertical, 10)
-    }
-    .foregroundStyle(.black)
-    .background(urgent ? Color.apricot : Color.white, in: RoundedRectangle(cornerRadius: 10))
-  }
-  @ViewBuilder private var hint: some View {
-    if days != nil {
-      Text(due).font(.caption.weight(.semibold)).foregroundStyle(urgent ? Color.white : Color.black)
-    }
+      }.padding(.horizontal, 10).padding(.bottom, 8)
+    }.padding(6).foregroundStyle(.black)
+      .background(
+        Color.softApricot, in: RoundedRectangle(cornerRadius: 10)
+      )
+      .shadow(color: .apricot.opacity(0.15), radius: 5, y: 2)
   }
 }

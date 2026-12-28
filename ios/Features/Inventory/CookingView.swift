@@ -42,7 +42,7 @@ struct CookingView: View {
               Button("질문") { Task { await ask() } }.disabled(
                 waiting || question.isEmpty || speech.phase != .idle)
             }.padding().raised()
-            if waiting { ProgressView() }
+            if waiting && answer.isEmpty { ProgressView() }
             if let issue = speech.issue { Text(issue) }
           }
         }
@@ -65,7 +65,11 @@ struct CookingView: View {
     waiting = true
     defer { waiting = false }
     do {
-      answer = try await model.cookingAnswer(recipe, step: step, question: question)
+      answer = ""
+      let final = try await model.cookingAnswer(recipe, step: step, question: question) {
+        answer += $0
+      }
+      answer = final
       question = ""
     } catch { answer = error.localizedDescription }
   }
@@ -79,6 +83,15 @@ struct ProposalButton: View {
     if let result = turn.result {
       Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(Color.pineInk)
     } else if let items = turn.reply.data?.changes, !items.isEmpty {
+      VStack(alignment: .leading, spacing: 5) {
+        Text("냉장노트 · 저장 전").font(.caption).foregroundStyle(.secondary)
+        ForEach(items.indices, id: \.self) { index in
+          let item = items[index]
+          let unit = IngredientUnit.review(item.name, item.unit) ?? " (단위 확인)"
+          let amount = item.quantity.map { $0.formatted() + unit } ?? "수량 미입력"
+          Text(item.name + " " + amount + (item.kind == "use" ? " 사용" : " 추가")).bold()
+        }
+      }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
       Button {
         review = StockReviewRequest(id: turn.id, title: turn.question, suggestions: items)
       } label: {

@@ -28,7 +28,7 @@ import UserNotifications
     guard !defaults.bool(forKey: id + ".sent") else { return }
     let content = UNMutableNotificationContent()
     content.title = "차곡 · 재고 부족"
-    content.body = item.name + " " + item.quantity.formatted() + item.unit + " 남았어요."
+    content.body = item.name + " " + item.quantity.formatted() + item.displayUnit + " 남았어요."
     content.sound = .default
     try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
     defaults.set(true, forKey: id + ".sent")
@@ -136,7 +136,7 @@ struct StockAlerts: View {
       Section("재고가 1단위 이하일 때 · 앱에서 재고 갱신 시") {
         ForEach(items.filter { $0.unit != "보유분" }) { item in
           Toggle(
-            item.name + " · " + item.quantity.formatted() + item.unit,
+            item.name + " · " + item.quantity.formatted() + item.displayUnit,
             isOn: Binding(
               get: { low.contains(item.id) },
               set: { value in

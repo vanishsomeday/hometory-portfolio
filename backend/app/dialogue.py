@@ -57,6 +57,14 @@ class Schedule(Contract):
     tool: Literal["timed_plan"]
 
 
+def normalized(text):
+    return "".join((text or "").split()).rstrip("?!。！？.").casefold()
+
+
+def repeated(answer, question):
+    return bool(question) and normalized(question) == normalized(answer)
+
+
 class Decision(Contract):
     # Resolve the user goal before choosing a capability.
     request: str
@@ -76,6 +84,7 @@ class Decision(Contract):
         "get_budget",
         "get_monthly_foods",
     ]
+    answer: str
     related_turns: list[int]
     exclude_previous: bool
     use_recipe_sources: bool
@@ -84,7 +93,6 @@ class Decision(Contract):
     origin: str
     topics: list[guides.Topic]
     explain: bool
-    answer: str
     choices: harness.AlternativePair | None
 
     def resolve(self, body=None):
@@ -108,11 +116,14 @@ class Decision(Contract):
         if self.tool == "meal_selection":
             return ChooseMethod(tool=self.tool)
         if self.tool == "none":
+            answer = self.answer.strip()
+            if not answer or (body and repeated(answer, body.message)):
+                if self.choices is None:
+                    raise harness.ProviderError("incomplete")
+                answer = "둘 중에 어떤 쪽이 더 끌리세요?"
             return Reply(
                 tool=self.tool,
-                response=harness.Advice(
-                    answer=self.answer or self.request, choices=self.choices
-                ),
+                response=harness.Advice(answer=answer, choices=self.choices),
             )
         if self.tool in ("cook", "delivery", "clear_fridge"):
             method = self.tool
@@ -157,7 +168,7 @@ SYSTEM = """한국어 1인 가구 생활 도우미. current와 시간순 history
 먼저 request에 현재 사용자가 원하는 결과를 한 문장으로 복원한다. 그 결과를 만드는 최종 작업을 tool로 고른다. 작업에 필요한 중간 조회는 서버가 자동으로 한다.
 예를 들어 냉장고를 살펴본 뒤 음식을 주문할까 고민한다면 delivery, 이어서 음식 종류만 지정해도 delivery다. 배달 추천에 get_budget을 직접 고르지 않는다. 외식이나 배달을 그만두고 직접 만들겠다고 하면 cook이다.
 이전에 결정한 것을 물으면 none으로 selected를 찾아 이름을 답한다. 새 추천을 하지 않는다.
-none이면 answer에 실제 한국어 답변을 반드시 작성한다. 어디부터 할지 묻거나 추천을 원하면 choices에 두 대안을 채운다. 다른 작업은 answer="", choices=null. 쓰지 않는 필드는 빈 문자열, 빈 배열, false, 숫자는 null이다.
+none이면 answer에 질문에 대한 실제 답을 한국어로 쓴다. 질문이나 request를 복사하거나 바꿔 말하지 않는다. 정보가 부족하면 필요한 정보 한 가지를 구체적으로 물어본다. 어디부터 할지 묻거나 추천을 원하면 choices에 두 대안을 채운다. 다른 작업은 answer="", choices=null. 쓰지 않는 필드는 빈 문자열, 빈 배열, false, 숫자는 null이다.
 none: 일상 대화, 취소, 주문 방법, 설명, 일반 비교·추천, 불명확한 질문은 직접 답한다. 비교·추천은 choices 두 가지와 각각 구체적 실행법(detail), 그 외 choices=null. 확인 없는 재고 변경, 주문, 실시간 날씨, 가게 조회는 지원하지 않는다. 수행했다고 말하지 않는다.
 get_inventory: 현재 보유 재료 조회. get_budget: 이번 주 식비/잔액 조회만. 다른 기간은 none으로 한계를 설명. get_monthly_foods: 이달 제철 식재료 목록.
 먼저 cooking_quote에 현재 발화에서 직접 만들어 먹거나 레시피를 추천받으려는 의도가 드러나는 구절을 원문 그대로 복사한다. 해당하지 않으면 빈 문자열이다. 재료 이름만, 조리 거부, 안전·보관 질문, 주문 요청은 근거가 아니다.

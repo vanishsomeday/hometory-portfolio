@@ -56,6 +56,7 @@ enum StockPlanner {
       var row = StockRow(
         kind: input.kind, name: input.name, unit: input.unit, location: input.location,
         quantity: input.quantity, expiry_date: input.expiry_date)
+      if input.kind == "add" { row.unit = IngredientUnit.review(input.name, input.unit) ?? "" }
       if input.kind == "use",
         let match = stock.first(where: { $0.name == input.name && $0.unit == input.unit })
           ?? stock.first(where: { $0.name == input.name })

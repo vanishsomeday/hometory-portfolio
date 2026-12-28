@@ -1,0 +1,89 @@
+import asyncio
+import json
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from app import answer_stream, chat, dialogue, harness
+
+
+def data(content="", finish=None):
+    return (
+        "data: "
+        + json.dumps(
+            {"choices": [{"delta": {"content": content}, "finish_reason": finish}]}
+        )
+        + "\n\n"
+    )
+
+
+def test_progress_before_final_and_usage(monkeypatch):
+    async def run():
+        q = asyncio.Queue()
+        usage = {}
+        body = harness.Input(message="인사해 줘", request_id=uuid4())
+        obj = dict(
+            request="internal",
+            cooking_quote="",
+            method_change_quote="",
+            tool="none",
+            related_turns=[],
+            exclude_previous=False,
+            use_recipe_sources=False,
+            total_minutes=None,
+            interval_minutes=None,
+            origin="",
+            topics=[],
+            explain=False,
+            answer='안녕 "토리"\n반가워요',
+            choices=None,
+        )
+        raw = json.dumps(obj, ensure_ascii=False)
+        pos = raw.index("안녕") + 2
+
+        class Packets(httpx.AsyncByteStream):
+            async def __aiter__(self):
+                yield data(raw[:pos]).encode()
+                assert "event: plan" in q.get_nowait()
+                first = q.get_nowait()
+                assert (
+                    "event: text_delta" in first
+                    and "안녕" in first
+                    and "internal" not in first
+                )
+                yield data(raw[pos:], "stop").encode()
+                yield b'data: {"choices":[],"usage":{"completion_tokens":9}}\n\ndata: [DONE]\n\n'
+
+        def handle(req):
+            assert json.loads(req.content)["stream"] is True
+            return httpx.Response(
+                200, headers={"content-type": "text/event-stream"}, stream=Packets()
+            )
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client)
+        monkeypatch.setenv("OPENAI_API_KEY", "mock")
+        result = await chat.respond(body, None, q, usage)
+        assert result.message == obj["answer"]
+        assert usage["completion_tokens"] == 9
+        assert (
+            json.loads(q.get_nowait().split("data: ")[1])["text"] == obj["answer"][2:]
+        )
+        assert q.empty() and answer_stream.sink.get() is None
+
+    asyncio.run(run())
+
+
+def test_truncated_or_private():
+    assert not answer_stream.visible_prefix(
+        '{"tool":"search_guides","answer":"unchecked'
+    )
+    assert not answer_stream.visible_prefix('{"request":"hidden')
+    response = httpx.Response(
+        200, text=data('{"tool":"none","answer":"hi"}') + "data: [DONE]\n\n"
+    )
+    with pytest.raises(ValueError, match="incomplete"):
+        asyncio.run(
+            answer_stream.read_decision(response, dialogue.Decision, lambda _: None)
+        )
