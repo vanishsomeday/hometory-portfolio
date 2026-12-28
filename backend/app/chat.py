@@ -141,7 +141,7 @@ async def respond(body, ctx, q, usage):
             message=f"왕복 {action.minutes}분 안에 돌아올 수 있는 동네 산책길을 찾아볼게요. 출발지를 확인해 주세요.",
         )
     if isinstance(action, dialogue.Guide):
-        sources = await guides.retrieve(ctx, guides.query(action.topics))
+        sources = await guides.evidence(ctx, action.topics, action.question, usage)
         if not sources or not action.explain:
             return guides.guide_card(sources)
         text = ""
@@ -152,8 +152,8 @@ async def respond(body, ctx, q, usage):
                 count_usage(usage, value)
             elif name == "text_delta":
                 text += value
-                q.put_nowait(event(name, {"text": value}))
-        return harness.Card(type="guide", message=text.strip(), sources=sources)
+        # Never stream unchecked citations to either client.
+        return guides.checked_answer(text, sources)
     if isinstance(action, dialogue.Schedule):
         slots = dialogue.time_slots(action.minutes, action.interval)
         if not slots:

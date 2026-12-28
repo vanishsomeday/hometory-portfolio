@@ -1,6 +1,7 @@
 """Bounded Korean household retrieval. Only public, normalized concepts are cached."""
 
 import json
+import re
 import time
 from collections import OrderedDict
 from typing import Literal, get_args
@@ -9,6 +10,7 @@ from urllib.parse import urlparse
 from fastapi import HTTPException
 
 from .bridge import bridge
+from .guide_index import rank
 from .harness import Card
 
 # Order matches the eight coordinates of home_ko_v1.
@@ -63,13 +65,27 @@ async def retrieve(ctx, query):
     sources = result["sources"][:2]
     for source in sources:
         url = urlparse(source["url"])
-        if url.scheme != "https" or url.hostname not in HOSTS or not source["excerpt"]:
+        if (
+            url.scheme != "https"
+            or url.hostname not in HOSTS
+            or url.username is not None
+            or not source["excerpt"].strip()
+        ):
             raise HTTPException(503, "invalid_source")
     if sources:
         cache[query] = (now + 300, sources)
         if len(cache) > 128:
             cache.popitem(last=False)
     return sources
+
+
+async def evidence(ctx, topics, question, usage):
+    if not topics:
+        return []
+    groups = {}
+    for topic in dict.fromkeys(topics):
+        groups[topic] = await retrieve(ctx, query([topic]))
+    return await rank(question, groups, usage)
 
 
 def guide_card(sources):
@@ -81,7 +97,7 @@ def guide_card(sources):
         )
     return Card(
         type="guide",
-        message="\n\n".join(x["excerpt"] for x in sources),
+        message="\n\n".join(f"[{i}] {x['excerpt']}" for i, x in enumerate(sources, 1)),
         sources=sources,
     )
 
@@ -91,3 +107,28 @@ def grounded(message, sources):
         {"question": message, "evidence": [s["excerpt"] for s in sources]},
         ensure_ascii=False,
     )
+
+
+def checked_answer(text, sources):
+    """Citations and numeric claims are checked before display, not after streaming."""
+    if text.strip() == "UNKNOWN" or not sources:
+        return guide_card([])
+    seen = set()
+    for line in text.strip().splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r"\[([1-9])\]\s+([^\[\]]+)", line.strip())
+        if not match or "://" in line or "www." in line:
+            return guide_card(sources)
+        index = int(match[1]) - 1
+        if index >= len(sources):
+            return guide_card(sources)
+        numbers = r"\d+(?:[.]\d+)?(?:시간|분|초|일|회|도|%|℃|°C)?"
+        if set(re.findall(numbers, match[2])) - set(
+            re.findall(numbers, sources[index]["excerpt"])
+        ):
+            return guide_card(sources)
+        seen.add(index)
+    if len(seen) != len(sources):
+        return guide_card(sources)
+    return Card(type="guide", message=text.strip(), sources=sources)

@@ -45,7 +45,7 @@ def test_guides_cache_and_chat(monkeypatch):
     async def model(message, *, guide):
         assert guide and json.loads(message)["evidence"] == ["근거 문단"]
         yield "kind", "chat"
-        yield "text_delta", "답변"
+        yield "text_delta", "[1] 답변"
 
     uid = str(uuid4())
 
@@ -102,8 +102,8 @@ def test_guides_cache_and_chat(monkeypatch):
 
             assert (await ask("결로 예방법"))["sources"] == [SOURCE]
             assert len(rows) == 1
-            assert (await ask("결로 예방법"))["message"] == SOURCE["excerpt"]
-            assert (await ask("결로 어떻게 예방해?"))["message"] == "답변"
+            assert (await ask("결로 예방법"))["message"] == "[1] " + SOURCE["excerpt"]
+            assert (await ask("결로 어떻게 예방해?"))["message"] == "[1] 답변"
             assert len(calls) == 1 and "예방법" not in json.dumps(
                 calls, ensure_ascii=False
             )

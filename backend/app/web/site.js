@@ -386,7 +386,17 @@ function answer(card, text, b) {
         location.hash = "walk";
       }),
     );
-  for (const s of card.sources) link(b, s.title || "출처", s.url);
+  for (const [i, s] of card.sources.entries()) {
+    if (card.type !== "guide") {
+      link(b, s.title || "출처", s.url);
+      continue;
+    }
+    const evidence = el("details");
+    evidence.append(el("summary", `[${i + 1}] ${s.title} · ${s.publisher}`));
+    evidence.append(el("p", s.excerpt));
+    link(evidence, "원문 열기", s.url);
+    b.append(evidence);
+  }
   const detail = el("div");
   for (const x of options)
     b.append(

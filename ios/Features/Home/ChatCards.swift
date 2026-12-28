@@ -195,9 +195,9 @@ struct GuideSources: View {
           .contentShape(Rectangle())
       }.buttonStyle(.plain).accessibilityValue(expanded ? "펼쳐짐" : "접힘")
       if expanded {
-        ForEach(sources) { source in
+        ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
           Divider()
-          Text(source.publisher).font(.caption.bold()).foregroundStyle(.secondary)
+          Text("[\(index + 1)] " + source.publisher).font(.caption.bold()).foregroundStyle(.secondary)
           Text(source.title).font(.subheadline.bold())
           Text(source.excerpt).font(.subheadline).lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

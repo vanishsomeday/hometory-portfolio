@@ -49,7 +49,11 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 ## 근거와 도구
 
-POST /chat은 생활 안내에 type=guide를 사용한다. sources 배열은 검색 결과 최대 2개로 구성된다. 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. excerpt는 기관 문서의 한국어 요약이다. 생성 작업은 답변과 출처를 같은 작업 결과에 보관한다. 간단한 자료 조회는 GPT가 주제를 고른 뒤 추가 생성 없이 근거를 표시한다. 근거가 부족하면 needs_input으로 추가 정보를 요청한다.
+POST /chat은 생활 안내에 type=guide를 사용한다. sources는 단일 주제에서 최대 2개, 복합 질문에서 주제당 최대 1개씩 총 8개까지 반환한다. 답변의 [n]은 배열의 n번째 근거다. 생성문은 전송 전에 인용 번호와 수치, 출처 누락 등을 검사하고 실패하면 번호를 붙인 근거 요약으로 대체한다. 문장의 의미 일치까지 보장하지 않는다.
+
+서버는 기본적으로 로컬 TF-IDF와 LSA를 사용한다. GUIDE_EMBEDDING_MODEL=text-embedding-3-small 설정과 OPENAI_API_KEY가 함께 있을 때만 별도 과금될 수 있는 임베딩 요청을 사용한다. 오류 시 로컬 검색으로 복귀한다.
+
+sources의 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. excerpt는 기관 문서의 한국어 요약이다. 생성 작업은 답변과 출처를 같은 작업 결과에 보관한다. 간단한 자료 조회는 GPT가 주제를 고른 뒤 추가 생성 없이 근거를 표시한다. 근거가 부족하면 needs_input으로 추가 정보를 요청한다.
 
 서버가 get_inventory, get_budget, search_guides와 아래 외부 조회 도구 네 개를 stdio로 호출한다. 사용자 인증 후 공통 지식의 태그와 주제 가중치에 한해 최대 128개 검색 결과를 5분간 재사용한다. 요청 원문과 개인 데이터는 검색 캐시에 넣지 않는다. 일반 조회의 도구 연결 오류는 503을 반환한다. 채팅 스트림 시작 후 도구 오류는 error 이벤트로 반환한다. 거래, 사용량 차감, 취향 저장은 기존 경로를 유지한다.
 
