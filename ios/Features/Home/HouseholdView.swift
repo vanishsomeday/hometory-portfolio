@@ -338,43 +338,18 @@ struct HouseholdView: View {
             Button {
               lot = x
             } label: {
-              let urgent = (x.days_left ?? Int.max) <= 3
-              VStack(alignment: .leading, spacing: 8) {
-                VStack(spacing: 3) {
-                  if let hint = x.dateHint {
-                    Text(hint).font(.footnote.bold()).foregroundStyle(
-                      urgent ? Color.inkOrange : Color.noteInk
-                    )
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(urgent ? Color.apricot.opacity(0.24) : Color.white, in: Capsule())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                  }
-                  if page == .home && ["두부", "계란", "달걀"].contains(x.name) {
-                    Color.clear.frame(height: 76).overlay {
-                      Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
-                    }.clipped()
-                  } else {
-                    IngredientArt(name: x.name, size: 52)
-                  }
-                }.padding(4).frame(maxWidth: .infinity, minHeight: 84)
-                  .background(Color.paper).clipShape(RoundedRectangle(cornerRadius: 9))
-                Text(x.name).font(.body.bold()).fixedSize(horizontal: false, vertical: true)
-                  .padding(.horizontal, 6)
-                ViewThatFits(in: .horizontal) {
-                  HStack {
-                    StockQuantity(model: model, item: x).font(.title3.bold()).fixedSize()
-                    Spacer(minLength: 4)
-                    Text(x.location ?? "").font(.footnote).fixedSize()
-                  }
-                  VStack(alignment: .leading) {
-                    StockQuantity(model: model, item: x).font(.headline)
-                    Text(x.location ?? "").font(.footnote)
-                  }
-                }.padding(.horizontal, 6).padding(.bottom, 7)
-              }.padding(6).background(
-                urgent ? Color.apricot.opacity(0.22) : .clear,
-                in: RoundedRectangle(cornerRadius: 12)
-              ).raised()
+              StockCard(
+                name: x.name, days: x.days_left,
+                deadline: x.expiry_type == "check" ? "확인일" : x.estimated == true ? "추정 기한" : "소비기한"
+              ) {
+                if page == .home && ["두부", "계란", "달걀"].contains(x.name) {
+                  Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
+                } else {
+                  IngredientArt(name: x.name, size: 52)
+                }
+              } quantity: {
+                StockQuantity(model: model, item: x)
+              }
             }
           }
         }
