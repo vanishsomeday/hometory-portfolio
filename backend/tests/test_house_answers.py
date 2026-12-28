@@ -237,3 +237,10 @@ def test_quantity_preview_complete_or_none():
         "나 우울해서 우유 한 팩 샀어",
     ):
         assert ask(text) is None
+
+
+def test_nearby_walk_opens_route_picker():
+    c = ask("이사 온 지 얼마 안 돼서 동네를 잘 모르는데 잠깐 걸을 만한 데 있어?")
+    assert c.type == "walk" and c.data["origin"] == "" and c.state == "needs_input"
+    assert "몇 분" in c.message
+    assert ask("서울숲역에서 주변 20분 산책길 추천해 줘") is None

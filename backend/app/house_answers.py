@@ -109,6 +109,17 @@ async def resolve(message, ctx):
             "chat",
             "저장 결과를 확인하지 못한 기록은 저장됐다고 말씀드릴 수 없어요. 실제 내역을 함께 확인해 볼까요?",
         )
+    if (
+        re.search("동네|근처|주변|이사", q)
+        and re.search("걸을만|걷기좋|산책할만|산책길추천", q)
+        and not re.search("에서|분|시간|출발|말고|싫|걸으면안|걷기힘", q)
+    ):
+        return Card(
+            type="walk",
+            state="needs_input",
+            message="어디서 출발하고 몇 분 정도 걷고 싶으세요? 가까운 역이나 공원을 입력하고 왕복 시간을 골라 주세요.",
+            data={"origin": "", "minutes": 30},
+        )
     amounts = stock_proposals.quantities(message)
     if amounts:
         return amounts
