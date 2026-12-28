@@ -275,6 +275,14 @@ struct TeamAPI {
       case "component":
         let card = try JSONDecoder().decode(Card.self, from: raw)
         guard card.version == 1 else { throw APIError.invalid }
+        if card.type == "chat", let question = body["message"] {
+          let ignored = CharacterSet.whitespacesAndNewlines.union(
+            CharacterSet(charactersIn: "?!。！？."))
+          let reply = card.message.trimmingCharacters(in: ignored)
+          if reply.isEmpty || reply == question.trimmingCharacters(in: ignored) {
+            throw APIError.provider
+          }
+        }
         if received.isEmpty && card.type != "confirmation" {
           // Tool results are displayed only once the server has validated them.
           await delta(card.message)

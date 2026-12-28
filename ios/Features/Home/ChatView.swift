@@ -45,8 +45,8 @@ struct ChatView: View {
               if model.conversation.isEmpty && model.outgoing == nil && !model.busy {
                 VStack(spacing: 12) {
                   ToriPortrait()
-                  Text("안녕하세요! 저는 토리예요.").font(.title3.bold())
-                  Text("무엇이든 편하게 물어보세요.").foregroundStyle(Color.noteInk)
+                  Text("안녕하세요, 토리예요!").font(.title3.bold())
+                  Text("오늘 뭐 해 먹을지 같이 골라볼까요?").foregroundStyle(Color.noteInk)
                 }.frame(maxWidth: .infinity).padding(.vertical, 24)
               }
               ForEach(model.conversation) { turn in
@@ -77,7 +77,7 @@ struct ChatView: View {
                   Text(turn.reply.options.map(\.label).joined(separator: " · ")).foregroundStyle(
                     .secondary)
                 } else if turn.reply.data?.changes?.isEmpty != false {
-                  Text(turn.reply.message).font(
+                  Text(verbatim: turn.reply.message).foregroundStyle(Color.chagokBlack).font(
                     turn.reply.type == "meal_selection" ? .title3.bold() : .body
                   ).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                     .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
@@ -107,25 +107,35 @@ struct ChatView: View {
                   GuideSources(sources: sources)
                 }
               }
-              if let message = model.outgoing {
-                questionBubble(message.question).id(message.id)
+              if let message = model.outgoing,
+                !model.conversation.contains(where: { $0.id == message.id })
+              {
+                questionBubble(message.question).id("pending-" + message.id.uuidString)
                 if !model.busy && model.pending == nil {
-                  Button("다시 편집") {
-                    if let original = model.takeFailedQuestion() {
-                      text = original
-                      focus = true
+                  HStack(spacing: 24) {
+                    Button("다시 보내기") {
+                      if let original = model.takeFailedQuestion() {
+                        model.send(original, action: message.action)
+                      }
                     }
-                  }.disabled(!text.isEmpty)
+                    Button("다시 편집") {
+                      if let original = model.takeFailedQuestion() {
+                        text = original
+                        focus = true
+                      }
+                    }.disabled(!text.isEmpty)
+                  }.font(.subheadline.bold()).frame(minHeight: 44)
                 }
               }
               if model.busy && model.partial.isEmpty {
                 ProgressView(model.outgoing?.action == "cook" ? "요리 추천을 준비하고 있어요…" : "확인 중…")
               }
               if !model.partial.isEmpty {
-                Text(verbatim: model.partial).lineSpacing(5).fixedSize(
-                  horizontal: false, vertical: true
-                )
-                .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
+                Text(verbatim: model.partial).foregroundStyle(Color.chagokBlack).lineSpacing(5)
+                  .fixedSize(
+                    horizontal: false, vertical: true
+                  )
+                  .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
               }
               if let issue = model.issue { Text(issue).foregroundStyle(.red).font(.footnote) }
               if model.pending != nil && !model.busy {
@@ -246,8 +256,9 @@ struct ChatView: View {
   }
 
   private func questionBubble(_ question: String) -> some View {
-    Text(question).fontWeight(.medium).lineSpacing(4).padding(12)
-      .background(Color.apricot.opacity(0.22), in: RoundedRectangle(cornerRadius: 16))
+    Text(verbatim: question).foregroundStyle(Color.chagokBlack).fontWeight(.medium).lineSpacing(4)
+      .padding(12)
+      .background(Color.softApricot, in: RoundedRectangle(cornerRadius: 16))
       .frame(maxWidth: .infinity, alignment: .trailing)
       .textSelection(.enabled)
   }

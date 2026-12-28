@@ -1,11 +1,5 @@
 import SwiftUI
 
-extension Color {
-  static let paper = Color(red: 1, green: 249 / 255, blue: 246 / 255)
-  static let apricot = Color(red: 251 / 255, green: 148 / 255, blue: 80 / 255)
-  static let sky = Color(red: 115 / 255, green: 184 / 255, blue: 1)
-}
-
 extension View {
   func raised(_ radius: CGFloat = 12) -> some View {
     background(.white, in: RoundedRectangle(cornerRadius: radius)).shadow(
@@ -105,7 +99,7 @@ struct Tutorial: View {
       Spacer(minLength: 16)
       VStack(spacing: 10) {
         ForEach(
-          [["오늘 뭐 먹지?", "월세 납부일 잊지 않게 알려줘!"], ["자취 초보가 꼭 알아야 할 게 뭐야?", "냉장고 털이"]], id: \.self
+          [["오늘 뭐 먹지?", "월세 납부일 잊지 않게 알려줘!"], ["자취 초보가 꼭 알아야 할 게 뭐야?", "냉장고 털기"]], id: \.self
         ) { row in
           HStack(spacing: 8) {
             ForEach(row, id: \.self) { item in

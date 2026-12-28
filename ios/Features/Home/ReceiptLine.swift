@@ -71,3 +71,38 @@ extension ReceiptLine {
     return suggested
   }
 }
+
+// Also handles pending scans and journal suggestions created by older servers.
+enum IngredientUnit {
+  static func review(_ name: String?, _ unit: String?) -> String? {
+    let clean = (name ?? "").filter { !$0.isWhitespace }
+    let current = unit?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    guard current.isEmpty || current == "모" else { return current }
+    if clean != "순두부" && (clean.hasSuffix("두부") || ["도토리묵", "청포묵", "메밀묵", "묵"].contains(clean)) {
+      return "모"
+    }
+    switch clean {
+    case "우유", "흰우유", "저지방우유", "멸균우유", "두유", "순두부", "생크림", "주스", "딸기", "블루베리": return "팩"
+    case "계란", "달걀", "생계란", "생달걀", "유정란", "양파", "감자", "고구마", "당근", "오이", "애호박", "단호박", "호박", "무",
+      "토마토", "파프리카", "피망", "가지", "사과", "배", "귤", "오렌지", "키위", "레몬", "복숭아", "아보카도", "즉석밥", "햇반":
+      return "개"
+    case "대파", "쪽파", "부추", "시금치", "미나리", "열무": return "단"
+    case "깻잎": return "묶음"
+    case "배추", "알배추": return "포기"
+    case "양배추", "양상추", "수박", "멜론", "마늘": return "통"
+    case "라면", "소면", "국수", "콩나물", "숙주", "팽이버섯", "새송이버섯", "식빵", "만두", "냉동만두", "설탕", "밀가루": return "봉"
+    case "간장", "진간장", "국간장", "식초", "참기름", "들기름", "올리브유", "식용유", "생수": return "병"
+    case "참치캔", "옥수수캔": return "캔"
+    case "고등어", "생닭", "닭", "새우": return "마리"
+    case "바나나", "포도": return "송이"
+    default: return nil
+    }
+  }
+
+  static func display(_ name: String, _ unit: String, hint: String? = nil) -> String {
+    guard unit == "모" else { return unit }
+    let suggested = hint ?? review(name, unit) ?? ""
+    if suggested == unit { return unit }
+    return suggested.isEmpty ? " (단위 미확인)" : suggested + " (추정)"
+  }
+}

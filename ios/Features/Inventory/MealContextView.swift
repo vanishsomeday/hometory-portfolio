@@ -10,7 +10,7 @@ struct MealContextView: View {
       VStack(alignment: .leading, spacing: 8) {
         if let home {
           Text(
-            home.stock.map { $0.name + " " + $0.quantity.formatted() + $0.unit }.joined(
+            home.stock.map { $0.name + " " + $0.quantity.formatted() + $0.displayUnit }.joined(
               separator: " · "))
           Text("조리도구 · " + (home.preferences.tools ?? "미설정"))
           if let weekly = home.preferences.weekly {

@@ -32,7 +32,7 @@ struct HouseDrawer: View {
         Image(icon).resizable().scaledToFit().frame(width: size, height: size)
           .foregroundStyle(destructive ? Color.apricot : .black)
           .frame(width: 24)
-        Text(title).foregroundStyle(destructive ? Color.apricot : Color(white: 0.33))
+        Text(title).foregroundStyle(destructive ? Color.apricot : Color.clickButton)
       }.frame(maxWidth: .infinity, minHeight: bottom ? 50 : 54, alignment: .leading)
         .contentShape(Rectangle())
     }.disabled(destructive && busy)
@@ -43,7 +43,7 @@ struct HouseDrawer: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
           Button(action: close) {
-            Text("×").font(.system(size: 25)).foregroundStyle(Color(white: 0.33))
+            Text("×").font(.system(size: 25)).foregroundStyle(Color.clickButton)
               .frame(width: 44, height: 44).contentShape(Rectangle())
           }.accessibilityLabel("메뉴 닫기").frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.trailing, 5).padding(.top, 12)
@@ -71,9 +71,9 @@ struct HouseDrawer: View {
         }.padding(.bottom, 17).frame(minHeight: area.size.height)
       }.scrollBounceBehavior(.basedOnSize)
     }.font(.subheadline.weight(.semibold)).buttonStyle(.plain)
-      .frame(maxWidth: type.isAccessibilitySize ? 320 : 226)
-      .background(.white, in: UnevenRoundedRectangle(topLeadingRadius: 10, bottomLeadingRadius: 10))
-      .compositingGroup().shadow(color: .black.opacity(0.13), radius: 5)
+      .frame(width: type.isAccessibilitySize ? 300 : 226)
+      .background(.white, in: UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9))
+      .compositingGroup().shadow(color: Color(white: 87 / 255).opacity(0.25), radius: 5)
       .accessibilityAction(.escape, close)
   }
 }

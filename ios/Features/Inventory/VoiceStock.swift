@@ -58,8 +58,9 @@ struct VoiceStock: Encodable, Equatable {
     else { return nil }
     let unit = part(4).lowercased()
     let units = ["키로": "kg", "킬로그램": "kg", "그램": "g", "밀리리터": "ml", "리터": "L", "l": "L"]
+    guard let reviewed = IngredientUnit.review(name, units[unit] ?? unit) else { return nil }
     let result = VoiceStock(
-      name: name, quantity: numbers[part(3)] ?? part(3), unit: units[unit] ?? unit,
+      name: name, quantity: numbers[part(3)] ?? part(3), unit: reviewed,
       location: ["냉동실", "실온"].contains(part(1)) ? part(1) : "냉장고")
     return result.valid ? result : nil
   }

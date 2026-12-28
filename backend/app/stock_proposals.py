@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from . import food, harness
+from . import food, food_units, harness
 
 
 class Suggestion(food.Contract):
@@ -24,6 +24,9 @@ async def propose(message):
         Proposal,
     )
     items = [x.model_dump() for x in proposal.items if x.name.strip()][:30]
+    for item in items:
+        if item["kind"] == "add":
+            item["unit"] = food_units.suggestion(item["name"], item["unit"]) or ""
     if not items:
         return harness.card("chat", "추가하거나 사용한 재료와 양을 알려 주세요."), usage
     return harness.Card(

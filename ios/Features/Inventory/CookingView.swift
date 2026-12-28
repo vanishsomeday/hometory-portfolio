@@ -87,7 +87,8 @@ struct ProposalButton: View {
         Text("냉장노트 · 저장 전").font(.caption).foregroundStyle(.secondary)
         ForEach(items.indices, id: \.self) { index in
           let item = items[index]
-          let amount = item.quantity.map { $0.formatted() + item.unit } ?? "수량 미입력"
+          let unit = IngredientUnit.review(item.name, item.unit) ?? " (단위 확인)"
+          let amount = item.quantity.map { $0.formatted() + unit } ?? "수량 미입력"
           Text(item.name + " " + amount + (item.kind == "use" ? " 사용" : " 추가")).bold()
         }
       }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))

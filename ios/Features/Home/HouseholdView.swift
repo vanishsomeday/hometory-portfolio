@@ -4,7 +4,10 @@ struct HouseholdView: View {
   @ObservedObject var model: ChatModel
   @Binding var settings: Bool
   let logout: () -> Void
-  @AppStorage("chagok.intro.v1") private var introduced = false
+  private var introduced: Bool {
+    get { model.introComplete }
+    nonmutating set { model.setIntroComplete(newValue) }
+  }
   @State private var page = HousePage.home
   @State private var snapshot: FoodHome?
   @State private var issue = ""
@@ -278,18 +281,23 @@ struct HouseholdView: View {
     case .logout: logout()
     }
   }
-  @ViewBuilder private var drawer: some View {
-    Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { menu = false }
-      .accessibilityHidden(true)
-    HouseDrawer(name: model.displayName, busy: model.busy, close: { menu = false }) { action in
-      menu = false
-      if chat {
-        afterChat = action
-        chat = false
-      } else {
-        navigate(action)
-      }
-    }.transition(.move(edge: .trailing))
+  private var drawer: some View {
+    ZStack(alignment: .trailing) {
+      Color.chagokBlack.opacity(0.26).ignoresSafeArea()
+        .contentShape(Rectangle()).onTapGesture { withAnimation { menu = false } }
+        .accessibilityHidden(true).transition(.opacity)
+      HouseDrawer(
+        name: model.displayName, busy: model.busy, close: { withAnimation { menu = false } }
+      ) { action in
+        menu = false
+        if chat {
+          afterChat = action
+          chat = false
+        } else {
+          navigate(action)
+        }
+      }.transition(.move(edge: .trailing))
+    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
   }
 
   private var intro: some View {
@@ -299,8 +307,10 @@ struct HouseholdView: View {
           introduced = true
           page = .calendar
           reminder = .init(title: "월세 납부", category: "고정지출", date: Date())
+        } else if text == "냉장고 털기" {
+          if model.send(text, action: "clear_fridge") { open() }
         } else {
-          open(text == "냉장고 털이" ? "냉장고 재료로 뭐 해 먹을까?" : text, mic, keyboard: !mic)
+          open(text, mic, keyboard: !mic)
         }
       }, done: { withAnimation(.easeOut(duration: 0.2)) { menu = true } })
   }
@@ -391,7 +401,7 @@ struct HouseholdView: View {
               PantryArt(name: x.name, photo: photos[x.name], size: 52)
             } quantity: {
               if group.lots.count > 1 {
-                Text(group.id.unit == "보유분" ? "보유" : group.total.formatted() + group.id.unit)
+                Text(group.id.unit == "보유분" ? "보유" : group.total.formatted() + x.displayUnit)
               } else {
                 StockQuantity(model: model, item: x)
               }
@@ -447,9 +457,9 @@ struct HouseholdView: View {
         .font(.caption).foregroundStyle(.secondary)
       cards
       Button {
-        if model.send("냉털", action: "clear_fridge") { open() }
+        if model.send("냉장고 털기", action: "clear_fridge") { open() }
       } label: {
-        Label("냉털 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
+        Label("냉장고 털기 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
       }
       .disabled(model.busy || model.pending != nil || home.stock.isEmpty)
       HStack {
@@ -500,7 +510,7 @@ struct HouseholdView: View {
     } label: {
       Label("우리 동네 상권", systemImage: "map").houseAction(primary: false)
     }
-    MoveChecklist(model: model)
+    MoveChecklist(model: model, reminder: $reminder)
     NavigationLink {
       IssueDesk(model: model)
     } label: {
