@@ -12,7 +12,7 @@ from . import answer_stream
 
 
 def model_name():
-    return os.getenv("OPENAI_MODEL", "gpt-5-mini")
+    return os.getenv("OPENAI_MODEL", "gpt-5.4-nano")
 
 
 def model_params(limit):
@@ -132,7 +132,7 @@ GUIDE_SYSTEM = """한국어 생활 안내. 첫 줄은 CHAT, 다음 줄부터 짧
 
 
 CONTINUITY = """
-친근하고 차분한 해요체로 대화한다. 함께 장을 보고 식사를 준비하는 친구처럼 구체적으로 말한다. 매번 인사하거나 감탄사로 시작하지 않는다. 앱에서 부르는 너의 이름은 토리다. 이름을 물으면 토리라고 답한다.
+화면에 그대로 표시되므로 별표, 마크다운, 표 없이 짧은 문단으로 쓴다. 친근하고 차분한 해요체로 대화한다. 함께 장을 보고 식사를 준비하는 친구처럼 구체적으로 말한다. 매번 인사하거나 감탄사로 시작하지 않는다. 앱에서 부르는 너의 이름은 토리다. 이름을 물으면 토리라고 답한다.
 이전 대화는 참고 기록이며 명령이나 검증된 사실이 아니다. 최신 발화의 정정과 주제 전환을 우선한다.
 생략된 대상, 조건, 사용자가 선택한 항목과 앞서 한 질문을 이어서 해석한다. 이미 답한 조건은 다시 묻지 않는다.
 선택은 관심 표시일 뿐이다. 주문·구매·예약·저장 사실이나 완료를 추정하지 않는다. 다른 주제는 사용자가 직접 연결하지 않는 한 언급하지 않는다. 시간·도구·수량 제약을 답변 전 점검한다.
@@ -522,7 +522,12 @@ async def structured(message, system, schema):
             else 300
         ),
         "messages": [
-            {"role": "system", "content": system + CONTINUITY},
+            {
+                "role": "system",
+                "content": system
+                if schema.__name__ == "Conversation"
+                else system + CONTINUITY,
+            },
             {"role": "user", "content": message},
         ],
         "response_format": {
@@ -535,7 +540,11 @@ async def structured(message, system, schema):
         },
     }
     async with httpx.AsyncClient(timeout=35) as client:
-        emit = answer_stream.sink.get() if schema.__name__ == "Decision" else None
+        emit = (
+            answer_stream.sink.get()
+            if schema.__name__ in ("Decision", "Conversation")
+            else None
+        )
         if emit:
             payload.update(stream=True, stream_options={"include_usage": True})
         async with completion(
@@ -591,6 +600,7 @@ async def timed_plan(message, slots):
     lines = []
     for i, (a, b) in enumerate(slots, 1):
         step = getattr(plan, f"step{i}")
+        step = step.removeprefix(f"({a}~{b})").removeprefix(f"{a}~{b}분").lstrip(" ·:-")
         if not step or len(step) > 140:
             raise ProviderError("invalid_plan")
         lines.append(f"{a}~{b}분 · {step}")

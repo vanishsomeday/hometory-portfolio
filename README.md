@@ -104,7 +104,7 @@ Docker 빌드 컨텍스트는 `backend/`입니다. GitHub Actions의 Verify back
 
 ## 서버 구성
 
-[인증·채팅 API](docs/api.md)는 서버 환경변수 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 사용합니다. 모델 연결 시 `OPENAI_API_KEY`와 `OPENAI_MODEL`을 설정합니다. 기본 모델은 `gpt-5-mini`이며 추론 강도는 minimal입니다. 기존 `gpt-4.1-mini` 설정도 지원합니다. 서버 자동 테스트는 외부 계정과 모델을 호출하지 않습니다. Swift 세션 검사는 별도 시연 계정을 사용합니다. 스키마는 `supabase/migrations`에서 관리합니다. Render Free는 backend를 루트로 Dockerfile을 빌드하며 자동 배포는 꺼져 있습니다.
+[인증·채팅 API](docs/api.md)는 서버 환경변수 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 사용합니다. 모델 연결 시 `OPENAI_API_KEY`와 `OPENAI_MODEL`을 설정합니다. 기본 모델은 `gpt-5.4-nano`입니다. `gpt-5-mini`를 지정하면 추론 강도는 minimal입니다. 기존 `gpt-4.1-mini` 설정도 지원합니다. 서버 자동 테스트는 외부 계정과 모델을 호출하지 않습니다. Swift 세션 검사는 별도 시연 계정을 사용합니다. 스키마는 `supabase/migrations`에서 관리합니다. Render Free는 backend를 루트로 Dockerfile을 빌드하며 자동 배포는 꺼져 있습니다.
 
 ## 외부 조회
 

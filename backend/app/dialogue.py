@@ -78,6 +78,34 @@ def sharing_feelings(text):
     )
 
 
+class Conversation(Contract):
+    tool: Literal["none"]
+    answer: str
+
+
+def stock_report(message):
+    q = normalized(message)
+    if (
+        not q
+        or message.rstrip().endswith(("?", "？"))
+        or re.search(
+            r"세제|휴지|샴푸|화장품|안썼|안샀|않았|쓸까|살까|사면|쓰면|했다고|영수증|얼마|지출|원썼|구매예정|기록하지|쓰지|사용하지|사용안|빼지",
+            q,
+        )
+    ):
+        return False
+    if re.search(
+        r"(냉장고|냉장노트|재고).*(추가해|등록해|차감해|넣어줘)|add.*(fridge|inventory)",
+        q,
+    ):
+        return True
+    quantity = r"(\d+(?:\.\d+)?|한|두|세|네|반|½)(개|모|팩|알|판|병|캔|봉지|통|단|묶음|마리|장|kg|g|ml|리터|그램)"
+    return bool(
+        re.search(quantity, q)
+        and re.search(r"(썼|사용했|소진했|샀|구매했|먹었)(어|어요|다|습니다)?$", q)
+    )
+
+
 class Decision(Contract):
     # Resolve the user goal before choosing a capability.
     request: str
@@ -109,13 +137,6 @@ class Decision(Contract):
     choices: harness.AlternativePair | None
 
     def resolve(self, body=None):
-        if body and sharing_feelings(body.message):
-            answer = self.answer.strip() if self.tool == "none" else ""
-            if not answer or repeated(answer, body.message):
-                answer = "마음이 많이 가라앉았나 봐요. 오늘 무슨 일이 있었어요?"
-            return Reply(
-                tool="none", response=harness.Advice(answer=answer, choices=None)
-            )
         if self.tool == "stock_proposal":
             return StockProposal(tool=self.tool)
         # Ground the inferred cooking intent in this turn, even after a delivery thread.
@@ -221,6 +242,19 @@ def history(body):
 
 
 async def decide(body):
+    if body.message and sharing_feelings(body.message):
+        response, usage = await harness.structured(
+            body.message,
+            "사용자가 마음을 털어놓고 있어요. 한국어 존댓말로 감정을 자연스럽게 짚고, 원하면 이야기할 수 있도록 짧게 한 번만 물어보세요. 총 두 문장 이내. 메뉴, 구매, 과제, 정리, 선택지나 해결책을 제안하지 마세요. 기록이나 저장을 언급하지 마세요. 위험을 직접 호소하면 안전을 우선하세요.",
+            Conversation,
+        )
+        if not response.answer.strip() or repeated(response.answer, body.message):
+            raise harness.ProviderError("incomplete")
+        return Reply(
+            tool="none", response=harness.Advice(answer=response.answer, choices=None)
+        ), usage
+    if body.message and stock_report(body.message):
+        return StockProposal(tool="stock_proposal"), {}
     if body.seasonal_ingredient:
         return Meal(
             tool="cook",
@@ -229,7 +263,7 @@ async def decide(body):
             exclude_previous=False,
             use_recipe_sources=True,
         ), {}
-    if body.action == "clear_fridge":
+    if body.action == "clear_fridge" or normalized(body.message) == "냉장고털기":
         return Meal(
             tool="clear_fridge",
             request="냉장고 재료를 먼저 소진할 요리",
