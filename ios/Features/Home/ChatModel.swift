@@ -65,6 +65,13 @@ final class ChatModel: ObservableObject {
     var completedAt: Date?
   }
   @Published var reminders: [Reminder] = []
+  private var nameKey: String?
+  @Published private(set) var displayName = ""
+  func setDisplayName(_ value: String) {
+    guard let nameKey else { return }
+    displayName = String(value.prefix(16))
+    UserDefaults.standard.set(displayName, forKey: nameKey)
+  }
   private var journal: JournalStore?
   private func restoreJournal(_ token: String) {
     // Use sub only to partition local files after the server has issued the session.
@@ -80,6 +87,9 @@ final class ChatModel: ObservableObject {
     let path = URL.applicationSupportDirectory.appending(
       path: "\(store.host)-\(uid.uuidString).json")
     guard path != journal?.legacy else { return }
+    let key = "home.name." + store.host + "." + uid.uuidString
+    nameKey = key
+    displayName = UserDefaults.standard.string(forKey: key) ?? ""
     do {
       let store = JournalStore(legacy: path)
       let restored = try store.restore()
@@ -156,6 +166,8 @@ final class ChatModel: ObservableObject {
     outgoing = nil
     partial = ""
     lastOrigin = ""
+    nameKey = nil
+    displayName = ""
     journal = nil
     reminders = []
     firstTurn = 0

@@ -24,7 +24,7 @@ struct HouseholdView: View {
   @State private var typing = false
   @State private var loading = false
   @Environment(\.scenePhase) private var phase
-  private var today: Int { model.turns.filter { Calendar.current.isDateInToday($0.date) }.count }
+
   private var remaining: Int? {
     guard let home = snapshot, let weekly = home.preferences.weekly else { return nil }
     return weekly - home.spent
@@ -82,7 +82,11 @@ struct HouseholdView: View {
       } else {
         NavigationStack {
           VStack(spacing: 0) {
-            header.disabled(receiptBusy)
+            if page == .home {
+              Color.apricot.frame(height: 1).background(Color.apricot.ignoresSafeArea(edges: .top))
+            } else {
+              header.disabled(receiptBusy)
+            }
             if adding && page == .stock, let home = snapshot {
               ReceiptView(model: model, home: home, pending: home.pending, busyState: $receiptBusy)
               {
@@ -92,21 +96,28 @@ struct HouseholdView: View {
             } else {
               ScrollView {
                 VStack(alignment: .leading, spacing: page == .stock ? 13 : 20) {
-                  if !issue.isEmpty {
+                  if !issue.isEmpty && page != .home {
                     Button(issue + " · 다시 시도") { Task { await reload() } }.font(.footnote)
                       .foregroundStyle(.red)
                   }
                   switch page {
-                  case .home: dashboard
+                  case .home:
+                    dashboard
+                    if !issue.isEmpty {
+                      Button(issue + " · 다시 시도") { Task { await reload() } }.foregroundStyle(.red)
+                        .padding(.horizontal, 20)
+                    }
                   case .log: ToriHistory(model: model, detail: $detail, filter: $filter) { open() }
                   case .stock: inventory
                   case .wallet: wallet
                   case .calendar: calendar
                   }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(
-                  .top, page == .home ? 18 : 14
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(
+                  .horizontal, page == .home ? 0 : 20
+                ).padding(
+                  .top, page == .home ? 0 : 14
                 ).padding(.bottom, 24)
-              }.refreshable { await reload() }.id(page)
+              }.scrollDismissesKeyboard(.interactively).refreshable { await reload() }.id(page)
               if page == .log {
                 Button {
                   open("", true)
@@ -129,6 +140,9 @@ struct HouseholdView: View {
         _ in consumeVoiceRequest()
       }
       .task { await reload() }
+      .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+        Task { await reload() }
+      }
       .onChange(of: model.stockChange) { if lot == nil && !adding { Task { await reload() } } }
       .onChange(of: phase) {
         if phase == .active && !adding && !chat && panel == nil { Task { await reload() } }
@@ -234,26 +248,13 @@ struct HouseholdView: View {
       } label: {
         HStack(spacing: 6) {
           if adding { Image(systemName: "chevron.left").font(.subheadline) }
-          if page == .home {
-            Image("HouseMark").resizable().scaledToFit().frame(width: 66, height: 66).frame(
-              width: 39, height: 42
-            ).clipped()
-          } else {
-            Image(page == .log ? "LogIcon" : page == .stock ? "StockIcon" : page.icon).resizable()
-              .scaledToFit().frame(width: 24, height: 26)
-          }
+          Image(page == .log ? "LogIcon" : page == .stock ? "StockIcon" : page.icon).resizable()
+            .scaledToFit().frame(width: 24, height: 26)
           Text(page.rawValue).font(.system(size: 24, weight: .heavy, design: .rounded))
         }
       }.accessibilityHint("홈으로 돌아갑니다")
       Spacer()
       if loading { ProgressView() }
-      if page == .home {
-        Button {
-          notices = true
-        } label: {
-          Image(systemName: "bell").frame(width: 44, height: 44)
-        }.accessibilityLabel("알림 보기")
-      }
       Button {
         open()
       } label: {
@@ -266,90 +267,72 @@ struct HouseholdView: View {
       }.accessibilityLabel("계정과 서버")
     }.font(.title3).padding(.horizontal, 20).frame(height: 48)
   }
-  private func title(_ label: String, _ tab: HousePage, _ count: String = "") -> some View {
-    Button {
-      page = tab
-    } label: {
-      HStack {
-        Text(label).font(.headline)
-        Spacer()
-        Text(count).font(.caption).foregroundStyle(.secondary)
-        Image(systemName: "chevron.right").font(.caption2)
-      }.contentShape(Rectangle())
+  private var plan: HomePlan {
+    let calendar = Calendar.current
+    let today = calendar.startOfDay(for: Date())
+    let reminders = model.reminders.filter { !$0.done }.map { item in
+      let days =
+        calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: item.date)).day
+        ?? 0
+      let fixed = item.category == "고정지출"
+      return HomePlan.Task(
+        id: item.id, kind: fixed ? .wallet : .calendar, title: item.title,
+        subtitle: fixed ? "살림지갑" : "생활정보",
+        due:
+          "\(calendar.component(.month,from:item.date))/\(calendar.component(.day,from:item.date))",
+        days: days)
+    }
+    let foods = (snapshot?.stock ?? []).filter { $0.quantity > 0 }.map {
+      HomePlan.Food(
+        id: $0.id, name: $0.name, days: $0.days_left, estimated: $0.estimated == true,
+        checkOnly: $0.expiry_type == "check")
+    }
+    return HomePlan(foods: foods, reminders: reminders, remaining: remaining)
+  }
+  private func selectTask(_ task: HomePlan.Task) {
+    if task.isFood {
+      lot = snapshot?.stock.first { $0.id == task.id }
+    } else {
+      reminder = model.reminders.first { $0.id == task.id }
     }
   }
   private var dashboard: some View {
-    let name = snapshot?.stock.filter { ($0.days_left ?? 0) >= 0 }.min {
-      ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max)
-    }?.name
-    return VStack(alignment: .leading, spacing: 21) {
-      Button {
-        open(name.map { "\($0)로 뭐 해 먹을까?" } ?? "오늘 뭐 먹지?")
-      } label: {
-        AskBanner(ingredient: name)
-      }
-      TodayView(stock: snapshot?.stock ?? [], reminders: model.reminders) { page = $0 }
-      VStack(spacing: 10) {
-        title("냉장노트", .stock, snapshot.map { "재료 \(Set($0.stock.map(\.name)).count)종" } ?? "")
-        cards
-      }
-      HStack(spacing: 0) {
-        summary(.wallet, remaining.map { "\($0.formatted())원" } ?? "예산 설정", "이번 주 남은 식비")
-        summary(.log, "오늘 \(today)건", "대화 기록")
-      }.background(.white, in: RoundedRectangle(cornerRadius: 10))
-      title("생활달력", .calendar)
-      ReminderList(model: model, reminder: $reminder, limit: 3)
-    }
-  }
-  private func summary(_ tab: HousePage, _ value: String, _ caption: String) -> some View {
-    Button {
-      page = tab
-    } label: {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack {
-          Text(tab.rawValue)
-          Spacer()
-          Image(systemName: "chevron.right").font(.caption2)
-        }.font(.subheadline.bold()).foregroundStyle(Color(red: 0.13, green: 0.39, blue: 0.64))
-        Text(value).font(.system(size: 19, weight: .bold)).minimumScaleFactor(0.7).lineLimit(1)
-        Text(caption).font(.caption).foregroundStyle(.secondary)
-      }.padding(14).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-    }
+    HomeDashboard(
+      plan: plan, name: model.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+      budget: snapshot?.preferences.weekly, spent: snapshot?.spent ?? 0,
+      settings: { settings = true }, notices: { notices = true }, select: selectTask,
+      navigate: { page = $0 },
+      send: { question in
+        if model.outgoing == nil && model.send(question) {
+          open()
+        } else {
+          open(question, keyboard: true)
+        }
+      }, voice: { open("", true) })
   }
   @ViewBuilder private var cards: some View {
-    if let home = snapshot {
-      if home.stock.isEmpty {
-        if page == .home {
+    if let home = snapshot, !home.stock.isEmpty {
+      let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
+      LazyVGrid(
+        columns: Array(
+          repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
+        spacing: 10
+      ) {
+        ForEach(sorted) { x in
           Button {
-            page = .stock
-            adding = true
+            lot = x
           } label: {
-            Text("첫 재료 등록하기").houseAction()
-          }
-        }
-      } else {
-        let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
-        LazyVGrid(
-          columns: Array(
-            repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
-          spacing: 10
-        ) {
-          ForEach(Array(sorted.prefix(page == .home ? 2 : home.stock.count))) { x in
-            Button {
-              lot = x
-            } label: {
-              StockCard(
-                name: x.name, days: x.days_left,
-                deadline: x.expiry_type == "check" ? "확인일" : x.estimated == true ? "추정 기한" : "소비기한"
-              ) {
-                if page == .home && ["두부", "계란", "달걀"].contains(x.name) {
-                  Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
-                } else {
-                  IngredientArt(name: x.name, size: 52)
-                }
-              } quantity: {
-                StockQuantity(model: model, item: x)
+            StockCard(
+              name: x.name, days: x.days_left,
+              deadline: x.expiry_type == "check" ? "확인일" : x.estimated == true ? "추정 기한" : "소비기한"
+            ) {
+              if ["두부", "계란", "달걀"].contains(x.name) {
+                Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
+              } else {
+                IngredientArt(name: x.name, size: 52)
               }
+            } quantity: {
+              StockQuantity(model: model, item: x)
             }
           }
         }
@@ -414,6 +397,10 @@ struct HouseholdView: View {
     }
   }
   @ViewBuilder private var calendar: some View {
+    let deadlines = plan.tasks.filter(\.isFood)
+    if !deadlines.isEmpty {
+      TodayView(items: deadlines, title: "냉장노트 자동 일정", select: selectTask)
+    }
     Button {
       addReminder()
     } label: {

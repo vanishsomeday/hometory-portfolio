@@ -1,34 +1,51 @@
 import SwiftUI
 
 struct TodayView: View {
-  let stock: [FoodHome.Stock]
-  let reminders: [ChatModel.Reminder]
-  let select: (HousePage) -> Void
+  let items: [HomePlan.Task]
+  var title = "오늘 챙길 것"
+  let select: (HomePlan.Task) -> Void
+  @State private var expanded = false
   var body: some View {
-    let foods = stock.filter { ($0.days_left ?? 4) <= 3 }.sorted {
-      ($0.days_left ?? 4) < ($1.days_left ?? 4)
-    }
-    let tasks = reminders.filter {
-      !$0.done && $0.date < Calendar.current.startOfDay(for: Date()).addingTimeInterval(86400)
-    }.sorted { $0.date < $1.date }
-    if !foods.isEmpty || !tasks.isEmpty {
-      VStack(alignment: .leading, spacing: 12) {
-        Text("오늘 챙길 것 · \(foods.count+tasks.count)건").font(.headline)
-        ForEach(foods) { food in
-          Button {
-            select(.stock)
-          } label: {
-            LabeledContent(food.name, value: food.dateHint ?? "기한 확인").frame(minHeight: 44)
-          }
+    VStack(spacing: 0) {
+      HStack {
+        Text(title).font(.headline)
+        Spacer()
+        Button {
+          expanded.toggle()
+        } label: {
+          Text((items.count > 3 ? (expanded ? "접기  " : "전체 보기  ") : "") + "\(items.count)개")
+            .font(.footnote).foregroundStyle(.secondary).frame(minHeight: 44)
+        }.disabled(items.count <= 3)
+      }
+      if items.isEmpty {
+        Text("지금 챙길 일이 없어요.").font(.subheadline).foregroundStyle(.secondary).frame(minHeight: 58)
+      }
+      ForEach(Array(items.prefix(expanded ? items.count : 3))) { item in
+        Button {
+          select(item)
+        } label: {
+          HStack(spacing: 12) {
+            Image(
+              item.isFood ? "DiaryFridge" : item.kind == .wallet ? "DiaryAcorn" : "DiaryCalendar"
+            )
+            .resizable().scaledToFit().frame(width: 18, height: 18).frame(width: 38, height: 38)
+            .background(
+              item.isFood
+                ? Color(red: 1, green: 0.88, blue: 0.8) : Color(red: 0.88, green: 0.94, blue: 1),
+              in: Circle())
+            VStack(alignment: .leading, spacing: 3) {
+              Text(item.title).font(.subheadline.bold())
+              Text(item.subtitle).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Text(item.due).font(.subheadline.bold()).foregroundStyle(
+              item.days <= 1 ? Color.inkOrange : Color.primary)
+          }.frame(minHeight: 58).contentShape(Rectangle())
         }
-        ForEach(tasks) { task in
-          Button {
-            select(.calendar)
-          } label: {
-            LabeledContent(task.title, value: task.category).frame(minHeight: 44)
-          }
+        if item.id != items.prefix(expanded ? items.count : 3).last?.id {
+          Divider().padding(.leading, 50)
         }
-      }.padding().raised()
+      }
     }
   }
 }
