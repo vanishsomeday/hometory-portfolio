@@ -8,6 +8,21 @@ from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
 from . import answer_stream
 
+
+def model_name():
+    return os.getenv("OPENAI_MODEL", "gpt-5-mini")
+
+
+def model_params(limit):
+    model = model_name()
+    options = {"model": model, "max_completion_tokens": limit}
+    if model in ("gpt-5", "gpt-5-mini", "gpt-5-nano") or model.startswith(
+        "gpt-5-mini-"
+    ):
+        options.update(reasoning_effort="minimal", max_completion_tokens=limit + 512)
+    return options
+
+
 ActionID = Literal["cook", "delivery", "clear_fridge"]
 Kind = Literal[
     "chat",
@@ -128,7 +143,6 @@ async def generate(message: str, *, guide: bool = False):
     if not key:
         raise ProviderError("model_unconfigured")
     params = {
-        "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
         "store": False,
         "messages": [
             {
@@ -137,7 +151,7 @@ async def generate(message: str, *, guide: bool = False):
             },
             {"role": "user", "content": message},
         ],
-        "max_completion_tokens": 300,
+        **model_params(300),
         "stream": True,
         "stream_options": {"include_usage": True},
     }
@@ -430,13 +444,14 @@ CHOICE_SYSTEM = """사용자의 목적을 판단해 한국어로 응답한다. �
 
 async def structured(message, system, schema):
     payload = {
-        "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
         "store": False,
-        "max_completion_tokens": 1500
-        if schema is RecipeMenu
-        else 700
-        if schema is DeliveryPool or schema.__name__ in ("TimedPlan", "Decision")
-        else 300,
+        **model_params(
+            1500
+            if schema is RecipeMenu
+            else 700
+            if schema is DeliveryPool or schema.__name__ in ("TimedPlan", "Decision")
+            else 300
+        ),
         "messages": [
             {"role": "system", "content": system + CONTINUITY},
             {"role": "user", "content": message},

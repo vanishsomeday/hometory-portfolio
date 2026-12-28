@@ -4,6 +4,7 @@ struct ChatView: View {
   @ObservedObject var model: ChatModel
   @FocusState private var focus: Bool
   @State private var text = ""
+  @State private var receiptTurn: ChatModel.Turn?
   @State private var panel: FoodPanel?
   let settingsOpen: Bool
   @State private var recording = false
@@ -82,6 +83,11 @@ struct ChatView: View {
                   ).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                     .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
                     .textSelection(.enabled)
+                }
+                if turn.reply.type == "receipt" {
+                  Button(turn.reply.data?.expense == nil ? "영수증 등록" : "지출 확인 및 수정") {
+                    receiptTurn = turn
+                  }.houseAction()
                 }
                 ProposalButton(model: model, turn: turn)
                 if turn.id == model.conversation.last?.id {
@@ -228,6 +234,9 @@ struct ChatView: View {
           model.recordWalk(summary, minutes: minutes, origin: origin, id: turn.id)
         }.toolbar { Button("닫기") { walk = nil } }
       }.presentationDetents([.large])
+    }
+    .sheet(item: $receiptTurn) { turn in
+      FoodView(model: model, initial: .receipt, expense: turn.reply.data?.expense, request: turn.id)
     }
     .sheet(item: $panel) { page in
       FoodView(model: model, initial: page)

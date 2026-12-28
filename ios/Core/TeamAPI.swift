@@ -63,7 +63,14 @@ struct Card: Codable, Identifiable {
     let recipe: Recipe?
     let detail: String?
   }
+  struct ExpenseDraft: Codable {
+    let day, name: String
+    let amount: Int
+    let food: Bool
+  }
   struct Details: Codable {
+    var expense: ExpenseDraft? = nil
+    var lookup, start, end: String?
     var priority: [String]? = nil
     var changes: [StockSuggestion]? = nil
     var constraints: [String]? = nil
@@ -87,7 +94,8 @@ struct Card: Codable, Identifiable {
       guard let parsed = URL(string: url), parsed.scheme == "https", parsed.user == nil,
         parsed.password == nil,
         let host = parsed.host,
-        ["www.kca.go.kr", "www.foodsafetykorea.go.kr", "www.foodsafety.gov", "www.epa.gov"]
+        ["www.kca.go.kr", "www.foodsafetykorea.go.kr", "www.foodsafety.gov", "www.epa.gov",
+         "www.cdc.gov", "ask.fsis.usda.gov", "www.lg.com", "www.easylaw.go.kr", "www.myhome.go.kr"]
           .contains(host)
       else { return nil }
       return parsed

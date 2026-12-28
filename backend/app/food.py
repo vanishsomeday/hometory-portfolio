@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 import time
+from collections import defaultdict
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -280,10 +282,9 @@ async def recognize(jpeg, prompt=PROMPT, schema=Scan):
             "https://api.openai.com/v1/chat/completions",
             headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
             json={
-                "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
                 "store": False,
                 "response_format": {"type": "json_object"},
-                "max_completion_tokens": 2400,
+                **harness.model_params(2400),
                 "messages": [
                     {"role": "system", "content": prompt},
                     {
@@ -346,7 +347,7 @@ async def process(uid, token, key, jpeg):
                     "user_id": str(uid),
                     "job_id": r.json()[0]["id"],
                     "provider": "openai",
-                    "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+                    "model": harness.model_name(),
                     "input_tokens": usage.get("prompt_tokens"),
                     "output_tokens": usage.get("completion_tokens"),
                     "latency_ms": int((time.monotonic() - started) * 1000),
@@ -454,11 +455,18 @@ def direct(message, data):
     from .harness import card
 
     if message in ("재고", "냉장고"):
-        lines = [
-            s["name"]
-            + (" · 보유" if s["unit"] == "보유분" else f" · {s['quantity']}{s['unit']}")
-            for s in data["stock"]
-        ]
+        counts = defaultdict(Decimal)
+        for row in data["stock"]:
+            name = row["name"].strip()
+            counts[("계란" if name == "달걀" else name, row["unit"].strip())] += (
+                Decimal(str(row["quantity"]))
+            )
+        lines = []
+        for (name, unit), quantity in counts.items():
+            total = format(quantity.normalize(), "f")
+            lines.append(
+                name + (" · 보유" if unit == "보유분" else f" · {total}{unit}")
+            )
         return card("inventory", ("\n".join(lines) or "등록된 재고가 없어요.")[:1900])
     if message in ("식비", "가계부", "이번 주 식비"):
         left = context(data)["remaining_krw"]

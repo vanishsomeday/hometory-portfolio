@@ -25,7 +25,8 @@ final class ChatModel: ObservableObject {
     switch kind {
     case "recipe", "meal_selection", "delivery": return "식사"
     case "inventory", "confirmation": return "냉장고"
-    case "budget": return "지출"
+    case "budget", "receipt": return "지출"
+    case "checklist": return "생활"
     case "walk": return "생활"
     default: break
     }
@@ -437,6 +438,28 @@ final class ChatModel: ObservableObject {
     } catch { issue = "연결이 끊겼어요. 다시 보내기 전에 처리 결과를 확인해 주세요." }
   }
 
+  private func withSchedule(_ card: Card) -> Card {
+    guard card.type == "checklist", let info = card.data else { return card }
+    let day = ReceiptLine.day
+    var message = card.message
+    if info.lookup == "week", let start = info.start, let end = info.end {
+      let items = reminders.filter { !$0.done && (start...end).contains(day.string(from: $0.date)) }
+        .sorted { $0.date < $1.date }
+      let lines = items.prefix(12).map { "\(day.string(from: $0.date).suffix(5)) · \($0.title)" }
+      message += lines.isEmpty ? "\n이번 주 미완료 일정은 없어요." : "\n아직 남은 일정\n" + lines.joined(separator: "\n")
+      if items.count > 12 { message += "\n외 \(items.count - 12)건" }
+    } else if info.lookup == "bedding" {
+      if let last = reminders.filter({ ($0.title.contains("이불") || $0.title.contains("침구")) && ($0.title.contains("빨") || $0.title.contains("세탁")) }).compactMap(\.completedAt).max() {
+        message = "마지막으로 이불 세탁을 완료한 날은 \(day.string(from: last))이에요."
+      }
+      if let next = reminders.filter({ !$0.done && ($0.title.contains("이불") || $0.title.contains("침구")) && ($0.title.contains("빨") || $0.title.contains("세탁")) }).map(\.date).min() {
+        message += "\n다음 일정은 \(day.string(from: next))이에요."
+      }
+    }
+    return Card(version: card.version, type: card.type, state: card.state, message: message,
+      sources: card.sources, actions: card.actions, data: info)
+  }
+
   private func complete(_ id: UUID, question text: String, card: Card) {
     if outgoing?.id == id { outgoing = nil }
     guard !turns.contains(where: { $0.id == id }) else { return }
@@ -453,6 +476,7 @@ final class ChatModel: ObservableObject {
       turns.append(Turn(id: id, question: "산책 경로 추천", reply: clean))
     } else {
       lastOrigin = ""
+      let card = withSchedule(card)
       let category = Self.topic(text, card.type, previous: conversation.last?.category)
       turns.append(Turn(id: id, question: text, reply: card, topic: category))
     }

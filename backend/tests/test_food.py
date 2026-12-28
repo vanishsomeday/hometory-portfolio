@@ -192,6 +192,7 @@ def test_food_routes(monkeypatch):
 
 
 def test_recipe_contract(monkeypatch):
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-4.1-mini")
     recipe = dict(
         title="계란밥",
         minutes=10,

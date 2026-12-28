@@ -25,6 +25,8 @@ struct ReceiptView: View {
   let home: FoodHome?
   let pending: UUID?
   var busyState: Binding<Bool> = .constant(false)
+  var expenseDraft: Card.ExpenseDraft? = nil
+  var chatRequest: UUID? = nil
   let saved: () async -> Void
   @State private var photo: PhotosPickerItem?
   @State private var jpeg: Data?
@@ -264,6 +266,14 @@ struct ReceiptView: View {
     }
     .sheet(item: $reviewStock) { request in
       StockReview(model: model, request: request) { Task { await saved() } }
+    }
+    .onAppear {
+      guard choosingInput, let draft = expenseDraft, let chatRequest else { return }
+      let item = ReceiptLine(name: draft.name, quantity: 1, unit: "건", amount: draft.amount,
+        food: draft.food, stock: false, location: "")
+      form = ReceiptForm(request_id: chatRequest, merchant: draft.name, day: draft.day,
+        total: draft.amount, items: [item])
+      stage = .editing
     }
     .task(id: inputs) { await fillUnknownDates() }
     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -788,6 +798,7 @@ struct ReceiptView: View {
       let payload = try frozen ?? JSONEncoder().encode(form)
       frozen = payload
       let result: [String: String] = try await model.food("receipts/confirm", payload)
+      model.refreshHousehold()
       savedTransaction = result["id"].flatMap(UUID.init(uuidString:))
       expenseDate = form.day.flatMap(ReceiptLine.day.date(from:)) ?? Date()
       stage = .saved
