@@ -107,29 +107,21 @@ struct ReceiptView: View {
     return nil
   }
   private var valid: Bool { validation == nil }
-  var body: some View {
-    Form {
-      if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
-      if working { ProgressView("확인 중…") }
-      if fetchingDates { ProgressView("소비기한 추정 중…").font(.caption) }
-      if stage == .saved {
-        success
-      } else if stage == .review {
-        review
-      } else if stage == .summary {
-        scanSummary
-      } else if stage == .editing {
-        editor
-      } else if let id = job ?? activePending {
-        Section("분석 중이거나 확인할 영수증이 있어요") {
-          Button("결과 불러오기") { Task { await recover(id) } }
-          Button("이 영수증 그만 보기", role: .destructive) { discard = true }
-            .confirmationDialog("이 영수증을 목록에서 제외할까요?", isPresented: $discard) {
-              Button("제외", role: .destructive) { Task { await dismissJob(id) } }
-            }
-        }
-      } else {
+  private var choosingInput: Bool {
+    stage == .input && job == nil && activePending == nil
+  }
+
+  @ViewBuilder private var statusRows: some View {
+    if !issue.isEmpty { Text(issue).foregroundStyle(.red) }
+    if working { ProgressView("확인 중…") }
+    if fetchingDates { ProgressView("소비기한 추정 중…").font(.caption) }
+  }
+
+  @ViewBuilder private var content: some View {
+    if choosingInput {
+      ScrollView {
         VStack(alignment: .leading, spacing: 14) {
+          statusRows
           Text("무엇으로 재료를 추가할까요?").font(.headline).foregroundStyle(Color.inkOrange)
           Text("사진을 찍거나 직접 입력해 기록할 수 있어요.").font(.footnote).foregroundStyle(.secondary)
           Text("입력 유형").font(.headline).padding(.top, 16)
@@ -178,10 +170,37 @@ struct ReceiptView: View {
               photo = nil
             }.font(.footnote)
           }
-        }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 32)
+      }
+    } else {
+      Form {
+        statusRows
+        if stage == .saved {
+          success
+        } else if stage == .review {
+          review
+        } else if stage == .summary {
+          scanSummary
+        } else if stage == .editing {
+          editor
+        } else if let id = job ?? activePending {
+          Section("분석 중이거나 확인할 영수증이 있어요") {
+            Button("결과 불러오기") { Task { await recover(id) } }
+            Button("이 영수증 그만 보기", role: .destructive) { discard = true }
+              .confirmationDialog("이 영수증을 목록에서 제외할까요?", isPresented: $discard) {
+                Button("제외", role: .destructive) { Task { await dismissJob(id) } }
+              }
+          }
+        }
       }
     }
-    .safeAreaInset(edge: .top, spacing: 0) {
+  }
+
+  var body: some View {
+    content.safeAreaInset(edge: .top, spacing: 0) {
       if stage != .saved {
         HStack(spacing: 0) {
           ForEach(0..<4, id: \.self) { index in
@@ -201,7 +220,7 @@ struct ReceiptView: View {
     }
     .task(id: inputs) { await fillUnknownDates() }
     .safeAreaInset(edge: .bottom) {
-      if stage == .input && job == nil && activePending == nil {
+      if choosingInput {
         HStack(spacing: 10) {
           Button {
             Task { await saved() }
