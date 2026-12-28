@@ -25,6 +25,10 @@ class ChooseMethod(Contract):
     tool: Literal["meal_selection"]
 
 
+class StockProposal(Contract):
+    tool: Literal["stock_proposal"]
+
+
 class Meal(Contract):
     request: str
     related_turns: list[int]
@@ -59,6 +63,7 @@ class Decision(Contract):
     cooking_quote: str
     method_change_quote: str
     tool: Literal[
+        "stock_proposal",
         "none",
         "meal_selection",
         "clear_fridge",
@@ -83,6 +88,8 @@ class Decision(Contract):
     choices: harness.AlternativePair | None
 
     def resolve(self, body=None):
+        if self.tool == "stock_proposal":
+            return StockProposal(tool=self.tool)
         # Ground the inferred cooking intent in this turn, even after a delivery thread.
         evidence = self.cooking_quote.strip()
         if (
@@ -151,7 +158,7 @@ SYSTEM = """한국어 1인 가구 생활 도우미. current와 시간순 history
 예를 들어 냉장고를 살펴본 뒤 음식을 주문할까 고민한다면 delivery, 이어서 음식 종류만 지정해도 delivery다. 배달 추천에 get_budget을 직접 고르지 않는다. 외식이나 배달을 그만두고 직접 만들겠다고 하면 cook이다.
 이전에 결정한 것을 물으면 none으로 selected를 찾아 이름을 답한다. 새 추천을 하지 않는다.
 none이면 answer에 실제 한국어 답변을 반드시 작성한다. 어디부터 할지 묻거나 추천을 원하면 choices에 두 대안을 채운다. 다른 작업은 answer="", choices=null. 쓰지 않는 필드는 빈 문자열, 빈 배열, false, 숫자는 null이다.
-none: 일상 대화, 취소, 주문 방법, 설명, 일반 비교·추천, 불명확한 질문은 직접 답한다. 비교·추천은 choices 두 가지와 각각 구체적 실행법(detail), 그 외 choices=null. 쓰기, 주문, 실시간 날씨, 가게 조회는 지원하지 않는다. 수행했다고 말하지 않는다.
+none: 일상 대화, 취소, 주문 방법, 설명, 일반 비교·추천, 불명확한 질문은 직접 답한다. 비교·추천은 choices 두 가지와 각각 구체적 실행법(detail), 그 외 choices=null. 확인 없는 재고 변경, 주문, 실시간 날씨, 가게 조회는 지원하지 않는다. 수행했다고 말하지 않는다.
 get_inventory: 현재 보유 재료 조회. get_budget: 이번 주 식비/잔액 조회만. 다른 기간은 none으로 한계를 설명. get_monthly_foods: 이달 제철 식재료 목록.
 먼저 cooking_quote에 현재 발화에서 직접 만들어 먹거나 레시피를 추천받으려는 의도가 드러나는 구절을 원문 그대로 복사한다. 해당하지 않으면 빈 문자열이다. 재료 이름만, 조리 거부, 안전·보관 질문, 주문 요청은 근거가 아니다.
 cook: 재료를 활용해 무엇을 만들지 묻거나 해 먹을 메뉴·레시피를 찾으면 요리 방식은 이미 결정됐다. '두부로 뭐 해먹을까?', '계란으로 뭐 해 먹을까', '집에 있는 걸로 저녁 만들자'는 cook이다. 직전 배달 대화보다 현재의 조리 의도가 우선이다. request에 지정 재료와 제약을 유지한다.
@@ -212,7 +219,12 @@ async def decide(body):
         ),
         ensure_ascii=False,
     )
-    decision, usage = await harness.structured(payload, SYSTEM, Decision)
+    decision, usage = await harness.structured(
+        payload,
+        SYSTEM
+        + "\nstock_proposal: 구체적 재료를 샀거나 썼다는 보고, 재고 등록 또는 차감 요청은 이 도구로 확인안을 만든다. 실제 저장은 사용자가 별도로 확인한다. 재고 조회나 요리 질문은 제외한다.",
+        Decision,
+    )
     return decision.resolve(body), usage
 
 

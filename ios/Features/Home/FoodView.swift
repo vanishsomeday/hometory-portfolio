@@ -136,6 +136,7 @@ struct FoodView: View {
                 Section("추천에 반영할 내용") {
                   LabeledContent("선호") { TextField("좋아하는 음식", text: $likes) }
                   LabeledContent("제외") { TextField("피하고 싶은 재료", text: $avoid) }
+                  ToolPicker(tools: $tools)
                   LabeledContent("도구") { TextField("사용 가능한 조리도구", text: $tools) }
                   LabeledContent("주간 예산") {
                     TextField("식비 (원)", text: $weekly).keyboardType(.numberPad)

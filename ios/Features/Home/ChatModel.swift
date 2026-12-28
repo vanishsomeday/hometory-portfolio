@@ -8,6 +8,7 @@ final class ChatModel: ObservableObject {
     let question: String
     let reply: Card
     var selected: Int?
+    var result: String?
     var walkSummary: String?
     var walkMinutes: Int?
     func context(reference: String?) -> ConversationEntry {
@@ -59,8 +60,18 @@ final class ChatModel: ObservableObject {
     var category: String
     var date: Date
     var done = false
+    var recurrence: Recurrence?
+    var anchorDay: Int?
+    var completedAt: Date?
   }
   @Published var reminders: [Reminder] = []
+  private var nameKey: String?
+  @Published private(set) var displayName = ""
+  func setDisplayName(_ value: String) {
+    guard let nameKey else { return }
+    displayName = String(value.prefix(16))
+    UserDefaults.standard.set(displayName, forKey: nameKey)
+  }
   private var journal: JournalStore?
   private func restoreJournal(_ token: String) {
     // Use sub only to partition local files after the server has issued the session.
@@ -76,6 +87,9 @@ final class ChatModel: ObservableObject {
     let path = URL.applicationSupportDirectory.appending(
       path: "\(store.host)-\(uid.uuidString).json")
     guard path != journal?.legacy else { return }
+    let key = "home.name." + store.host + "." + uid.uuidString
+    nameKey = key
+    displayName = UserDefaults.standard.string(forKey: key) ?? ""
     do {
       let store = JournalStore(legacy: path)
       let restored = try store.restore()
@@ -92,6 +106,7 @@ final class ChatModel: ObservableObject {
     } catch { issue = "이 기기에 토리로그와 달력을 저장할 수 없어요." }
   }
   private(set) var lastOrigin = ""
+  static weak var activeHousehold: ChatModel?
   private var active: UserSession?
   private var expires = Date.distantPast
   private let api: TeamAPI
@@ -109,6 +124,7 @@ final class ChatModel: ObservableObject {
     restoreJournal(session.access_token)
     expires = Date().addingTimeInterval(Double(session.expires_in) - 60)
     signedIn = true
+    Self.activeHousehold = self
   }
 
   private(set) var stockWriters: [UUID: StockAutosave] = [:]
@@ -140,12 +156,18 @@ final class ChatModel: ObservableObject {
   private func forget() {
     stockWriters.values.forEach { $0.invalidate() }
     stockWriters.removeAll()
+    #if os(iOS)
+      LocalAlerts.shared.clear()
+    #endif
     store.clear()
     active = nil
     signedIn = false
+    Self.activeHousehold = nil
     outgoing = nil
     partial = ""
     lastOrigin = ""
+    nameKey = nil
+    displayName = ""
     journal = nil
     reminders = []
     firstTurn = 0
@@ -366,5 +388,35 @@ extension ChatModel {
       ) { _ in }
     }
     return card.recipes(using: name)
+  }
+}
+
+extension ChatModel {
+  func recordChange(_ id: UUID, title: String, summary: String) {
+    stockChange += 1
+    if let i = turns.firstIndex(where: { $0.id == id }) {
+      turns[i].result = summary
+      persistJournal(changed: i)
+    } else {
+      let card = Card(
+        version: 1, type: "inventory", state: "saved", message: "냉장노트에 반영했어요.", sources: nil,
+        actions: [], data: nil)
+      var turn = Turn(id: id, question: title, reply: card)
+      turn.result = summary
+      turns.append(turn)
+      persistJournal()
+    }
+  }
+  func refreshHousehold() { stockChange += 1 }
+}
+
+extension ChatModel {
+  func cookingAnswer(_ recipe: Card.Recipe, step: Int, question: String) async throws -> String {
+    let context = recipe.title + " 조리 중. 현재 단계: " + recipe.instructions[step] + ". 이 단계 질문에만 답해줘. "
+    let card = try await api.stream(
+      ["request_id": UUID().uuidString, "message": String((context + question).prefix(400))],
+      token: token()
+    ) { _ in }
+    return card.message
   }
 }

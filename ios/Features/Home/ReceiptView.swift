@@ -34,11 +34,12 @@ struct ReceiptView: View {
   @State private var key = UUID()
   @State private var job: UUID?
   @State private var form = ReceiptForm()
-  private enum Stage { case input, summary, editing, review, saved }
+  private enum Stage: Int { case input, summary, editing, review, saved }
   @State private var stage: Stage = .input
   @State private var working = false
   @State private var issue = ""
   @State private var inputKind = 0
+  @State private var reviewStock: StockReviewRequest?
   @State private var balance: FoodHome?
   @State private var discard = false
   @State private var frozen: Data?
@@ -129,12 +130,13 @@ struct ReceiptView: View {
         }
       } else {
         VStack(alignment: .leading, spacing: 14) {
-          Text("무엇으로 재료를 추가할까요?").font(.headline).foregroundStyle(Color.apricot)
+          Text("무엇으로 재료를 추가할까요?").font(.headline).foregroundStyle(Color.inkOrange)
           Text("사진을 찍거나 직접 입력해 기록할 수 있어요.").font(.footnote).foregroundStyle(.secondary)
           Text("입력 유형").font(.headline).padding(.top, 16)
           HStack(spacing: 9) {
             kind(0, "ScanSlip", "영수증", "지출과 식재료를\n함께 기록")
-            kind(1, "DiaryFridge", "냉장고 사진", "기존 재고와 비교해\n수량 확인")
+            kind(1, "DiaryFridge", "냉장고 사진", "재료를 찾아\n수량 확인")
+            kind(2, "ScanPhoto", "포장지 사진", "제품명과\n소비기한 확인")
           }
           Text("사진 가져오기").font(.headline).padding(.top, 16)
           HStack {
@@ -151,7 +153,7 @@ struct ReceiptView: View {
             Image("ScanInfo").resizable().frame(width: 14, height: 14)
             Text(
               inputKind == 0
-                ? "사진 없이도 품목과 금액을 직접 입력할 수 있어요." : "이 사진은 기기에서만 표시됩니다. 자동 판독은 영수증에 지원돼요."
+                ? "사진 없이도 품목과 금액을 직접 입력할 수 있어요." : "분석 시 사진을 서버와 OpenAI에 전송해요. 개인정보는 가려 주세요."
             ).font(.caption).foregroundStyle(.secondary)
           }
           if let previewData = jpeg {
@@ -164,6 +166,7 @@ struct ReceiptView: View {
                 Text("AI로 분석하기").houseAction()
               }
             } else {
+              Button("AI로 재료 확인") { Task { await inspect(previewData) } }.houseAction()
               Text("현재 냉장노트").bold()
               ForEach((balance ?? home)?.stock ?? []) { row in
                 LabeledContent(
@@ -177,6 +180,24 @@ struct ReceiptView: View {
           }
         }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
       }
+    }
+    .safeAreaInset(edge: .top, spacing: 0) {
+      if stage != .saved {
+        HStack(spacing: 0) {
+          ForEach(0..<4, id: \.self) { index in
+            if index > 0 {
+              Rectangle().fill(index <= stage.rawValue ? Color.apricot : Color.gray.opacity(0.3))
+                .frame(width: 40, height: 2)
+            }
+            Circle().fill(index <= stage.rawValue ? Color.apricot : Color.gray.opacity(0.3)).frame(
+              width: 12, height: 12)
+          }
+        }.padding(.vertical, 12).frame(maxWidth: .infinity).background(Color.paper)
+          .accessibilityElement(children: .ignore).accessibilityLabel("4단계 중 \(stage.rawValue+1)단계")
+      }
+    }
+    .sheet(item: $reviewStock) { request in
+      StockReview(model: model, request: request) { Task { await saved() } }
     }
     .task(id: inputs) { await fillUnknownDates() }
     .safeAreaInset(edge: .bottom) {
@@ -196,7 +217,9 @@ struct ReceiptView: View {
             stage = .editing
             issue = ""
           } label: {
-            Text("직접 입력").houseAction()
+            Text("직접 입력").font(.headline).frame(maxWidth: .infinity, minHeight: 51).foregroundStyle(
+              .white
+            ).background(Color.black, in: RoundedRectangle(cornerRadius: 9))
           }
         }.buttonStyle(.plain).padding(.horizontal, 20).padding(.vertical, 10).background(
           Color.paper)
@@ -229,7 +252,7 @@ struct ReceiptView: View {
 
   @ViewBuilder private var editor: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.apricot)
+      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.inkOrange)
       Text("수량과 할인 후 결제 금액을 확인하세요. 기한 추정이 필요한 직접 입력 품목은 이름과 보관 장소만 AI에 전달됩니다.").font(.footnote)
       preview
     }.listRowBackground(Color.clear).listRowInsets(EdgeInsets())
@@ -298,10 +321,11 @@ struct ReceiptView: View {
       VStack(spacing: 8) {
         Image(icon).resizable().scaledToFit().frame(width: 18, height: 18)
         Text(title).font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.7)
-        Text(caption).font(.caption).lineLimit(2).minimumScaleFactor(0.7).multilineTextAlignment(
-          .center)
+        Text(caption).font(.footnote).fixedSize(horizontal: false, vertical: true)
+          .multilineTextAlignment(
+            .center)
       }.padding(.horizontal, 3).frame(maxWidth: .infinity, minHeight: 124)
-        .foregroundStyle(inputKind == id ? Color.white : .primary)
+        .foregroundStyle(Color.primary)
         .background(inputKind == id ? Color.apricot : .white, in: RoundedRectangle(cornerRadius: 9))
         .shadow(color: .apricot.opacity(0.2), radius: 5, y: 2)
     }.accessibilityAddTraits(inputKind == id ? .isSelected : [])
@@ -359,7 +383,7 @@ struct ReceiptView: View {
   @ViewBuilder private var review: some View {
     Section {
       Text(stockItems.isEmpty ? "지출을 저장할까요?" : "두 곳에 함께 저장할까요?").font(.title3.bold())
-        .foregroundStyle(Color.apricot)
+        .foregroundStyle(Color.inkOrange)
       Text("저장 전에는 기록이 바뀌지 않아요.").font(.footnote)
     }.listRowBackground(Color.clear)
     if !stockItems.isEmpty {
@@ -378,7 +402,7 @@ struct ReceiptView: View {
       if thisWeek, let home = balance ?? home, let weekly = home.preferences.weekly {
         let left = weekly - home.spent
         LabeledContent("예상 잔액", value: "\(left.formatted()) → \((left-spend).formatted())원")
-          .foregroundStyle(Color.apricot)
+          .foregroundStyle(Color.inkOrange)
       }
     }
     VStack(spacing: 6) {
@@ -396,7 +420,7 @@ struct ReceiptView: View {
   }
   @ViewBuilder private var scanSummary: some View {
     Section {
-      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.apricot)
+      Text("영수증 확인").font(.title3.bold()).foregroundStyle(Color.inkOrange)
       Text("촬영한 영수증 원본과 비교해 수량과 금액을 수정하세요.").font(.footnote)
       preview
     }.listRowBackground(Color.clear)
@@ -412,7 +436,7 @@ struct ReceiptView: View {
           Text(line.amount.map { "\($0.formatted())원" } ?? "금액 확인 필요")
         }
       }
-      LabeledContent("합계", value: "\(sum.formatted())원").foregroundStyle(Color.apricot)
+      LabeledContent("합계", value: "\(sum.formatted())원").foregroundStyle(Color.inkOrange)
     }
     Text(valid ? "아직 기록에 반영되지 않았어요." : "빈칸이나 금액을 먼저 수정하세요.").font(.footnote).listRowBackground(
       Color.clear)
@@ -432,7 +456,7 @@ struct ReceiptView: View {
   @ViewBuilder private var success: some View {
     VStack(spacing: 12) {
       ToriPortrait(done: true)
-      Text("반영 완료").font(.title3.bold()).foregroundStyle(Color.apricot)
+      Text("반영 완료").font(.title3.bold()).foregroundStyle(Color.inkOrange)
       Text("같은 영수증은 한 번만 반영돼요.").font(.footnote)
     }.frame(maxWidth: .infinity).listRowBackground(Color.clear)
     if !stockItems.isEmpty {
@@ -489,16 +513,29 @@ struct ReceiptView: View {
     camera = true
   }
   private func select(_ image: UIImage) {
-    let scale = min(1, 1800 / max(image.size.width, image.size.height))
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(
-      withCompressionQuality: 0.78
-    ) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
     key = UUID()
-    jpeg = data.count <= 2_100_000 ? data : nil
+    jpeg = PhotoEncoder.encode(image)
     issue = jpeg == nil ? "사진 크기를 줄여 주세요." : ""
+  }
+  private func inspect(_ data: Data) async {
+    guard !working else { return }
+    working = true
+    issue = ""
+    defer { working = false }
+    struct Result: Decodable { let items: [StockSuggestion] }
+    do {
+      let result: Result = try await model.food(
+        "photos/inspect",
+        JSONEncoder().encode([
+          "kind": inputKind == 1 ? "fridge" : "package", "jpeg": data.base64EncodedString(),
+        ]))
+      guard !result.items.isEmpty else {
+        issue = "식재료를 찾지 못했어요."
+        return
+      }
+      reviewStock = StockReviewRequest(
+        id: key, title: "사진에서 찾은 새 재료 · 이미 등록된 품목은 제외하세요.", suggestions: result.items)
+    } catch { issue = error.localizedDescription }
   }
   private func upload(_ data: Data) async {
     guard !working else { return }

@@ -27,30 +27,39 @@ struct MonthlyView: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 18) {
-        SeasonalBanner(link: false)
-        if let budget = home.preferences.weekly {
-          LabeledContent("이번 주 남은 식비", value: "\((budget-home.spent).formatted())원").font(.headline)
+        HStack {
+          VStack(alignment: .leading, spacing: 7) {
+            Text("이달의 제철 식재료").font(.title3.bold()).foregroundStyle(Color.inkOrange)
+            Text("재료를 눌러 만들 수 있는 요리를 확인하세요.").font(.subheadline).foregroundStyle(Color.noteInk)
+          }
+          Spacer(minLength: 4)
+          Text(Date.now.formatted(.dateTime.locale(Locale(identifier: "ko_KR")).month()))
+            .font(.subheadline.bold()).fixedSize().padding(.horizontal, 12).padding(.vertical, 7)
+            .foregroundStyle(Color.pineInk).background(Color.springLeaf, in: Capsule())
         }
         if let result {
           if !result.items.isEmpty {
-            Text("재료를 눌러 만들 수 있는 요리를 확인하세요.").font(.subheadline)
             SeasonalGrid(names: result.items, model: model)
           } else if result.status == "ok" || result.status == "empty" {
             Text("이번 달에 새로 추천할 재료가 없어요.").padding().raised()
           }
           if !result.notice.isEmpty && result.status != "empty" { Text(result.notice) }
+          if let budget = home.preferences.weekly {
+            LabeledContent("이번 주 남은 식비", value: "\((budget-home.spent).formatted())원").font(
+              .headline)
+          }
           VStack(alignment: .leading, spacing: 6) {
             Text("농촌진흥청 농사로 · 공공데이터포털")
             if let day = result.as_of { Text("목록 기준일 · " + day) }
             if let day = result.day, let names = result.confirmed, !names.isEmpty {
               Text("확인일 " + day + " · " + names.joined(separator: ", "))
             }
-          }.font(.footnote).foregroundStyle(.secondary)
+          }.font(.footnote).foregroundStyle(Color.noteInk)
         }
         if busy { ProgressView("제철 재료를 찾고 있어요").frame(maxWidth: .infinity) }
         if !error.isEmpty { Text(error) }
       }.padding(20)
-    }.background(Color.springLeaf.opacity(0.5)).navigationTitle("냉장노트")
+    }.background(Color.paper).navigationTitle("냉장노트")
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         Button {
@@ -122,7 +131,9 @@ struct MarketView: View {
           TextField("그램", value: $query.grams, format: .number.grouping(.never)).keyboardType(
             .decimalPad)
         }
-        Text("할인 후 합계 \((query.amount ?? 0).formatted())원")
+        TextField("구매일 YYYY-MM-DD", text: $query.day)
+        TextField("할인 후 결제액 (원)", value: $query.amount, format: .number.grouping(.never))
+          .keyboardType(.numberPad)
       }
       Section {
         Text("구매일에 자료가 없으면 이전 7일까지 확인합니다. 품종이나 무게가 불분명하면 비교를 건너뛰세요. 영수증은 그대로 저장할 수 있어요.").font(
@@ -156,8 +167,7 @@ struct MarketView: View {
   }
 }
 
-@MainActor private final class StartLocation: NSObject, ObservableObject, CLLocationManagerDelegate
-{
+@MainActor final class StartLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
   private let manager = CLLocationManager()
   @Published var point: CLLocationCoordinate2D?
   @Published var info = ""
