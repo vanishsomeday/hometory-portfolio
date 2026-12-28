@@ -1,14 +1,23 @@
 """Shared allowlisted projections for stdio and authenticated startup reads."""
 
-from . import rotation
+from . import food_units, rotation
 
 
 def snapshot(data, inventory):
     day = rotation.today()
+
+    def projected(row):
+        item = food_units.annotate(rotation.dated(row, day))
+        if "unit_hint" in item:
+            item["unit"] = (
+                (item["unit_hint"] + "(추정)") if item["unit_hint"] else "(단위 미확인)"
+            )
+        return item
+
     return {
         "stock": [
             {k: s[k] for k in ("name", "quantity", "unit", "days_left") if k in s}
-            for s in (rotation.dated(row, day) for row in data["stock"])
+            for s in (projected(row) for row in data["stock"])
         ]
         if inventory
         else [],

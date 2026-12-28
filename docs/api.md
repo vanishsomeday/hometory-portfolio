@@ -43,7 +43,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 ## 질문별 선택 카드
 
-추천과 비교는 중간 text_delta 없이 완성된 component를 보낸다. data.options는 서로 다른 label을 가진 2개 또는 4개의 항목이다. 요리는 각 항목의 recipe에 title, minutes, available, extra, steps(2~8단계)를 넣는다. 이전 앱을 위해 prepare, cook, finish도 함께 보낸다. 메뉴명에는 제품 형태를 생략하고 재료에 필요한 분량을 적는다. 배달과 일반 비교의 항목에는 detail을 담는다. 탭은 해당 대화의 항목을 화면에 표시하기만 한다. 이전 단일 data.recipe도 읽을 수 있다.
+요리와 배달 추천은 완성된 component를 보낸다. 일반 답변에 비교 선택지가 붙으면 안내 문장은 먼저 표시될 수 있고 선택지는 최종 component에서만 읽는다. data.options는 서로 다른 label을 가진 2개 또는 4개의 항목이다. 요리는 각 항목의 recipe에 title, minutes, available, extra, steps(2~8단계)를 넣는다. 이전 앱을 위해 prepare, cook, finish도 함께 보낸다. 메뉴명에는 제품 형태를 생략하고 재료에 필요한 분량을 적는다. 배달과 일반 비교의 항목에는 detail을 담는다. 탭은 해당 대화의 항목을 화면에 표시하기만 한다. 이전 단일 data.recipe도 읽을 수 있다.
 
 직전 카드가 식사 추천이고 후속 요청도 식사 추천이면 방식 전환 시 GPT가 제시한 변경 근거가 현재 발화에 있는지 검사한다. 요리에는 get_inventory, 배달에는 get_budget을 사용한다. 요청마다 한 번 결정한 조회 범위와 대화 상태를 사용한다. 배달 후속 요청에서는 모델이 분류한 종류와 조건별 충족 여부를 검사하고 다른 후보 요청 시 앞선 메뉴를 제외한다. 적합한 후보가 2개 미만이면 조건 조정을 요청한다. data.constraints는 이전 조건을 전달하는 선택 필드로 history에도 같은 이름으로 최대 8개, 항목당 60자까지 보낸다. 조건과 선택 기록은 참고용이며 실제 주문을 실행하지 않는다. 일반 상담은 선택지가 필요하면 비교 카드, 그 외에는 텍스트를 반환한다.
 
@@ -62,8 +62,8 @@ sources의 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. 
 팀 인증이 필요하다. 공통 응답은 status(ok, empty, unconfigured, unavailable), items, 조회일 day(선택, 한국 날짜)로 구성한다. 실패하면 빈 배열을 반환한다. 사용자별 결과는 공유하거나 DB에 쓰지 않는다.
 
 - GET /external/month → get_monthly_foods. 농사로 월별 공개 목록에서 재료명을 중복 제거하고 첫 후보의 이름과 월을 공공데이터포털 allbaroFoodMonth/foodList에 보내 일치 여부를 확인한다. 나머지 후보의 출처는 농사로 목록이다. confirmed는 직접 검증된 항목만 담는다. 포털 확인이 실패한 경우 snapshot과 농사로 목록 기준일 as_of를 반환한다. 월별 공개 목록만 프로세스 메모리에 보관하고 계정의 최신 재고와 이름이 일치하는 항목을 응답에서 제외한다.
-- POST /external/price → get_retail_prices. day(YYYY-MM-DD), region(조사 도시), category(100~600 부류 코드), name, variety, grade, grams(총중량), amount(할인 후 총액)를 받는다. 공공데이터포털 periodRetail/price에 도시, 분류, 구매일과 이전 7일의 날짜 조건을 전달한다. 페이지당 1,000건으로 전체 응답을 확인한다. 공개 조회 결과는 한국 날짜가 바뀌면 재사용하지 않는다. 동일 조건의 g·kg 상품에 대해 기관이 제공한 kg 환산가를 시장별로 모아 중앙값 reference, 결제 단가 paid, 총액 차액 difference, 차이율 percent, 실제 기준일 day를 반환한다.
-- POST /external/walk → get_walk_routes. minutes(5~240)와 origin(장소명) 또는 lat, lon을 받는다. 장소명 검색 시 첫 결과를 출발점으로 표시한다. 주변 검색 1회, 장소명 입력 시 검색 1회 추가, [보행자 경로](https://tmap-skopenapi.readme.io/reference/보행자-경로안내)는 최대 3곳에 각 2회다. 양방향이 모두 유효한 코스의 시간과 거리를 합산해 목표 시간 순으로 정렬한다. 출발지와 경로는 캐시하지 않는다.
+- POST /external/price → get_retail_prices. day(YYYY-MM-DD), region(조사 도시), name, 선택값 category(100~600 부류 코드)·variety·grade, grams(총중량), amount(할인 후 총액)를 받는다. 공공데이터포털 periodRetail/price에 도시, 구매일과 이전 7일의 날짜 조건을 전달한다. 분류는 지정한 경우에만 요청한다. 품종·등급을 생략하면 해당 품목의 조합별로 variety와 grade가 붙은 후보를 돌려준다. 서로 다른 등급의 가격을 섞지 않는다. 페이지당 1,000건으로 전체 응답을 확인한다. 공개 조회 결과는 한국 날짜가 바뀌면 재사용하지 않는다. 동일 조건의 g·kg 상품에 대해 기관이 제공한 kg 환산가를 시장별로 모아 중앙값 reference, 결제 단가 paid, 총액 차액 difference, 차이율 percent, 실제 기준일 day를 반환한다.
+- POST /external/walk → get_walk_routes. minutes(5~240)와 origin(장소명) 또는 lat, lon을 받는다. 장소명 검색 시 첫 결과를 출발점으로 표시한다. 장소 검색은 최대 1회다. 자동 추천은 북쪽부터 시계 방향으로 45도씩 나눈 heading(0~7, 기본 무작위)에서 시작한다. 2방향을 시도하고 필요하면 1회 보정해 보행자 경로를 최대 6회 요청한다. waypoint는 직접 선택한 반환점 {lat, lon}이며 왕복 두 번만 조회한다. 직접 선택한 경우 시간 범위 밖이어도 예상 시간을 반환한다. outLines와 backLines는 각 방향에서 받은 도로별 [경도, 위도] 배열의 목록이다. 도로 사이를 직선으로 연결하지 않는다. 출발지와 경로는 캐시하지 않는다.
 - POST /chat에 request_id, action=cook, seasonal_ingredient를 보내면 대화 이력 없이 재료별 요리를 추천한다. 재료명은 농사로 월별 목록에 있는 값만 허용한다. 서버는 식사 방식 선택 및 의도 분류를 건너뛰며 최신 재고와 취향을 조회한다.
 - find_recipes는 제철 재료 선택 시 해당 재료명으로, 일반 요리 대화에서 모델이 자료를 요청하면 대표 재고명으로 COOKRCP01을 조회한다. 최대 세 건의 메뉴명, 재료, 조리 방식을 참고 정보로 제공하며 레시피를 저장하지 않는다. 키가 없거나 조회가 실패하면 기존 AI 추천을 유지한다.
 
@@ -71,7 +71,7 @@ sources의 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. 
 
 POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 문답을 보내며 각 항목은 question, answer, kind, choices(최대 4개), selected(선택한 내용), minutes(산책 목표 시간)를 담는다. 이전 기록은 참고 자료로만 사용한다. 새 대화는 history를 생략한다.
 
-GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한다. 자유 입력에 직접 쓴 주소는 해당 요청에서 OpenAI로 전송된다. 작업 결과에는 출발지 필드를 비워 저장한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. seconds는 양방향 소요 시간의 합이고 minutes는 분 단위 올림이다. 요청 시간의 80~100%만 반환한다. turnLat와 turnLon은 반환점이며 지도 링크를 열면 Apple 지도에 전달된다. 장소명 검색 최대 1회와 보행자 경로 최대 6회를 사용한다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
+GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한다. 자유 입력에 직접 쓴 주소는 해당 요청에서 OpenAI로 전송된다. 작업 결과에는 출발지 필드를 비워 저장한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. seconds는 양방향 소요 시간의 합이고 minutes는 분 단위 올림이다. 자동 추천은 요청 시간의 80~100%만 반환한다. turnLat와 turnLon은 반환점이며 지도 링크를 열면 Apple 지도에 전달된다. 장소명 검색 최대 1회와 보행자 경로 최대 6회를 사용한다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
 
 ## 읽기 전용 질문 및 복구
 
@@ -96,6 +96,18 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 | /photos/inspect | kind는 fridge, package, issue 중 하나이며 jpeg는 Base64 문자열이다. 재료 후보 items 또는 생활 문제 observation만 반환한다. |
 | /food/batch | request_id와 items 1~30개를 보낸다. use는 lot, revision, expected가 필요하다. 같은 요청 번호와 같은 내용은 한 번만 반영한다. |
 | /expenses/period | first_day와 last_day를 포함해 거래와 품목을 반환한다. 두 날짜 차이는 0~366일이다. |
+| /expenses/revise | 지출 품목명까지 수정할 때 사용한다. 전체 품목과 edit_id가 필요하며 revise_expense가 거래 수정과 이름 변경을 한 트랜잭션에서 처리한다. 20261228000200_revise_expense.sql 적용 후 사용한다. |
 | /expenses/edit | id, edit_id, merchant, day, fixed와 전체 lines를 보내면 금액을 재계산한다. 재고 변동은 없다. |
 
 대화의 stock_proposal 결과는 confirmation 카드의 data.changes에 담긴다. 저장하려면 검토한 수량을 별도로 확정해야 한다. 충돌은 409, 잘못된 수량은 422를 반환한다.
+
+## 재료 사진과 답변 표시
+
+- 로그인한 클라이언트가 재고를 읽은 뒤 `POST /food/photos`에 `{"names":["우유 1L","양파"]}`를 보낸다. 한 번에 1~50개다. 응답은 입력한 이름을 키로 하고 사진 주소 `url`, Commons 파일 설명 주소 `source`, 저작자 및 이용 조건 `credit`을 값으로 담는다. 지원하지 않는 이름이나 조회에 실패한 항목은 생략한다.
+- 서버는 사전에 등록된 영문 항목명만 Wikipedia PageImages에 전달하고 Commons에서 저작자와 이용 조건을 확인한다. 캐시에 없는 항목은 묶음당 최대 두 번 조회하며 결과는 프로세스에서 24시간, 누락은 10분간 보관한다. 기기는 사진 주소로 직접 접속하므로 이미지 서버에 IP와 요청한 사진 주소가 전달된다. 재고 저장과 별개로 처리한다.
+- `POST /chat`에서 도구가 필요 없는 질문은 기존 모델 요청 한 번으로 답변을 생성한다. SSE의 `text_delta`에서 `text`만 이어 붙인다. 생성이 끝나면 `component`로 교체한다. 연결이 끊기거나 오류가 나면 중간 답변을 완료된 기록으로 저장하지 않는다. 생활 안내는 인용 검사 이후, 재고 변경 확인은 전체 카드가 도착한 뒤 표시한다.
+
+## 단위와 대화 응답
+
+- /food와 /web/home의 unit_hint는 이전에 ‘모’로 기록한 재고의 표시용 추정 단위다. 빈 문자열은 단위 미확인, null 또는 생략은 저장된 단위 사용을 뜻한다. 재고 수량 수정과 차감에는 원본 unit과 revision을 유지한다.
+- /chat은 답변이 질문과 일치하거나 비어 있으면 질문을 대신 출력하지 않는다. 선택지가 있으면 선택 안내를 표시하고, 답변을 만들 수 없으면 오류를 반환한다. 다시 보내기는 사용자 요청으로만 실행한다.

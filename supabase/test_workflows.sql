@@ -20,7 +20,8 @@ begin
  tx:=public.confirm_food(gen_random_uuid(),jsonb_build_object('merchant','테스트','day',current_date,'total',100,'items',
  '[{"name":"과일","quantity":1,"unit":"개","amount":100,"stock":false,"food":true}]'::jsonb));
  select value into r from jsonb_array_elements(public.expense_period(current_date,current_date)) where value->>'id'=tx::text;
- perform public.edit_expense(jsonb_set(r,'{lines,0,amount}','200'));
+ perform public.revise_expense(jsonb_set(jsonb_set(r,'{lines,0,amount}','200'),'{lines,0,name}','"사과"'));
+ if not exists(select 1 from public.transaction_items where transaction_id=tx and normalized_name='사과') then raise exception 'bad name'; end if;
  begin
    perform public.edit_expense(r);
    raise exception 'stale edit';

@@ -33,6 +33,7 @@ struct RootView: View {
   @State private var email = ""
   @State private var password = ""
   @State private var settings = false
+  @State private var moveItem: ChatModel.Reminder?
   @AppStorage("useLocalAPI") private var useLocal = false
 
   init(base: URL) {
@@ -42,10 +43,16 @@ struct RootView: View {
     _chat = StateObject(wrappedValue: ChatModel(base: base))
   }
 
+  private func logout() {
+    settings = false
+    email = ""
+    Task { await chat.logout() }
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       if chat.signedIn {
-        HouseholdView(model: chat, settings: $settings)
+        HouseholdView(model: chat, settings: $settings, logout: logout)
       } else {
         HStack {
           Image("HouseMark").resizable().scaledToFit().frame(width: 60, height: 60)
@@ -113,6 +120,13 @@ struct RootView: View {
       NavigationStack {
         Form {
           if chat.signedIn {
+            Section("첫 살림 설정") {
+              Button("처음 안내 다시 보기") {
+                chat.setIntroComplete(false)
+                settings = false
+              }.disabled(chat.busy)
+              MoveChecklist(model: chat, reminder: $moveItem)
+            }
             Section("홈에서 부를 이름") {
               TextField(
                 "이름 또는 별명",
@@ -131,14 +145,13 @@ struct RootView: View {
           }
           if chat.signedIn {
             Button("로그아웃", role: .destructive) {
-              settings = false
-              email = ""
-              Task { await chat.logout() }
+              logout()
             }.disabled(chat.busy)
           }
         }.navigationTitle("계정과 서버").navigationBarTitleDisplayMode(.inline)
           .toolbar { Button("닫기") { settings = false } }
-      }.presentationDetents([.medium, .large])
+      }.sheet(item: $moveItem) { item in ReminderEditor(item: item, model: chat) }
+        .presentationDetents([.medium, .large])
     }
   }
 }

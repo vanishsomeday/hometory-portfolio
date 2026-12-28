@@ -3,18 +3,28 @@ import SwiftUI
 struct HouseholdView: View {
   @ObservedObject var model: ChatModel
   @Binding var settings: Bool
-  @AppStorage("chagok.intro.v1") private var introduced = false
+  let logout: () -> Void
+  private var introduced: Bool {
+    get { model.introComplete }
+    nonmutating set { model.setIntroComplete(newValue) }
+  }
   @State private var page = HousePage.home
   @State private var snapshot: FoodHome?
   @State private var issue = ""
   @State private var panel: FoodPanel?
+  @State private var purchases: StockGroup?
   @State private var lot: FoodHome.Stock?
   @State private var reminder: ChatModel.Reminder?
   @State private var draft = ""
   @State private var voice = false
   @State private var chat = false
   @State private var menu = false
-  @State private var showSettingsAfterChat = false
+  @State private var afterChat: DrawerAction?
+  @State private var help = false
+  @State private var voiceEntry = false
+  @State private var openAfterVoice = false
+  @State private var discardInput = false
+  @State private var destination = HousePage.home
   @State private var notices = false
   @Environment(\.dynamicTypeSize) private var type
   @State private var filter = "전체"
@@ -24,6 +34,26 @@ struct HouseholdView: View {
   @State private var typing = false
   @State private var loading = false
   @Environment(\.scenePhase) private var phase
+
+  @State private var photos: [String: IngredientPhoto] = [:]
+  private var photoNames: [String] {
+    Set((snapshot?.stock ?? []).map(\.name)).filter { IngredientPhoto.bundled[$0] == nil }.sorted()
+  }
+  private func loadPhotos() async {
+    let names = photoNames
+    photos = photos.filter { names.contains($0.key) }
+    let missing = names.filter { photos[$0] == nil }
+    for start in stride(from: 0, to: missing.count, by: 50) {
+      guard !Task.isCancelled else { return }
+      let batch = Array(missing.dropFirst(start).prefix(50))
+      do {
+        let body = try JSONEncoder().encode(["names": batch])
+        let result: [String: IngredientPhoto] = try await model.food("food/photos", body)
+        guard !Task.isCancelled else { return }
+        photos.merge(result) { _, new in new }
+      } catch { continue }
+    }
+  }
 
   private var remaining: Int? {
     guard let home = snapshot, let weekly = home.preferences.weekly else { return nil }
@@ -61,29 +91,23 @@ struct HouseholdView: View {
         ViewThatFits(in: .vertical) {
           intro
           ScrollView { intro }
-        }.accessibilityHidden(menu)
-          .overlay(alignment: .trailing) {
-            if menu {
-              Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { menu = false }
-              ChatDrawer(
-                close: { menu = false },
-                select: { tab in
-                  menu = false
-                  if let tab {
-                    page = tab
-                    introduced = true
-                  } else {
-                    settings = true
-                  }
-                }
-              ).transition(.move(edge: .trailing))
-            }
-          }
+        }
       } else {
         NavigationStack {
           VStack(spacing: 0) {
             if page == .home {
               Color.apricot.frame(height: 1).background(Color.apricot.ignoresSafeArea(edges: .top))
+            } else if adding && page == .stock {
+              Button {
+                adding = false
+                Task { await reload() }
+              } label: {
+                HStack(spacing: 5) {
+                  Image("EntryHeader").resizable().frame(width: 27, height: 27)
+                  Text("냉장노트").font(.system(size: 26, weight: .heavy, design: .rounded))
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).frame(
+                  height: 44)
+              }.accessibilityHint("냉장노트 목록으로 돌아갑니다").disabled(receiptBusy)
             } else {
               header.disabled(receiptBusy)
             }
@@ -120,14 +144,14 @@ struct HouseholdView: View {
               }.scrollDismissesKeyboard(.interactively).refreshable { await reload() }.id(page)
               if page == .log {
                 Button {
-                  open("", true)
+                  voiceEntry = true
                 } label: {
                   VStack(spacing: 6) {
                     Image("Tori").resizable().scaledToFill().frame(width: 56, height: 56)
                       .background(Color.apricot).clipShape(Circle())
-                    Text("토리와 더 이야기 나누기").font(.footnote.bold())
+                    Text("토리와 더 이야기하기").font(.footnote.bold())
                   }.padding(.bottom, 16)
-                }
+                }.disabled(model.busy || model.pending != nil)
               }
             }
             if !adding { HouseTabs(page: $page) }
@@ -135,11 +159,39 @@ struct HouseholdView: View {
         }
       }
     }.buttonStyle(.plain)
+      .accessibilityHidden(menu && !chat)
+      .overlay(alignment: .trailing) { if menu && !chat { drawer } }
+      .sheet(isPresented: $help) { HouseHelp() }
+      .sheet(
+        isPresented: $voiceEntry,
+        onDismiss: {
+          if openAfterVoice {
+            openAfterVoice = false
+            open()
+          }
+        }
+      ) {
+        VoiceEntry(model: model, inventoryOnly: page == .stock) { words in
+          openAfterVoice = model.send(words)
+        } saved: {
+          filter = "전체"
+        }
+      }
+      .alert("재료 입력을 닫고 이동할까요?", isPresented: $discardInput) {
+        Button("취소", role: .cancel) {}
+        Button("이동", role: .destructive) {
+          adding = false
+          page = destination
+        }
+      } message: {
+        Text("저장하지 않은 입력은 사라져요.")
+      }
       .onAppear { consumeVoiceRequest() }
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("toriVoiceRequest"))) {
         _ in consumeVoiceRequest()
       }
       .task { await reload() }
+      .task(id: photoNames) { await loadPhotos() }
       .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
         Task { await reload() }
       }
@@ -149,6 +201,9 @@ struct HouseholdView: View {
       }
       .sheet(item: $panel, onDismiss: { Task { await reload() } }) { p in
         FoodView(model: model, initial: p)
+      }
+      .sheet(item: $purchases, onDismiss: { Task { await reload() } }) { group in
+        PurchaseList(model: model, group: group)
       }
       .sheet(item: $lot, onDismiss: { Task { await reload() } }) { x in
         UseStock(model: model, item: x) {
@@ -173,9 +228,9 @@ struct HouseholdView: View {
         isPresented: $chat,
         onDismiss: {
           menu = false
-          if showSettingsAfterChat {
-            showSettingsAfterChat = false
-            settings = true
+          if let action = afterChat {
+            afterChat = nil
+            navigate(action)
           }
           Task { await reload() }
         }
@@ -197,33 +252,54 @@ struct HouseholdView: View {
             } label: {
               Image(systemName: "square.and.pencil").frame(width: 40, height: 44)
             }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 대화")
-            Button {
-              withAnimation(.easeOut(duration: 0.2)) { menu = true }
-            } label: {
-              Image(systemName: "line.3.horizontal").font(.title2.bold()).foregroundStyle(
-                Color.inkOrange
-              )
-              .frame(width: 44, height: 44)
-            }.accessibilityLabel("메뉴 열기")
+            MenuButton(action: openMenu).foregroundStyle(Color.apricot)
           }.padding(.trailing, 20)
           ChatView(
             model: model, settingsOpen: menu, initial: draft, listen: voice, keyboard: typing
           ).id(model.conversationID)
         }.accessibilityHidden(menu)
-          .overlay(alignment: .trailing) {
-            if menu {
-              Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { menu = false }
-              ChatDrawer(
-                close: { menu = false },
-                select: { tab in
-                  if let tab { page = tab } else { showSettingsAfterChat = true }
-                  chat = false
-                }
-              ).transition(.move(edge: .trailing))
-            }
-          }.background(Color.paper.ignoresSafeArea()).preferredColorScheme(.light).tint(.black)
+          .overlay(alignment: .trailing) { if menu { drawer } }.background(
+            Color.paper.ignoresSafeArea()
+          ).preferredColorScheme(.light).tint(.black)
       }
   }
+  private func openMenu() {
+    withAnimation(.easeOut(duration: 0.2)) { menu = true }
+  }
+  private func navigate(_ action: DrawerAction) {
+    switch action {
+    case .page(let tab):
+      if adding {
+        destination = tab
+        discardInput = true
+      } else {
+        introduced = true
+        page = tab
+      }
+    case .settings: settings = true
+    case .help: help = true
+    case .logout: logout()
+    }
+  }
+  private var drawer: some View {
+    ZStack(alignment: .trailing) {
+      Color.chagokBlack.opacity(0.26).ignoresSafeArea()
+        .contentShape(Rectangle()).onTapGesture { withAnimation { menu = false } }
+        .accessibilityHidden(true).transition(.opacity)
+      HouseDrawer(
+        name: model.displayName, busy: model.busy, close: { withAnimation { menu = false } }
+      ) { action in
+        menu = false
+        if chat {
+          afterChat = action
+          chat = false
+        } else {
+          navigate(action)
+        }
+      }.transition(.move(edge: .trailing))
+    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+  }
+
   private var intro: some View {
     Tutorial(
       ask: { text, mic in
@@ -231,8 +307,10 @@ struct HouseholdView: View {
           introduced = true
           page = .calendar
           reminder = .init(title: "월세 납부", category: "고정지출", date: Date())
+        } else if text == "냉장고 털기" {
+          if model.send(text, action: "clear_fridge") { open() }
         } else {
-          open(text == "냉장고 털이" ? "냉장고 재료로 뭐 해 먹을까?" : text, mic, keyboard: !mic)
+          open(text, mic, keyboard: !mic)
         }
       }, done: { withAnimation(.easeOut(duration: 0.2)) { menu = true } })
   }
@@ -260,11 +338,7 @@ struct HouseholdView: View {
       } label: {
         Image(systemName: "bubble.left").frame(width: 44, height: 44)
       }.accessibilityLabel("채팅 열기")
-      Button {
-        settings = true
-      } label: {
-        Image(systemName: "person.crop.circle").frame(width: 36, height: 44)
-      }.accessibilityLabel("계정과 서버")
+      MenuButton(action: openMenu)
     }.font(.title3).padding(.horizontal, 20).frame(height: 48)
   }
   private var plan: HomePlan {
@@ -300,7 +374,7 @@ struct HouseholdView: View {
     HomeDashboard(
       plan: plan, name: model.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
       budget: snapshot?.preferences.weekly, spent: snapshot?.spent ?? 0,
-      settings: { settings = true }, notices: { notices = true }, select: selectTask,
+      menu: openMenu, notices: { notices = true }, select: selectTask,
       navigate: { page = $0 },
       send: { question in
         if model.outgoing == nil && model.send(question) {
@@ -308,75 +382,94 @@ struct HouseholdView: View {
         } else {
           open(question, keyboard: true)
         }
-      }, voice: { open("", true) })
+      }, voice: { open("", true) }, photos: photos)
   }
   @ViewBuilder private var cards: some View {
     if let home = snapshot, !home.stock.isEmpty {
-      let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
+      let sorted = StockGroup.list(home.stock)
       LazyVGrid(
         columns: Array(
           repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
         spacing: 10
       ) {
-        ForEach(sorted) { x in
+        ForEach(sorted) { group in
+          let x = group.first
           Button {
-            lot = x
+            if group.lots.count > 1 { purchases = group } else { lot = x }
           } label: {
-            StockCard(
-              name: x.name, days: x.days_left,
-              deadline: x.expiry_type == "check" ? "확인일" : x.estimated == true ? "추정 기한" : "소비기한"
-            ) {
-              if ["두부", "계란", "달걀"].contains(x.name) {
-                Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
-              } else {
-                IngredientArt(name: x.name, size: 52)
-              }
+            StockCard(group: group) {
+              PantryArt(name: x.name, photo: photos[x.name], size: 52)
             } quantity: {
-              StockQuantity(model: model, item: x)
+              if group.lots.count > 1 {
+                Text(group.id.unit == "보유분" ? "보유" : group.total.formatted() + x.displayUnit)
+              } else {
+                StockQuantity(model: model, item: x)
+              }
             }
           }
         }
       }
+      if !photos.isEmpty {
+        DisclosureGroup("사진 출처") {
+          ForEach(photos.keys.sorted(), id: \.self) { name in
+            if let photo = photos[name] {
+              Link("\(name) · \(photo.credit)", destination: photo.source)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+        }.font(.caption)
+      }
     }
   }
   @ViewBuilder private var inventory: some View {
-    Button {
-      adding = true
-    } label: {
-      Label(snapshot?.pending == nil ? "재료 추가하기" : "영수증 이어서 확인", systemImage: "plus").houseAction()
-    }
-    Button {
-      if model.send("냉털", action: "clear_fridge") { open() }
-    } label: {
-      Label("냉털 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
-    }.disabled(model.busy || model.pending != nil || snapshot?.stock.isEmpty != false)
     if let home = snapshot {
       NavigationLink {
         MonthlyView(model: model, home: home)
       } label: {
         SeasonalBanner()
-      }.buttonStyle(.plain)
+      }
+      NavigationLink {
+        MarketView(
+          model: model, line: ReceiptLine(), day: ReceiptLine.day.string(from: Date()), home: home)
+      } label: {
+        Label("재료 구매 시세 알아보기", systemImage: "chart.line.uptrend.xyaxis")
+          .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 50)
+          .background(.white, in: RoundedRectangle(cornerRadius: 9))
+      }
+      Button {
+        adding = true
+      } label: {
+        Label(home.pending == nil ? "재료 추가하기" : "영수증 이어서 확인", systemImage: "plus")
+          .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(
+            .white
+          ).background(Color.apricot, in: RoundedRectangle(cornerRadius: 9))
+      }
       HStack {
-        NavigationLink {
-          MarketView(model: model, line: ReceiptLine(), day: ReceiptLine.day.string(from: Date()))
+        Text("보관 중 \(StockGroup.list(home.stock).count)건").font(.headline)
+        Spacer()
+        Button {
+          voiceEntry = true
         } label: {
-          Label("시세 비교", systemImage: "chart.line.uptrend.xyaxis").houseAction(primary: false)
-        }
+          Label("음성으로 추가", systemImage: "mic.fill").font(.footnote.bold()).frame(minHeight: 44)
+        }.disabled(model.busy || model.pending != nil)
+      }
+      Text(home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿔요.")
+        .font(.caption).foregroundStyle(.secondary)
+      cards
+      Button {
+        if model.send("냉장고 털기", action: "clear_fridge") { open() }
+      } label: {
+        Label("냉장고 털기 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
+      }
+      .disabled(model.busy || model.pending != nil || home.stock.isEmpty)
+      HStack {
         NavigationLink {
           StockAlerts(items: home.stock)
         } label: {
           Label("재료 알림", systemImage: "bell").houseAction(primary: false)
         }
+        Button("취향 · 조리도구") { panel = .taste }.houseAction(primary: false)
       }
-      HStack {
-        Text("보관 중 \(home.stock.count)건").font(.title3.bold())
-        Spacer()
-        Button("취향 · 조리도구") { panel = .taste }.font(.footnote.bold())
-      }
-      Text(
-        home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿀 수 있어요."
-      ).font(.footnote).foregroundStyle(.secondary)
-      cards
     }
   }
   @ViewBuilder private var wallet: some View {
@@ -417,7 +510,7 @@ struct HouseholdView: View {
     } label: {
       Label("우리 동네 상권", systemImage: "map").houseAction(primary: false)
     }
-    MoveChecklist(model: model)
+    MoveChecklist(model: model, reminder: $reminder)
     NavigationLink {
       IssueDesk(model: model)
     } label: {
@@ -427,4 +520,39 @@ struct HouseholdView: View {
     ReminderList(model: model, reminder: $reminder, limit: nil)
   }
   private func addReminder() { reminder = .init(title: "", category: "루틴", date: Date()) }
+}
+
+private struct PurchaseList: View {
+  let model: ChatModel
+  let group: StockGroup
+  @State private var selected: FoodHome.Stock?
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    NavigationStack {
+      List {
+        Section("구매별 수량과 기한") {
+          ForEach(group.lots) { item in
+            Button {
+              selected = item
+            } label: {
+              HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                  Text(item.dateHint ?? "기한 미입력").font(.headline)
+                  if let date = item.purchased_at { Text(date + " 구매").font(.subheadline) }
+                  if let place = item.location, !place.isEmpty { Text(place).font(.subheadline) }
+                }
+                Spacer()
+                StockQuantity(model: model, item: item)
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+              }.foregroundStyle(.primary)
+            }
+          }
+        }
+      }.houseSurface().navigationTitle(group.first.name)
+        .toolbar { Button("닫기") { dismiss() } }
+        .sheet(item: $selected, onDismiss: { dismiss() }) { item in
+          UseStock(model: model, item: item) { selected = nil }
+        }
+    }
+  }
 }

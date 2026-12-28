@@ -71,6 +71,7 @@ struct ReminderEditor: View {
     NavigationStack {
       Form {
         TextField("일정 이름", text: $item.title)
+        if item.category == "입주" { Toggle("완료", isOn: $item.done) }
         DatePicker("날짜", selection: $item.date, displayedComponents: .date)
         Picker(
           "반복", selection: Binding(get: { item.recurrence ?? .once }, set: { item.recurrence = $0 })
@@ -103,6 +104,9 @@ struct ReminderEditor: View {
                 item.anchorDay = Calendar.current.component(.day, from: item.date)
               }
               if let i = model.reminders.firstIndex(where: { $0.id == item.id }) {
+                if item.moveTemplate == nil, model.reminders[i].category == "입주" {
+                  item.moveTemplate = model.reminders[i].title
+                }
                 model.reminders[i] = item
               } else {
                 model.reminders.append(item)

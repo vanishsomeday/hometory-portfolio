@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import dialogue, food, guides, harness, rotation
+from . import answer_stream, dialogue, food, guides, harness, rotation
 from .bridge import bridge
 from .jobs import lookup_job
 from .session import current
@@ -85,14 +85,42 @@ def count_usage(total, usage):
 
 
 async def respond(body, ctx, q, usage):
-    action, tokens = await dialogue.decide(body)
+    planned = False
+
+    def plan(tool):
+        nonlocal planned
+        if not planned:
+            q.put_nowait(
+                event(
+                    "plan",
+                    {"tool": tool, "source": "button" if body.action else "model"},
+                )
+            )
+            planned = True
+
+    # Hold a possible echoed question until the answer actually diverges.
+    prefix = ""
+    started = False
+    question = dialogue.normalized(body.message)
+
+    def emit(text):
+        nonlocal prefix, started
+        if not started:
+            prefix += text
+            if question.startswith(dialogue.normalized(prefix)):
+                return
+            text = prefix
+            started = True
+        plan("none")
+        q.put_nowait(event("text_delta", {"text": text}))
+
+    scope = answer_stream.sink.set(emit)
+    try:
+        action, tokens = await dialogue.decide(body)
+    finally:
+        answer_stream.sink.reset(scope)
     count_usage(usage, tokens)
-    q.put_nowait(
-        event(
-            "plan",
-            {"tool": action.tool, "source": "button" if body.action else "model"},
-        )
-    )
+    plan(action.tool)
 
     async def read(name):
         data = await bridge.call(ctx, name)
@@ -181,7 +209,7 @@ async def respond(body, ctx, q, usage):
         context, excluded = dialogue.meal_context(body, action)
         if clearing:
             context += (
-                "\n냉털 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
+                "\n냉장고 털기 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
                 + json.dumps(priority, ensure_ascii=False)
             )
 
@@ -361,5 +389,7 @@ async def chat(
             yield line
 
     return StreamingResponse(
-        stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
+        stream(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store, no-transform"},
     )
