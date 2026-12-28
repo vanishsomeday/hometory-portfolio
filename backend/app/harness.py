@@ -1,6 +1,7 @@
 import json
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import UUID
@@ -600,7 +601,9 @@ async def timed_plan(message, slots):
     lines = []
     for i, (a, b) in enumerate(slots, 1):
         step = getattr(plan, f"step{i}")
-        step = step.removeprefix(f"({a}~{b})").removeprefix(f"{a}~{b}분").lstrip(" ·:-")
+        # Only the server owns the time range. Preserve quantities such as 3개.
+        step = re.sub(r"^\s*[\[(]?\d+\s*[~–-]\s*\d+\s*분?[\])]?\s*[·:\-]*\s*", "", step)
+        step = re.sub(r"(?<![\d.])\d+\s*분\s*(?:동안|간(?=\s))\s*", "", step).strip()
         if not step or len(step) > 140:
             raise ProviderError("invalid_plan")
         lines.append(f"{a}~{b}분 · {step}")
