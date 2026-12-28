@@ -106,6 +106,9 @@ final class ChatModel: ObservableObject {
     let updated = try journal.deleting(ids, from: turns, reminders: reminders, firstTurn: firstTurn)
     if let last = turns.last, ids.contains(last.id) { lastOrigin = "" }
     firstTurn = updated.firstTurn ?? 0
+    #if os(iOS)
+      for id in ids { reviewDrafts.removeValue(forKey: id)?.estimate?.cancel() }
+    #endif
     turns = updated.turns
     conversationID = UUID()
   }
@@ -138,6 +141,9 @@ final class ChatModel: ObservableObject {
     Self.activeHousehold = self
   }
 
+  #if os(iOS)
+    var reviewDrafts: [UUID: StockReviewDraft] = [:]
+  #endif
   private(set) var stockWriters: [UUID: StockAutosave] = [:]
   @Published private(set) var stockChange = 0
 
@@ -167,6 +173,10 @@ final class ChatModel: ObservableObject {
   private func forget() {
     stockWriters.values.forEach { $0.invalidate() }
     stockWriters.removeAll()
+    #if os(iOS)
+      reviewDrafts.values.forEach { $0.estimate?.cancel() }
+      reviewDrafts.removeAll()
+    #endif
     #if os(iOS)
       LocalAlerts.shared.clear()
     #endif

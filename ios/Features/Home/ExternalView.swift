@@ -84,89 +84,173 @@ struct MonthlyView: View {
 
 struct MarketView: View {
   struct Quote: Decodable, Sendable {
-    let day: String
+    let day, variety, grade: String
     let reference, paid, difference: Int
-    let percent: Double
   }
   struct Query: Encodable, Equatable {
-    var day = "", name = "", region = "서울", variety = "", grade = ""
-    var category = 200
+    var day = "", name = "", region = "서울"
     var grams: Double?
     var amount: Int?
   }
   let model: ChatModel
+  let home: FoodHome?
+  let purchased: String
   @State private var query: Query
   @State private var info = ""
   @State private var busy = false
-  init(model: ChatModel, line: ReceiptLine, day: String) {
+  @State private var quotes = [Quote]()
+  @State private var selected: Int?
+  @FocusState private var entering: Bool
+  init(model: ChatModel, line: ReceiptLine, day: String, home: FoodHome? = nil) {
     self.model = model
+    self.home = home
     var q = Query()
-    q.day = day
+    q.day = FoodInput.validDay(day) ? day : ReceiptLine.day.string(from: Date())
     q.name = line.name ?? ""
     q.amount = line.amount
+    purchased = (line.quantity?.formatted() ?? "") + (line.unit ?? "")
     if let count = line.quantity, let unit = line.unit?.lowercased(), ["g", "kg"].contains(unit) {
       q.grams = count * (unit == "kg" ? 1000 : 1)
     }
     _query = State(initialValue: q)
   }
   var body: some View {
-    Form {
-      Section("aT 소매가격 · " + query.day) {
-        TextField("품목", text: $query.name)
-        Picker("조사 지역", selection: $query.region) {
-          Text("선택").tag("")
-          ForEach(
-            "서울 부산 대구 인천 광주 대전 울산 수원 강릉 춘천 청주 전주 포항 제주 의정부 순천 안동 창원 용인 세종 성남 고양 천안 김해".components(
-              separatedBy: " "), id: \.self
-          ) { Text($0).tag($0) }
+    ScrollView {
+      VStack(alignment: .leading, spacing: 14) {
+        Text("식재료 시세 비교").font(.headline).foregroundStyle(Color.apricot)
+        Text("같은 무게로 맞춰 \(query.region)에서 보통 얼마에 파는지 비교해요.").font(.footnote)
+        VStack(alignment: .leading, spacing: 10) {
+          Text("무엇을 샀나요?").font(.footnote).foregroundStyle(.secondary)
+          HStack {
+            TextField("예를 들어 대파", text: $query.name).font(.title3.bold()).focused($entering)
+            if !purchased.isEmpty { Text(purchased) }
+          }
+          if let home, !home.stock.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack {
+                ForEach(Array(Set(home.stock.map(\.name))).sorted(), id: \.self) { name in
+                  Button(name) {
+                    query.name = name
+                    query.grams = nil
+                    query.amount = nil
+                  }.buttonStyle(.bordered)
+                }
+              }
+            }
+          }
+        }.padding(16).raised(10)
+        VStack(alignment: .leading, spacing: 12) {
+          Text("무게").bold()
+          HStack {
+            TextField("포장에 적힌 무게", value: $query.grams, format: .number.grouping(.never))
+              .keyboardType(.decimalPad).focused($entering)
+            Text("g")
+          }.padding(12).background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 9))
+          Text("결제 금액").bold()
+          HStack {
+            TextField("이 재료에 쓴 금액", value: $query.amount, format: .number.grouping(.never))
+              .keyboardType(.numberPad).focused($entering)
+            Text("원")
+          }.padding(12).background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 9))
+          Picker("구매 지역", selection: $query.region) {
+            ForEach(
+              "서울 부산 대구 인천 광주 대전 울산 수원 강릉 춘천 청주 전주 포항 제주 의정부 순천 안동 창원 용인 세종 성남 고양 천안 김해".components(
+                separatedBy: " "), id: \.self
+            ) { Text($0).tag($0) }
+          }.pickerStyle(.menu).labelsHidden().frame(maxWidth: .infinity, alignment: .trailing)
+            .overlay(alignment: .leading) { Text("구매 지역") }
+          DatePicker(
+            "구매일",
+            selection: Binding(
+              get: { ReceiptLine.day.date(from: query.day) ?? Date() },
+              set: { query.day = ReceiptLine.day.string(from: $0) }), in: ...Date(),
+            displayedComponents: .date)
+        }.padding(16).background(.white, in: RoundedRectangle(cornerRadius: 10))
+        if (query.grams ?? 0) <= 0 {
+          Text("한 단이나 한 봉지는 무게가 달라요. 포장지에서 g 표시를 찾아보세요. 1kg은 1,000g이에요.").font(.footnote)
         }
-        Picker("분류", selection: $query.category) {
-          ForEach(Array(["식량작물", "채소류", "특용작물", "과일류", "축산물", "수산물"].enumerated()), id: \.offset) {
-            i, x in Text(x).tag(100 * (i + 1))
+        Button {
+          entering = false
+          Task { await load() }
+        } label: {
+          Text(busy ? "가격을 찾고 있어요…" : "내가 산 가격 비교하기").houseAction()
+        }.buttonStyle(.plain)
+        if !info.isEmpty { Text(info) }
+        if !quotes.isEmpty {
+          Text("포장지와 맞는 항목이 있나요?").bold()
+          ForEach(quotes.indices, id: \.self) { index in
+            let x = quotes[index]
+            Button {
+              selected = index
+            } label: {
+              HStack {
+                Text(x.variety + " · " + x.grade + "등급")
+                Spacer()
+                Text((Double(x.reference) * (query.grams ?? 0) / 1000).rounded().formatted() + "원")
+                if selected == index { Image(systemName: "checkmark") }
+              }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 9))
+            }.buttonStyle(.plain)
+          }
+          if let selected, quotes.indices.contains(selected) {
+            let quote = quotes[selected]
+            VStack(alignment: .leading, spacing: 8) {
+              Text(
+                quote.difference == 0
+                  ? "시세와 같은 가격이에요."
+                  : "시세보다 " + abs(quote.difference).formatted() + "원 "
+                    + (quote.difference < 0 ? "저렴하게 샀어요." : "더 냈어요.")
+              ).bold()
+              Text(
+                "aT 소매가격 · \(query.region) · \(quote.day) · 1kg당 \(quote.reference.formatted())원"
+              ).font(.footnote)
+            }.padding(16).background(
+              Color.apricot.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
+          } else {
+            Text("품종이나 등급을 모르면 위 가격 범위만 참고하세요.").font(.footnote)
           }
         }
-        TextField("품종 · 공공데이터포털 표기", text: $query.variety)
-        TextField("등급 · 예시 상, 중", text: $query.grade)
-        LabeledContent("총중량 (g)") {
-          TextField("그램", value: $query.grams, format: .number.grouping(.never)).keyboardType(
-            .decimalPad)
+      }.padding(20).disabled(busy)
+    }.scrollDismissesKeyboard(.interactively).background(Color.paper)
+      .navigationTitle("냉장노트").navigationBarTitleDisplayMode(.inline)
+      .safeAreaInset(edge: .bottom) {
+        if let home {
+          NavigationLink {
+            MonthlyView(model: model, home: home)
+          } label: {
+            Text("이 달의 제철 식재료 보기").houseAction(primary: false)
+          }.buttonStyle(.plain).padding(.horizontal, 20).background(Color.paper)
         }
-        TextField("구매일 YYYY-MM-DD", text: $query.day)
-        TextField("할인 후 결제액 (원)", value: $query.amount, format: .number.grouping(.never))
-          .keyboardType(.numberPad)
       }
-      Section {
-        Text("구매일에 자료가 없으면 이전 7일까지 확인합니다. 품종이나 무게가 불분명하면 비교를 건너뛰세요. 영수증은 그대로 저장할 수 있어요.").font(
-          .footnote)
-        if busy { ProgressView() } else { Button("시세 비교") { Task { await load() } } }
-        if !info.isEmpty { Text(info) }
+      .onChange(of: query) {
+        info = ""
+        quotes = []
+        selected = nil
       }
-    }.houseSurface().navigationTitle("소매 시세 비교").navigationBarTitleDisplayMode(.inline).disabled(
-      busy
-    ).onChange(of: query) { info = "" }
   }
   private func load() async {
-    guard !query.region.isEmpty, !query.day.isEmpty, !query.name.isEmpty, !query.grade.isEmpty,
-      !query.variety.isEmpty, (query.grams ?? 0) > 0, (query.amount ?? 0) > 0
-    else {
-      info = "영수증의 날짜와 금액, 비교 조건을 확인해 주세요."
+    guard !busy else { return }
+    guard !query.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      info = "식재료 이름을 입력해 주세요."
+      return
+    }
+    guard (query.grams ?? 0) > 0, (query.amount ?? 0) > 0 else {
+      info = "무게와 실제 결제 금액이 있어야 비교할 수 있어요."
       return
     }
     busy = true
     info = ""
+    selected = nil
+    quotes = []
     defer { busy = false }
     do {
       let r: Lookup<Quote> = try await model.food("external/price", JSONEncoder().encode(query))
-      if let x = r.items.first {
-        info =
-          "aT · \(query.region) · \(x.day)\n1kg당 시세 \(x.reference.formatted())원 · 구매가 \(x.paid.formatted())원\n시세 대비 \(x.percent)% · 총 \(x.difference.formatted())원 차이"
-      } else {
-        info = r.notice
+      quotes = r.items
+      if quotes.isEmpty {
+        info = r.status == "empty" ? "최근 일주일 동안 같은 이름과 무게 단위로 조사한 가격이 없어요." : "지금은 시세를 불러올 수 없어요."
       }
     } catch { info = error.localizedDescription }
   }
 }
-
 @MainActor final class StartLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
   private let manager = CLLocationManager()
   @Published var point: CLLocationCoordinate2D?
@@ -233,6 +317,7 @@ struct WalkingView: View {
     let outbound, inbound: [String]?
     let outMeters, backMeters, seconds: Int?
     let turnLat, turnLon: Double?
+    let outLines, backLines: [[[Double]]]?
   }
   let onSelect: (String, Int, String) -> Void
   init(
@@ -259,12 +344,18 @@ struct WalkingView: View {
     let origin: String
     let minutes: Int
     let lat, lon: Double?
+    let heading: Int
+    let waypoint: [String: Double]?
   }
   let model: ChatModel
   @StateObject private var location = StartLocation()
   @State private var origin = ""
   @State private var minutes = 30
   @State private var trips = [Trip]()
+  @State private var heading = Int.random(in: 0..<8)
+  @State private var routeID = UUID()
+  @State private var custom = false
+  @State private var chosen: Int?
   @State private var info = ""
   @State private var busy = false
   var body: some View {
@@ -288,26 +379,38 @@ struct WalkingView: View {
           location.request()
         }
         if !location.info.isEmpty { Text(location.info) }
-        Text("조회할 때 출발 장소 또는 좌표를 서버와 TMAP에 전달합니다. 장소명은 첫 검색 결과가 출발지이므로 결과에서 확인해 주세요.").font(
+        Text("조회할 때 출발지와 직접 고른 반환점을 서버와 TMAP에 전달해요. 장소명은 첫 검색 결과가 출발지이므로 결과에서 확인해 주세요.").font(
           .footnote)
       }
       Button {
         Task { await load() }
       } label: {
-        Text("왕복 코스 조회").houseAction()
+        Text(trips.isEmpty ? "왕복 코스 조회" : "다른 방향으로 다시 찾기").houseAction()
       }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).disabled(
         origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && location.point == nil)
       if busy { ProgressView("왕복 시간을 계산하고 있어요") }
       if !info.isEmpty { Text(info) }
       ForEach(trips.indices, id: \.self) { i in
         let x = trips[i]
-        Section(i == 0 ? "목표 시간에 가장 가까운 코스" : "다른 코스") {
+        Section(custom ? "직접 고른 반환점" : i == 0 ? "목표 시간에 가장 가까운 코스" : "다른 코스") {
+          Text(x.origin + " → " + x.name).font(.headline)
+          Text("왕복 약 \(x.minutes)분 · \(x.meters.formatted())m").bold()
+          if custom && x.minutes > minutes {
+            Text("목표보다 약 \(x.minutes-minutes)분 더 걸려요.").foregroundStyle(.red)
+          }
+          WalkMap(trip: x) { pin in Task { await load(pin) } }.id("\(routeID)-\(i)")
+          Button(chosen == i ? "선택한 코스" : "이 코스 선택") {
+            chosen = i
+            onSelect("\(x.name) 왕복 약 \(x.minutes)분 · \(x.meters)m", minutes, origin)
+            expanded = i
+          }
+
           DisclosureGroup(
             isExpanded: Binding(
               get: { expanded == i },
               set: { open in
                 expanded = open ? i : nil
-                if open { onSelect("\(x.name) 왕복 약 \(x.minutes)분 · \(x.meters)m", minutes, origin) }
+
               })
           ) {
             if let lat = x.turnLat, let lon = x.turnLon,
@@ -318,11 +421,7 @@ struct WalkingView: View {
             directions("가는 길", x.outMeters, x.outbound)
             directions("돌아오는 길", x.backMeters, x.inbound)
           } label: {
-            VStack(alignment: .leading) {
-              Text(x.origin + " → " + x.name + " → " + x.origin)
-              Text("약 \(x.minutes)분 · \(x.meters.formatted())m").font(.headline)
-              Text("구간별 길 안내").font(.caption)
-            }
+            Text("구간별 길 안내")
           }
         }
       }
@@ -332,24 +431,38 @@ struct WalkingView: View {
   private func clear() {
     expanded = nil
     info = ""
+    chosen = nil
+    custom = false
     trips = []
   }
-  private func load() async {
+  private func load(_ pin: CLLocationCoordinate2D? = nil) async {
+    guard !busy else { return }
     busy = true
-    clear()
+    info = ""
+    expanded = nil
     defer { busy = false }
     let q = Query(
       origin: origin, minutes: minutes, lat: location.point?.latitude,
-      lon: location.point?.longitude)
+      lon: location.point?.longitude, heading: heading,
+      waypoint: pin.map { ["lat": $0.latitude, "lon": $0.longitude] })
+    if pin == nil { heading = (heading + 3) % 8 }
     do {
       let r: Lookup<Trip> = try await model.food("external/walk", JSONEncoder().encode(q))
-      trips = r.items.filter { trip in
+      let matches = r.items.filter { trip in
+        if pin != nil { return trip.name.hasPrefix("직접 선택한 반환점") }
         let seconds = trip.seconds ?? trip.minutes * 60
         return (q.minutes * 48...q.minutes * 60).contains(seconds)
       }
-      info =
-        trips.isEmpty && ["ok", "empty"].contains(r.status)
-        ? "왕복 \(q.minutes)분에 맞는 길을 찾지 못했어요. 출발지나 시간을 바꿔 보세요." : r.notice
+      guard !matches.isEmpty else {
+        info =
+          ["ok", "empty"].contains(r.status)
+          ? (pin == nil ? "시간에 맞는 새 길이 없어요. 다른 방향을 찾아보세요." : "선택한 곳까지 걸어갈 길을 찾지 못했어요.") : r.notice
+        return
+      }
+      chosen = nil
+      trips = matches
+      custom = pin != nil
+      routeID = UUID()
     } catch { info = error.localizedDescription }
   }
 }

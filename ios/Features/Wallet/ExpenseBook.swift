@@ -91,7 +91,7 @@ struct ExpenseBook: View {
       } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
       if !Task.isCancelled { busy = false }
     }.sheet(item: $edit) { item in
-      ExpenseEdit(model: model, item: item) {
+      ExpenseEdit(model: model, item: item) { _ in
         generation = UUID()
         model.refreshHousehold()
       }
@@ -99,10 +99,10 @@ struct ExpenseBook: View {
   }
 }
 
-private struct ExpenseEdit: View {
+struct ExpenseEdit: View {
   let model: ChatModel
   @State var item: ExpenseRecord
-  let saved: () -> Void
+  let saved: (ExpenseRecord) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var busy = false
   @State private var issue = ""
@@ -134,7 +134,7 @@ private struct ExpenseEdit: View {
             do {
               let ok: Bool = try await model.food("expenses/edit", JSONEncoder().encode(item))
               if ok {
-                saved()
+                saved(item)
                 dismiss()
               }
             } catch { issue = "저장하지 못했어요. 최신 내역을 확인하세요." }

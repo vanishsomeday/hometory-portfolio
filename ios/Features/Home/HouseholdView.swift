@@ -9,6 +9,7 @@ struct HouseholdView: View {
   @State private var snapshot: FoodHome?
   @State private var issue = ""
   @State private var panel: FoodPanel?
+  @State private var purchases: StockGroup?
   @State private var lot: FoodHome.Stock?
   @State private var reminder: ChatModel.Reminder?
   @State private var draft = ""
@@ -73,6 +74,17 @@ struct HouseholdView: View {
           VStack(spacing: 0) {
             if page == .home {
               Color.apricot.frame(height: 1).background(Color.apricot.ignoresSafeArea(edges: .top))
+            } else if adding && page == .stock {
+              Button {
+                adding = false
+                Task { await reload() }
+              } label: {
+                HStack(spacing: 5) {
+                  Image("EntryHeader").resizable().frame(width: 27, height: 27)
+                  Text("냉장노트").font(.system(size: 26, weight: .heavy, design: .rounded))
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).frame(
+                  height: 44)
+              }.accessibilityHint("냉장노트 목록으로 돌아갑니다").disabled(receiptBusy)
             } else {
               header.disabled(receiptBusy)
             }
@@ -165,6 +177,9 @@ struct HouseholdView: View {
       }
       .sheet(item: $panel, onDismiss: { Task { await reload() } }) { p in
         FoodView(model: model, initial: p)
+      }
+      .sheet(item: $purchases, onDismiss: { Task { await reload() } }) { group in
+        PurchaseList(model: model, group: group)
       }
       .sheet(item: $lot, onDismiss: { Task { await reload() } }) { x in
         UseStock(model: model, item: x) {
@@ -340,27 +355,31 @@ struct HouseholdView: View {
   }
   @ViewBuilder private var cards: some View {
     if let home = snapshot, !home.stock.isEmpty {
-      let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
+      let sorted = StockGroup.list(home.stock)
       LazyVGrid(
         columns: Array(
           repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
         spacing: 10
       ) {
-        ForEach(sorted) { x in
+        ForEach(sorted) { group in
+          let x = group.first
           Button {
-            lot = x
+            if group.lots.count > 1 { purchases = group } else { lot = x }
           } label: {
-            StockCard(
-              name: x.name, days: x.days_left,
-              deadline: x.expiry_type == "check" ? "확인일" : x.estimated == true ? "추정 기한" : "소비기한"
-            ) {
-              if ["두부", "계란", "달걀"].contains(x.name) {
-                Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
+            StockCard(group: group) {
+              if let photo = [
+                "계란": "Eggs", "달걀": "Eggs", "두부": "Tofu", "즉석밥": "PantryRice", "간장": "PantrySoy",
+              ][x.name] {
+                Image(photo).resizable().scaledToFill()
               } else {
                 IngredientArt(name: x.name, size: 52)
               }
             } quantity: {
-              StockQuantity(model: model, item: x)
+              if group.lots.count > 1 {
+                Text(group.id.unit == "보유분" ? "보유" : group.total.formatted() + group.id.unit)
+              } else {
+                StockQuantity(model: model, item: x)
+              }
             }
           }
         }
@@ -368,48 +387,52 @@ struct HouseholdView: View {
     }
   }
   @ViewBuilder private var inventory: some View {
-    Button {
-      adding = true
-    } label: {
-      Label(snapshot?.pending == nil ? "재료 추가하기" : "영수증 이어서 확인", systemImage: "plus").houseAction()
-    }
-    Button {
-      voiceEntry = true
-    } label: {
-      Label("음성으로 추가", systemImage: "mic.fill").houseAction(primary: false)
-    }.disabled(model.busy || model.pending != nil)
-    Button {
-      if model.send("냉털", action: "clear_fridge") { open() }
-    } label: {
-      Label("냉털 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
-    }.disabled(model.busy || model.pending != nil || snapshot?.stock.isEmpty != false)
     if let home = snapshot {
       NavigationLink {
         MonthlyView(model: model, home: home)
       } label: {
         SeasonalBanner()
-      }.buttonStyle(.plain)
+      }
+      NavigationLink {
+        MarketView(
+          model: model, line: ReceiptLine(), day: ReceiptLine.day.string(from: Date()), home: home)
+      } label: {
+        Label("재료 구매 시세 알아보기", systemImage: "chart.line.uptrend.xyaxis")
+          .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 50)
+          .background(.white, in: RoundedRectangle(cornerRadius: 9))
+      }
+      Button {
+        adding = true
+      } label: {
+        Label(home.pending == nil ? "재료 추가하기" : "영수증 이어서 확인", systemImage: "plus")
+          .font(.subheadline.bold()).frame(maxWidth: .infinity, minHeight: 50).foregroundStyle(
+            .white
+          ).background(Color.apricot, in: RoundedRectangle(cornerRadius: 9))
+      }
       HStack {
-        NavigationLink {
-          MarketView(model: model, line: ReceiptLine(), day: ReceiptLine.day.string(from: Date()))
-        } label: {
-          Label("시세 비교", systemImage: "chart.line.uptrend.xyaxis").houseAction(primary: false)
-        }
+        Text("보관 중 \(StockGroup.list(home.stock).count)건").font(.headline)
+        Spacer()
+        Button { voiceEntry = true } label: {
+          Label("음성으로 추가", systemImage: "mic.fill").font(.footnote.bold()).frame(minHeight:44)
+        }.disabled(model.busy || model.pending != nil)
+      }
+      Text(home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿔요.")
+        .font(.caption).foregroundStyle(.secondary)
+      cards
+      Button {
+        if model.send("냉털", action: "clear_fridge") { open() }
+      } label: {
+        Label("냉털 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
+      }
+      .disabled(model.busy || model.pending != nil || home.stock.isEmpty)
+      HStack {
         NavigationLink {
           StockAlerts(items: home.stock)
         } label: {
           Label("재료 알림", systemImage: "bell").houseAction(primary: false)
         }
+        Button("취향 · 조리도구") { panel = .taste }.houseAction(primary: false)
       }
-      HStack {
-        Text("보관 중 \(home.stock.count)건").font(.title3.bold())
-        Spacer()
-        Button("취향 · 조리도구") { panel = .taste }.font(.footnote.bold())
-      }
-      Text(
-        home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿀 수 있어요."
-      ).font(.footnote).foregroundStyle(.secondary)
-      cards
     }
   }
   @ViewBuilder private var wallet: some View {
@@ -460,4 +483,39 @@ struct HouseholdView: View {
     ReminderList(model: model, reminder: $reminder, limit: nil)
   }
   private func addReminder() { reminder = .init(title: "", category: "루틴", date: Date()) }
+}
+
+private struct PurchaseList: View {
+  let model: ChatModel
+  let group: StockGroup
+  @State private var selected: FoodHome.Stock?
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    NavigationStack {
+      List {
+        Section("구매별 수량과 기한") {
+          ForEach(group.lots) { item in
+            Button {
+              selected = item
+            } label: {
+              HStack {
+                VStack(alignment: .leading, spacing: 6) {
+                  Text(item.dateHint ?? "기한 미입력").font(.headline)
+                  if let date = item.purchased_at { Text(date + " 구매").font(.subheadline) }
+                  if let place = item.location, !place.isEmpty { Text(place).font(.subheadline) }
+                }
+                Spacer()
+                StockQuantity(model: model, item: item)
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+              }.foregroundStyle(.primary)
+            }
+          }
+        }
+      }.houseSurface().navigationTitle(group.first.name)
+        .toolbar { Button("닫기") { dismiss() } }
+        .sheet(item: $selected, onDismiss: { dismiss() }) { item in
+          UseStock(model: model, item: item) { selected = nil }
+        }
+    }
+  }
 }

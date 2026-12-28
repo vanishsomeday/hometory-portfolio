@@ -6,6 +6,7 @@ import logging
 import math
 import os
 import re
+import secrets
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
@@ -51,15 +52,22 @@ cache = {}
 class Price(BaseModel):
     day: date
     region: str = Field(max_length=10)
-    category: int = Field(ge=100, le=600, multiple_of=100)
+    category: int | None = Field(default=None, ge=100, le=600, multiple_of=100)
     name: str = Field(min_length=1, max_length=60)
-    variety: str = Field(min_length=1, max_length=50)
-    grade: str = Field(min_length=1, max_length=10)
+    variety: str = Field(default="", max_length=50)
+    grade: str = Field(default="", max_length=10)
     grams: float = Field(gt=0, le=1000000)
     amount: int = Field(gt=0, le=999999999)
 
 
+class Waypoint(BaseModel):
+    lat: float = Field(ge=33, le=39)
+    lon: float = Field(ge=124, le=132)
+
+
 class Walk(BaseModel):
+    heading: int | None = Field(default=None, ge=0, le=7)
+    waypoint: Waypoint | None = None
     minutes: int = Field(ge=5, le=240)
     origin: str = Field(default="", max_length=100)
     lat: float | None = Field(default=None, ge=33, le=39)
@@ -183,8 +191,9 @@ async def retail(client, key, p, today):
             "cond[exmn_ymd::LTE]": p.day.strftime("%Y%m%d"),
             "cond[exmn_ymd::GTE]": (p.day - timedelta(days=7)).strftime("%Y%m%d"),
             "cond[sgg_cd::EQ]": REGIONS[p.region],
-            "cond[ctgry_cd::EQ]": p.category,
         }
+        if p.category is not None:
+            params["cond[ctgry_cd::EQ]"] = p.category
         rows = []
         for page in range(1, 21):
             r = await client.get(
@@ -200,6 +209,28 @@ async def retail(client, key, p, today):
         raise ValueError("incomplete price data")
 
     rows = await public((today, p.day, p.region, p.category), fetch)
+    if not p.variety or not p.grade:
+        # Keep each observed variety and grade separate. Never blend grades.
+        options = {}
+        for row in rows:
+            name, variety, grade = (
+                str(row.get(k) or "").strip() for k in ("item_nm", "vrty_nm", "grd_nm")
+            )
+            if not variety or not grade or name != p.name.strip():
+                continue
+            options.setdefault((variety, grade), []).append(row)
+        quotes = []
+        for (variety, grade), subset in sorted(options.items()):
+            exact = p.model_copy(
+                update={"name": p.name.strip(), "variety": variety, "grade": grade}
+            )
+            if match := latest_quote(subset, exact):
+                quotes.append(dict(**match[0], variety=variety, grade=grade))
+        return quotes
+    return latest_quote(rows, p)
+
+
+def latest_quote(rows, p):
     for offset in range(8):
         day = p.day - timedelta(days=offset)
         vals = prices(rows, p, day)
@@ -274,6 +305,7 @@ async def walking(client, key, p):
         prop = features[0]["properties"]
         directions = []
         turn = b
+        lines = []
         road = ""
         for f in features:
             if f.get("geometry", {}).get("type") == "LineString":
@@ -285,8 +317,17 @@ async def walking(client, key, p):
                 ):
                     road = street.strip()[:50]
                 coords = f["geometry"].get("coordinates")
-                if coords and len(coords[-1]) >= 2:
-                    turn = coords[-1][:2]
+                if not coords or len(coords) < 2:
+                    raise ValueError
+                # Keep separate street segments so the map cannot invent shortcuts.
+                line = []
+                for point_xy in coords:
+                    x, y = float(point_xy[0]), float(point_xy[1])
+                    if not (124 <= x <= 132 and 33 <= y <= 39):
+                        raise ValueError
+                    line.append((x, y))
+                lines.append(line)
+                turn = line[-1]
                 continue
             sentence = str(f.get("properties", {}).get("description") or "").strip()
             if sentence and (not directions or sentence != directions[-1]):
@@ -294,37 +335,48 @@ async def walking(client, key, p):
         seconds, meters = int(prop["totalTime"]), int(prop["totalDistance"])
         if min(seconds, meters) <= 0:
             raise ValueError
-        return seconds, meters, directions, turn, road
+        return seconds, meters, directions, turn, road, lines
 
     limit = p.minutes * 60
     scale = math.cos(math.radians(start[1]))
 
-    async def route(label, east, north, radius):
-        end = (
-            start[0] + radius * east / (111000 * scale),
-            start[1] + radius * north / 111000,
-        )
+    async def route(label, end):
         out, back = await asyncio.gather(leg(start, end), leg(end, start))
         seconds = out[0] + back[0]
         return dict(
             origin=name,
-            name=label + " 방면" + (" · " + out[4] if out[4] else ""),
+            name=label + (" · " + out[4] if out[4] else ""),
             turnLon=out[3][0],
             turnLat=out[3][1],
             seconds=seconds,
             minutes=math.ceil(seconds / 60),
             meters=out[1] + back[1],
+            outLines=out[5],
+            backLines=back[5],
             outbound=out[2],
             inbound=back[2],
             outMeters=out[1],
             backMeters=back[1],
         )
 
-    # Probe different streets, then resize the closest miss using routed time.
+    if p.waypoint:
+        return [await route("직접 선택한 반환점", (p.waypoint.lon, p.waypoint.lat))]
+
+    compass = ("북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽")
+    heading = p.heading if p.heading is not None else secrets.randbelow(8)
+
+    async def probe(direction, radius):
+        angle = direction * math.pi / 4
+        end = (
+            start[0] + radius * math.sin(angle) / (111000 * scale),
+            start[1] + radius * math.cos(angle) / 111000,
+        )
+        return await route(compass[direction] + " 방면", end)
+
     radius = p.minutes * 26
-    probes = [("동쪽", 1, 0), ("북쪽", 0, 1)]
+    probes = [heading, (heading + 2) % 8]
     first = await asyncio.gather(
-        *(route(*d, radius) for d in probes), return_exceptions=True
+        *(probe(d, radius) for d in probes), return_exceptions=True
     )
 
     def fits(r):
@@ -336,7 +388,7 @@ async def walking(client, key, p):
     valid = [r for _, r in measured if fits(r)]
     if len(valid) < 2:
         misses = [(d, r) for d, r in measured if not fits(r)]
-        direction = ("남서쪽", -math.sqrt(0.5), -math.sqrt(0.5))
+        direction = (heading + 5) % 8
         if misses:
             direction, miss = min(
                 misses, key=lambda pair: abs(pair[1]["seconds"] - limit)
@@ -344,7 +396,7 @@ async def walking(client, key, p):
             radius *= 0.91 * limit / miss["seconds"]
             radius = min(radius, p.minutes * 40)
         try:
-            last = await route(*direction, radius)
+            last = await probe(direction, radius)
         except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
             if not measured:
                 raise

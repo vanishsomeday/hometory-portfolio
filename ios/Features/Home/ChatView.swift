@@ -76,7 +76,7 @@ struct ChatView: View {
                 } else if !turn.reply.options.isEmpty && turn.id != model.conversation.last?.id {
                   Text(turn.reply.options.map(\.label).joined(separator: " · ")).foregroundStyle(
                     .secondary)
-                } else {
+                } else if turn.reply.data?.changes?.isEmpty != false {
                   Text(turn.reply.message).font(
                     turn.reply.type == "meal_selection" ? .title3.bold() : .body
                   ).lineSpacing(5).fixedSize(horizontal: false, vertical: true)

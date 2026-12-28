@@ -62,8 +62,8 @@ sources의 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. 
 팀 인증이 필요하다. 공통 응답은 status(ok, empty, unconfigured, unavailable), items, 조회일 day(선택, 한국 날짜)로 구성한다. 실패하면 빈 배열을 반환한다. 사용자별 결과는 공유하거나 DB에 쓰지 않는다.
 
 - GET /external/month → get_monthly_foods. 농사로 월별 공개 목록에서 재료명을 중복 제거하고 첫 후보의 이름과 월을 공공데이터포털 allbaroFoodMonth/foodList에 보내 일치 여부를 확인한다. 나머지 후보의 출처는 농사로 목록이다. confirmed는 직접 검증된 항목만 담는다. 포털 확인이 실패한 경우 snapshot과 농사로 목록 기준일 as_of를 반환한다. 월별 공개 목록만 프로세스 메모리에 보관하고 계정의 최신 재고와 이름이 일치하는 항목을 응답에서 제외한다.
-- POST /external/price → get_retail_prices. day(YYYY-MM-DD), region(조사 도시), category(100~600 부류 코드), name, variety, grade, grams(총중량), amount(할인 후 총액)를 받는다. 공공데이터포털 periodRetail/price에 도시, 분류, 구매일과 이전 7일의 날짜 조건을 전달한다. 페이지당 1,000건으로 전체 응답을 확인한다. 공개 조회 결과는 한국 날짜가 바뀌면 재사용하지 않는다. 동일 조건의 g·kg 상품에 대해 기관이 제공한 kg 환산가를 시장별로 모아 중앙값 reference, 결제 단가 paid, 총액 차액 difference, 차이율 percent, 실제 기준일 day를 반환한다.
-- POST /external/walk → get_walk_routes. minutes(5~240)와 origin(장소명) 또는 lat, lon을 받는다. 장소명 검색 시 첫 결과를 출발점으로 표시한다. 주변 검색 1회, 장소명 입력 시 검색 1회 추가, [보행자 경로](https://tmap-skopenapi.readme.io/reference/보행자-경로안내)는 최대 3곳에 각 2회다. 양방향이 모두 유효한 코스의 시간과 거리를 합산해 목표 시간 순으로 정렬한다. 출발지와 경로는 캐시하지 않는다.
+- POST /external/price → get_retail_prices. day(YYYY-MM-DD), region(조사 도시), name, 선택값 category(100~600 부류 코드)·variety·grade, grams(총중량), amount(할인 후 총액)를 받는다. 공공데이터포털 periodRetail/price에 도시, 구매일과 이전 7일의 날짜 조건을 전달한다. 분류는 지정한 경우에만 요청한다. 품종·등급을 생략하면 해당 품목의 조합별로 variety와 grade가 붙은 후보를 돌려준다. 서로 다른 등급의 가격을 섞지 않는다. 페이지당 1,000건으로 전체 응답을 확인한다. 공개 조회 결과는 한국 날짜가 바뀌면 재사용하지 않는다. 동일 조건의 g·kg 상품에 대해 기관이 제공한 kg 환산가를 시장별로 모아 중앙값 reference, 결제 단가 paid, 총액 차액 difference, 차이율 percent, 실제 기준일 day를 반환한다.
+- POST /external/walk → get_walk_routes. minutes(5~240)와 origin(장소명) 또는 lat, lon을 받는다. 장소명 검색 시 첫 결과를 출발점으로 표시한다. 장소 검색은 최대 1회다. 자동 추천은 북쪽부터 시계 방향으로 45도씩 나눈 heading(0~7, 기본 무작위)에서 시작한다. 2방향을 시도하고 필요하면 1회 보정해 보행자 경로를 최대 6회 요청한다. waypoint는 직접 선택한 반환점 {lat, lon}이며 왕복 두 번만 조회한다. 직접 선택한 경우 시간 범위 밖이어도 예상 시간을 반환한다. outLines와 backLines는 각 방향에서 받은 도로별 [경도, 위도] 배열의 목록이다. 도로 사이를 직선으로 연결하지 않는다. 출발지와 경로는 캐시하지 않는다.
 - POST /chat에 request_id, action=cook, seasonal_ingredient를 보내면 대화 이력 없이 재료별 요리를 추천한다. 재료명은 농사로 월별 목록에 있는 값만 허용한다. 서버는 식사 방식 선택 및 의도 분류를 건너뛰며 최신 재고와 취향을 조회한다.
 - find_recipes는 제철 재료 선택 시 해당 재료명으로, 일반 요리 대화에서 모델이 자료를 요청하면 대표 재고명으로 COOKRCP01을 조회한다. 최대 세 건의 메뉴명, 재료, 조리 방식을 참고 정보로 제공하며 레시피를 저장하지 않는다. 키가 없거나 조회가 실패하면 기존 AI 추천을 유지한다.
 
@@ -71,7 +71,7 @@ sources의 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. 
 
 POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 문답을 보내며 각 항목은 question, answer, kind, choices(최대 4개), selected(선택한 내용), minutes(산책 목표 시간)를 담는다. 이전 기록은 참고 자료로만 사용한다. 새 대화는 history를 생략한다.
 
-GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한다. 자유 입력에 직접 쓴 주소는 해당 요청에서 OpenAI로 전송된다. 작업 결과에는 출발지 필드를 비워 저장한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. seconds는 양방향 소요 시간의 합이고 minutes는 분 단위 올림이다. 요청 시간의 80~100%만 반환한다. turnLat와 turnLon은 반환점이며 지도 링크를 열면 Apple 지도에 전달된다. 장소명 검색 최대 1회와 보행자 경로 최대 6회를 사용한다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
+GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한다. 자유 입력에 직접 쓴 주소는 해당 요청에서 OpenAI로 전송된다. 작업 결과에는 출발지 필드를 비워 저장한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. seconds는 양방향 소요 시간의 합이고 minutes는 분 단위 올림이다. 자동 추천은 요청 시간의 80~100%만 반환한다. turnLat와 turnLon은 반환점이며 지도 링크를 열면 Apple 지도에 전달된다. 장소명 검색 최대 1회와 보행자 경로 최대 6회를 사용한다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
 
 ## 읽기 전용 질문 및 복구
 

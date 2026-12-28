@@ -79,6 +79,14 @@ struct ProposalButton: View {
     if let result = turn.result {
       Label(result, systemImage: "checkmark.circle.fill").foregroundStyle(Color.pineInk)
     } else if let items = turn.reply.data?.changes, !items.isEmpty {
+      VStack(alignment: .leading, spacing: 5) {
+        Text("냉장노트 · 저장 전").font(.caption).foregroundStyle(.secondary)
+        ForEach(items.indices, id: \.self) { index in
+          let item = items[index]
+          let amount = item.quantity.map { $0.formatted() + item.unit } ?? "수량 미입력"
+          Text(item.name + " " + amount + (item.kind == "use" ? " 사용" : " 추가")).bold()
+        }
+      }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
       Button {
         review = StockReviewRequest(id: turn.id, title: turn.question, suggestions: items)
       } label: {

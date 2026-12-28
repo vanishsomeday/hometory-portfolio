@@ -82,6 +82,15 @@ def test_retail():
         dict(reference=3000, paid=2400, percent=-20, difference=-300, day="2026-12-22")
     ]
 
+    broad = p.model_copy(update={"category": None, "grade": "", "variety": ""})
+    candidates = run(handler, e.retail, broad, p.day)
+    assert {(q["variety"], q["grade"], q["difference"]) for q in candidates} == {
+        ("양파", "상", -300),
+        ("양파", "중", -200),
+        ("기타", "상", -200),
+    }
+    assert run(handler, e.retail, broad.model_copy(update={"name": "파"}), p.day) == []
+
 
 def test_month(monkeypatch):
     monkeypatch.setitem(e.MONTHLY["months"], "09", ["감", "무"])
@@ -189,3 +198,44 @@ def test_seasonal_fallback(monkeypatch):
         r["status"] == "snapshot" and r["items"] and r["as_of"] and not r["confirmed"]
     )
     assert not e.cache
+
+
+def test_walk_map_and_custom_turn():
+    calls = []
+
+    def handler(r):
+        q = json.loads(r.content)
+        a = [q["startX"], q["startY"]]
+        b = [q["endX"], q["endY"]]
+        calls.append((a, b))
+        mid = [a[0], b[1]]
+        return httpx.Response(
+            200,
+            json={
+                "features": [
+                    {"properties": {"totalTime": 800, "totalDistance": 920}},
+                    {"geometry": {"type": "LineString", "coordinates": [a, mid]}},
+                    {"geometry": {"type": "LineString", "coordinates": [mid, b]}},
+                ]
+            },
+        )
+
+    params = dict(lat=37, lon=127, minutes=30)
+    first = run(handler, e.walking, e.Walk(**params, heading=0))
+    second = run(handler, e.walking, e.Walk(**params, heading=3))
+    assert len(calls) == 8
+    assert {t["name"] for t in first}.isdisjoint(t["name"] for t in second)
+    calls.clear()
+    (trip,) = run(
+        handler, e.walking, e.Walk(**params, waypoint={"lat": 37.01, "lon": 127.02})
+    )
+    start, turn = [127, 37], [127.02, 37.01]
+    assert calls == [(start, turn), (turn, start)]
+    assert len(trip["outLines"]) == 2
+    assert trip["outLines"][0][0] == trip["backLines"][-1][-1] == tuple(start)
+    assert trip["outLines"][-1][-1] == trip["backLines"][0][0] == tuple(turn)
+    assert not e.cache
+    with pytest.raises(ValueError):
+        e.Walk(**params, waypoint={"lat": 37})
+    with pytest.raises(ValueError):
+        e.Walk(**params, heading=8)
