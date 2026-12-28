@@ -131,7 +131,9 @@ struct MarketView: View {
           TextField("그램", value: $query.grams, format: .number.grouping(.never)).keyboardType(
             .decimalPad)
         }
-        Text("할인 후 합계 \((query.amount ?? 0).formatted())원")
+        TextField("구매일 YYYY-MM-DD", text: $query.day)
+        TextField("할인 후 결제액 (원)", value: $query.amount, format: .number.grouping(.never))
+          .keyboardType(.numberPad)
       }
       Section {
         Text("구매일에 자료가 없으면 이전 7일까지 확인합니다. 품종이나 무게가 불분명하면 비교를 건너뛰세요. 영수증은 그대로 저장할 수 있어요.").font(
@@ -165,8 +167,7 @@ struct MarketView: View {
   }
 }
 
-@MainActor private final class StartLocation: NSObject, ObservableObject, CLLocationManagerDelegate
-{
+@MainActor final class StartLocation: NSObject, ObservableObject, CLLocationManagerDelegate {
   private let manager = CLLocationManager()
   @Published var point: CLLocationCoordinate2D?
   @Published var info = ""

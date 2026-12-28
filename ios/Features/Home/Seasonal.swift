@@ -66,7 +66,7 @@ private struct SeasonalRecipes: View {
           Text("냉장노트와 취향을 반영한 AI 추천").font(.subheadline).foregroundStyle(Color.pineInk)
           ForEach(choices, id: \.title) { recipe in
             NavigationLink {
-              ScrollView { RecipeCard(recipe: recipe).padding() }
+              ScrollView { CookingView(model: model, recipe: recipe).padding() }
                 .background(Color.paper).navigationTitle("만드는 법")
             } label: {
               HStack {

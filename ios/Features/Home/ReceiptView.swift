@@ -39,6 +39,7 @@ struct ReceiptView: View {
   @State private var working = false
   @State private var issue = ""
   @State private var inputKind = 0
+  @State private var reviewStock: StockReviewRequest?
   @State private var balance: FoodHome?
   @State private var discard = false
   @State private var frozen: Data?
@@ -134,7 +135,8 @@ struct ReceiptView: View {
           Text("입력 유형").font(.headline).padding(.top, 16)
           HStack(spacing: 9) {
             kind(0, "ScanSlip", "영수증", "지출과 식재료를\n함께 기록")
-            kind(1, "DiaryFridge", "냉장고 사진", "기존 재고와 비교해\n수량 확인")
+            kind(1, "DiaryFridge", "냉장고 사진", "재료를 찾아\n수량 확인")
+            kind(2, "ScanPhoto", "포장지 사진", "제품명과\n소비기한 확인")
           }
           Text("사진 가져오기").font(.headline).padding(.top, 16)
           HStack {
@@ -151,7 +153,7 @@ struct ReceiptView: View {
             Image("ScanInfo").resizable().frame(width: 14, height: 14)
             Text(
               inputKind == 0
-                ? "사진 없이도 품목과 금액을 직접 입력할 수 있어요." : "이 사진은 기기에서만 표시됩니다. 자동 판독은 영수증에 지원돼요."
+                ? "사진 없이도 품목과 금액을 직접 입력할 수 있어요." : "분석 시 사진을 서버와 OpenAI에 전송해요. 개인정보는 가려 주세요."
             ).font(.caption).foregroundStyle(.secondary)
           }
           if let previewData = jpeg {
@@ -164,6 +166,7 @@ struct ReceiptView: View {
                 Text("AI로 분석하기").houseAction()
               }
             } else {
+              Button("AI로 재료 확인") { Task { await inspect(previewData) } }.houseAction()
               Text("현재 냉장노트").bold()
               ForEach((balance ?? home)?.stock ?? []) { row in
                 LabeledContent(
@@ -192,6 +195,9 @@ struct ReceiptView: View {
         }.padding(.vertical, 12).frame(maxWidth: .infinity).background(Color.paper)
           .accessibilityElement(children: .ignore).accessibilityLabel("4단계 중 \(stage.rawValue+1)단계")
       }
+    }
+    .sheet(item: $reviewStock) { request in
+      StockReview(model: model, request: request) { Task { await saved() } }
     }
     .task(id: inputs) { await fillUnknownDates() }
     .safeAreaInset(edge: .bottom) {
@@ -507,16 +513,29 @@ struct ReceiptView: View {
     camera = true
   }
   private func select(_ image: UIImage) {
-    let scale = min(1, 1800 / max(image.size.width, image.size.height))
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 1
-    let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-    let data = UIGraphicsImageRenderer(size: size, format: format).jpegData(
-      withCompressionQuality: 0.78
-    ) { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
     key = UUID()
-    jpeg = data.count <= 2_100_000 ? data : nil
+    jpeg = PhotoEncoder.encode(image)
     issue = jpeg == nil ? "사진 크기를 줄여 주세요." : ""
+  }
+  private func inspect(_ data: Data) async {
+    guard !working else { return }
+    working = true
+    issue = ""
+    defer { working = false }
+    struct Result: Decodable { let items: [StockSuggestion] }
+    do {
+      let result: Result = try await model.food(
+        "photos/inspect",
+        JSONEncoder().encode([
+          "kind": inputKind == 1 ? "fridge" : "package", "jpeg": data.base64EncodedString(),
+        ]))
+      guard !result.items.isEmpty else {
+        issue = "식재료를 찾지 못했어요."
+        return
+      }
+      reviewStock = StockReviewRequest(
+        id: key, title: "사진에서 찾은 새 재료 · 이미 등록된 품목은 제외하세요.", suggestions: result.items)
+    } catch { issue = error.localizedDescription }
   }
   private func upload(_ data: Data) async {
     guard !working else { return }

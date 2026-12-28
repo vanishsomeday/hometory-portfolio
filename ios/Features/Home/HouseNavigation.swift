@@ -1,4 +1,5 @@
 import SwiftUI
+import UserNotifications
 
 struct ChatDrawer: View {
   let close: () -> Void
@@ -47,6 +48,7 @@ struct HouseNotices: View {
   let select: (HousePage) -> Void
   @Environment(\.dismiss) private var dismiss
   @State private var filter = "전체"
+  @State private var delivered: [Entry] = []
   private struct Entry {
     let category, title, detail: String
     let tab: HousePage
@@ -68,12 +70,13 @@ struct HouseNotices: View {
         Entry(
           category: "지출", title: "이번 주 남은 식비", detail: remaining.formatted() + "원", tab: .wallet))
     }
-    return rows.filter { filter == "전체" || filter == $0.category }
+    return (delivered + rows).filter { filter == "전체" || filter == $0.category }
   }
   var body: some View {
     NavigationStack {
       ScrollView {
         VStack(alignment: .leading, spacing: 18) {
+          NavigationLink("재료별 알림 설정") { StockAlerts(items: stock) }
           Text("토리가 챙겨온 소식").font(.title3.bold()).foregroundStyle(Color.inkOrange)
           HStack {
             ForEach(["전체", "냉장고", "생활", "지출"], id: \.self) { name in
@@ -105,6 +108,13 @@ struct HouseNotices: View {
             }
           }
         }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+      }.task {
+        let list = await UNUserNotificationCenter.current().deliveredNotifications()
+        delivered = list.sorted { $0.date > $1.date }.map {
+          Entry(
+            category: "냉장고", title: $0.request.content.body,
+            detail: $0.date.formatted(date: .abbreviated, time: .shortened), tab: .stock)
+        }
       }.background(Color.paper).navigationTitle("알림").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("닫기") { dismiss() } }
     }.buttonStyle(.plain)

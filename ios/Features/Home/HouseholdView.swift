@@ -29,6 +29,15 @@ struct HouseholdView: View {
     guard let home = snapshot, let weekly = home.preferences.weekly else { return nil }
     return weekly - home.spent
   }
+  private func consumeVoiceRequest() {
+    guard UserDefaults.standard.bool(forKey: "toriVoiceRequest"), !receiptBusy else { return }
+    UserDefaults.standard.removeObject(forKey: "toriVoiceRequest")
+    if !chat {
+      open("", true)
+    } else {
+      NotificationCenter.default.post(name: Notification.Name("resumeToriVoice"), object: nil)
+    }
+  }
   private func open(_ text: String = "", _ mic: Bool = false, keyboard: Bool = false) {
     typing = keyboard
     introduced = true
@@ -42,6 +51,7 @@ struct HouseholdView: View {
     defer { loading = false }
     do {
       snapshot = try await model.stockSnapshot()
+      if model.signedIn { await LocalAlerts.shared.reconcile(snapshot?.stock ?? []) }
       issue = ""
     } catch { issue = error.localizedDescription }
   }
@@ -88,7 +98,7 @@ struct HouseholdView: View {
                   }
                   switch page {
                   case .home: dashboard
-                  case .log: history
+                  case .log: ToriHistory(model: model, detail: $detail, filter: $filter) { open() }
                   case .stock: inventory
                   case .wallet: wallet
                   case .calendar: calendar
@@ -114,6 +124,10 @@ struct HouseholdView: View {
         }
       }
     }.buttonStyle(.plain)
+      .onAppear { consumeVoiceRequest() }
+      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("toriVoiceRequest"))) {
+        _ in consumeVoiceRequest()
+      }
       .task { await reload() }
       .onChange(of: model.stockChange) { if lot == nil && !adding { Task { await reload() } } }
       .onChange(of: phase) {
@@ -128,7 +142,7 @@ struct HouseholdView: View {
         }.presentationDetents([.large])
       }
       .sheet(item: $detail) { turn in
-        LogDetail(turn: turn) {
+        LogDetail(model: model, turn: turn) {
           detail = nil
           page = .stock
         }
@@ -274,6 +288,7 @@ struct HouseholdView: View {
       } label: {
         AskBanner(ingredient: name)
       }
+      TodayView(stock: snapshot?.stock ?? [], reminders: model.reminders) { page = $0 }
       VStack(spacing: 10) {
         title("냉장노트", .stock, snapshot.map { "재료 \(Set($0.stock.map(\.name)).count)종" } ?? "")
         cards
@@ -283,7 +298,7 @@ struct HouseholdView: View {
         summary(.log, "오늘 \(today)건", "대화 기록")
       }.background(.white, in: RoundedRectangle(cornerRadius: 10))
       title("생활달력", .calendar)
-      reminders(limit: 3)
+      ReminderList(model: model, reminder: $reminder, limit: 3)
     }
   }
   private func summary(_ tab: HousePage, _ value: String, _ caption: String) -> some View {
@@ -384,6 +399,18 @@ struct HouseholdView: View {
         SeasonalBanner()
       }.buttonStyle(.plain)
       HStack {
+        NavigationLink {
+          MarketView(model: model, line: ReceiptLine(), day: ReceiptLine.day.string(from: Date()))
+        } label: {
+          Label("시세 비교", systemImage: "chart.line.uptrend.xyaxis").houseAction(primary: false)
+        }
+        NavigationLink {
+          StockAlerts(items: home.stock)
+        } label: {
+          Label("재료 알림", systemImage: "bell").houseAction(primary: false)
+        }
+      }
+      HStack {
         Text("보관 중 \(home.stock.count)건").font(.title3.bold())
         Spacer()
         Button("취향 · 조리도구") { panel = .taste }.font(.footnote.bold())
@@ -408,23 +435,7 @@ struct HouseholdView: View {
       } label: {
         Text("영수증 등록").houseAction()
       }
-      Text("최근 지출").font(.headline)
-      if home.ledger.isEmpty {
-        Label("영수증을 등록하면 지출이 여기에 모여요.", systemImage: "receipt").font(.subheadline).foregroundStyle(
-          .secondary
-        ).padding().frame(maxWidth: .infinity, alignment: .leading).raised()
-      }
-      ForEach(home.ledger) { x in
-        HStack {
-          VStack(alignment: .leading) {
-            Text(x.merchant ?? "구매").bold()
-            Text(x.day + " · " + (x.items ?? "")).font(.footnote).foregroundStyle(.secondary)
-          }
-          Spacer()
-          Text("\(x.total.formatted())원").bold()
-        }
-        Divider()
-      }
+      ExpenseBook(model: model)
     }
   }
   @ViewBuilder private var calendar: some View {
@@ -439,201 +450,19 @@ struct HouseholdView: View {
     } label: {
       Label("시간별 산책 코스", systemImage: "figure.walk").houseAction(primary: false)
     }
+    NavigationLink {
+      NearbyView()
+    } label: {
+      Label("우리 동네 상권", systemImage: "map").houseAction(primary: false)
+    }
+    MoveChecklist(model: model)
+    NavigationLink {
+      IssueDesk(model: model)
+    } label: {
+      Label("생활 문제 상담 · 사진과 모델명", systemImage: "wrench.and.screwdriver").houseAction(primary: false)
+    }
     Text("내 일정").font(.headline)
-    reminders(limit: nil)
+    ReminderList(model: model, reminder: $reminder, limit: nil)
   }
   private func addReminder() { reminder = .init(title: "", category: "루틴", date: Date()) }
-  @ViewBuilder private func reminders(limit: Int?) -> some View {
-    let sorted = model.reminders.sorted { $0.done != $1.done ? !$0.done : $0.date < $1.date }
-    if sorted.isEmpty {
-      Button {
-        addReminder()
-      } label: {
-        Label("첫 일정 추가하기", systemImage: "plus.circle").foregroundStyle(.secondary).frame(
-          minHeight: 44)
-      }
-    }
-    VStack(spacing: 0) {
-      ForEach(Array(sorted.prefix(limit ?? sorted.count))) { item in
-        HStack {
-          Button {
-            if let i = model.reminders.firstIndex(where: { $0.id == item.id }) {
-              model.reminders[i].done.toggle()
-              model.persistJournal()
-            }
-          } label: {
-            Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(
-              .system(size: 30)
-            ).foregroundStyle(item.category == "고정지출" ? Color.apricot : .sky).frame(
-              width: 40, height: 52)
-          }.accessibilityLabel("완료 상태 변경")
-          Button {
-            reminder = item
-          } label: {
-            HStack {
-              VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).bold().strikethrough(item.done)
-                Text(item.category).font(.caption).foregroundStyle(.secondary)
-              }
-              Spacer()
-              Text(item.date, format: .dateTime.month(.twoDigits).day()).bold()
-            }.font(.subheadline).frame(minHeight: 60).contentShape(Rectangle())
-          }
-        }
-        Divider()
-      }
-    }
-  }
-
-  private func category(_ turn: ChatModel.Turn) -> String {
-    switch turn.reply.type {
-    case "recipe", "meal_selection", "delivery": return "식사"
-    case "inventory": return "냉장고"
-    case "budget": return "지출"
-    default:
-      for (label, words) in [
-        ("냉장고", ["냉장", "재고", "재료"]), ("식사", ["배달", "식사", "먹", "요리"]), ("지출", ["식비", "예산", "지출"]),
-      ] where words.contains(where: turn.question.contains) { return label }
-      return "생활"
-    }
-  }
-  @ViewBuilder private var history: some View {
-    let filtered = model.turns.filter { filter == "전체" || category($0) == filter }
-    let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.date) }
-    VStack(alignment: .leading, spacing: 7) {
-      Text("토리와 나눈 이야기").font(.title3.bold()).foregroundStyle(Color.inkOrange)
-      Text("이 기기에서 토리에게 했던 말과 답변을 모았어요.").font(.footnote).foregroundStyle(.secondary)
-    }
-    HStack(spacing: 6) {
-      ForEach(["전체", "냉장고", "식사", "지출", "생활"], id: \.self) { label in
-        Button {
-          filter = label
-        } label: {
-          Text(label).font(.footnote).bold(filter == label).frame(
-            maxWidth: .infinity, minHeight: 40
-          )
-          .background(filter == label ? Color.apricot : .white, in: Capsule()).shadow(
-            color: .apricot.opacity(0.16), radius: 4, y: 2)
-        }
-      }
-    }
-    if filtered.isEmpty { Button("아직 대화가 없어요. 토리에게 물어보기") { open() }.font(.subheadline) }
-    ForEach(grouped.keys.sorted(by: >), id: \.self) { day in
-      let entries = grouped[day] ?? []
-      VStack(spacing: 0) {
-        HStack {
-          Text(
-            Calendar.current.isDateInToday(day)
-              ? "오늘"
-              : Calendar.current.isDateInYesterday(day)
-                ? "어제" : day.formatted(date: .abbreviated, time: .omitted)
-          ).font(.headline)
-          Spacer()
-          Text("\(entries.count)건").font(.caption)
-        }.padding(.bottom, 10)
-        Divider()
-        ForEach(entries.reversed()) { turn in
-          Button {
-            detail = turn
-          } label: {
-            HStack(spacing: 14) {
-              Text(turn.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()).font(
-                .caption
-              ).foregroundStyle(.secondary)
-              VStack(alignment: .leading, spacing: 5) {
-                Text(category(turn)).font(.footnote.bold()).foregroundStyle(Color.inkOrange)
-                Text("“\(turn.question)”").font(.body.weight(.medium)).lineLimit(2)
-              }
-              Spacer()
-              Image(systemName: "chevron.right").font(.caption2)
-            }.frame(minHeight: 62).contentShape(Rectangle())
-          }
-          Divider()
-        }
-      }
-    }
-  }
-}
-struct ReminderEditor: View {
-  @State var item: ChatModel.Reminder
-  @ObservedObject var model: ChatModel
-  @Environment(\.dismiss) private var dismiss
-  @State private var confirm = false
-  var body: some View {
-    NavigationStack {
-      Form {
-        TextField("일정 이름", text: $item.title)
-        DatePicker("날짜", selection: $item.date, displayedComponents: .date)
-        Picker("분류", selection: $item.category) {
-          ForEach(["루틴", "고정지출", "기타"], id: \.self) { Text($0) }
-        }
-        if model.reminders.contains(where: { $0.id == item.id }) {
-          Button("일정 삭제", role: .destructive) { confirm = true }.confirmationDialog(
-            "이 일정을 삭제할까요?", isPresented: $confirm
-          ) {
-            Button("삭제", role: .destructive) {
-              model.reminders.removeAll { $0.id == item.id }
-              model.persistJournal()
-              dismiss()
-            }
-          }
-        }
-      }.scrollContentBackground(.hidden).background(Color.paper).navigationTitle("생활달력")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
-          ToolbarItem(placement: .confirmationAction) {
-            Button("저장") {
-              if let i = model.reminders.firstIndex(where: { $0.id == item.id }) {
-                model.reminders[i] = item
-              } else {
-                model.reminders.append(item)
-              }
-              model.persistJournal()
-              dismiss()
-            }.disabled(item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          }
-        }
-    }.presentationDetents([.medium, .large])
-  }
-}
-
-struct LogDetail: View {
-  let turn: ChatModel.Turn
-  let stock: () -> Void
-  @Environment(\.dismiss) private var dismiss
-  var body: some View {
-    NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-          Text(turn.date.formatted()).font(.caption).foregroundStyle(.secondary)
-          Text("토리로그 상세").font(.title3.bold())
-          ToriPortrait(done: true).frame(maxWidth: .infinity)
-          Text("답변 완료").font(.headline).foregroundStyle(Color.apricot).frame(maxWidth: .infinity)
-          VStack(alignment: .leading, spacing: 8) {
-            Text("내가 한 말").font(.caption)
-            Text(turn.question).bold()
-          }.frame(maxWidth: .infinity, alignment: .leading).padding().background(
-            Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10))
-          Text(turn.reply.message).textSelection(.enabled)
-          if let selected = turn.selected, turn.reply.options.indices.contains(selected) {
-            Text("선택 · " + turn.reply.options[selected].label).font(.headline)
-          }
-          ForEach(turn.reply.options.indices, id: \.self) { i in
-            let option = turn.reply.options[i]
-            DisclosureGroup(option.label) {
-              if let recipe = option.recipe {
-                RecipeCard(recipe: recipe)
-              } else {
-                Text(option.detail ?? "")
-              }
-            }
-          }
-          if let sources = turn.reply.sources, !sources.isEmpty { GuideSources(sources: sources) }
-          Button("냉장노트 보기", action: stock).houseAction()
-        }.padding(20)
-      }.background(Color.paper).navigationTitle("토리로그").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("닫기") { dismiss() } }
-    }
-  }
 }

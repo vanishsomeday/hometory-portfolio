@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import chat, food, session, web_session
+from . import chat, food, photo_inspection, session, web_session, workflows
 from .bridge import bridge, lifespan
 from .external import REGIONS, Price, Walk
 
@@ -48,6 +48,8 @@ app.include_router(session.router)
 app.include_router(web_session.router)
 app.include_router(chat.router)
 app.include_router(food.router)
+app.include_router(workflows.router)
+app.include_router(photo_inspection.router)
 
 
 @app.post("/external/price")

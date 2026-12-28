@@ -41,9 +41,9 @@ struct HouseTabs: View {
   @Binding var page: HousePage
   var body: some View {
     HStack(spacing: 0) {
-      ForEach(HousePage.allCases.dropFirst()) { tab in
+      ForEach([HousePage.log, .stock, .home, .wallet, .calendar]) { tab in
         Button {
-          page = tab == page ? .home : tab
+          page = tab
         } label: {
           VStack(spacing: 6) {
             Image(
@@ -51,13 +51,14 @@ struct HouseTabs: View {
                 ? "ActiveChat" : tab == page && tab == .stock ? "ActiveFridge" : tab.icon
             )
             .resizable().scaledToFit().frame(width: 21, height: 21)
-            Text(tab.rawValue).font(.system(size: 13, weight: .medium)).lineLimit(1)
+            Text(tab == .home ? "홈" : tab.rawValue).font(.system(size: 13, weight: .medium))
+              .lineLimit(1)
               .minimumScaleFactor(0.8)
           }.frame(maxWidth: .infinity, minHeight: 60).contentShape(Rectangle())
         }.foregroundStyle(tab == page ? Color.apricot : Color.primary).accessibilityAddTraits(
           tab == page ? .isSelected : [])
       }
-    }.padding(.horizontal, 20).padding(.top, 9)
+    }.padding(.horizontal, 6).padding(.top, 9)
       .background {
         UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30).fill(.white)
           .ignoresSafeArea(edges: .bottom).shadow(color: .apricot.opacity(0.17), radius: 10, y: -4)
