@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import answer_stream, dialogue, food, guides, harness, rotation
+from . import answer_stream, dialogue, food, guides, harness, house_answers, rotation
 from .bridge import bridge
 from .jobs import lookup_job
 from .session import current
@@ -291,7 +291,7 @@ async def work(uid, token, body, q):
                     "user_id": str(uid),
                     "job_id": row["id"],
                     "provider": "openai",
-                    "model": os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+                    "model": harness.model_name(),
                     "input_tokens": usage.get("prompt_tokens"),
                     "output_tokens": usage.get("completion_tokens"),
                     "latency_ms": int((time.monotonic() - start) * 1000),
@@ -314,7 +314,7 @@ async def chat(
     uid, client = ctx
     q = asyncio.Queue()
     q.put_nowait(event("progress", {"request_id": str(body.request_id)}))
-    local = harness.local(body)
+    local = harness.local(body) or await house_answers.resolve(body.message, ctx)
     if body.message in ("재고", "냉장고", "식비", "가계부", "이번 주 식비"):
         tool = "get_inventory" if body.message in ("재고", "냉장고") else "get_budget"
         local = food.direct(body.message, await bridge.call(ctx, tool))

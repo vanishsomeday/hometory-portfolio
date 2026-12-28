@@ -269,8 +269,14 @@ struct StockReview: View {
       guard let frozen else { return }
       let ok: Bool = try await model.food("food/batch", frozen)
       guard ok else { throw APIError.invalid }
+      let current = try? await model.stockSnapshot()
+      let groups = StockGroup.list(current?.stock ?? [])
       let summary = rows.map { row in
-        "\(row.name) \(row.kind=="use" ? "−":"+")\((row.quantity ?? 0).formatted())\(shownUnit(row))"
+        let unit = shownUnit(row)
+        let change = "\(row.name) \(row.kind=="use" ? "−":"+")\((row.quantity ?? 0).formatted())\(unit)"
+        guard current != nil, row.kind == "use" else { return change }
+        let total = groups.first { $0.id == StockKey(row.name, row.unit) }?.total ?? 0
+        return change + " (남은 양 \(total.formatted())\(unit))"
       }.joined(separator: " · ")
       finishedSaving = true
       model.reviewDrafts.removeValue(forKey: request.id)?.estimate?.cancel()

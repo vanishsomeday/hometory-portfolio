@@ -111,3 +111,7 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 
 - /food와 /web/home의 unit_hint는 이전에 ‘모’로 기록한 재고의 표시용 추정 단위다. 빈 문자열은 단위 미확인, null 또는 생략은 저장된 단위 사용을 뜻한다. 재고 수량 수정과 차감에는 원본 unit과 revision을 유지한다.
 - /chat은 답변이 질문과 일치하거나 비어 있으면 질문을 대신 출력하지 않는다. 선택지가 있으면 선택 안내를 표시하고, 답변을 만들 수 없으면 오류를 반환한다. 다시 보내기는 사용자 요청으로만 실행한다.
+
+### 가계·생활 질문
+
+인증된 /chat에서 영수증과 지출 초안은 receipt, 기기 일정 요청은 checklist로 반환한다. data.expense가 있으면 day, name, amount, food로 초안을 만들고 stock=false로 시작한다. 저장은 확인 후 기존 /receipts/confirm만 사용한다. data.lookup은 week 또는 bedding이며 주간 구간은 한국 시간 start와 end를 포함한다. 기기 일정 내용은 모델에 보낼 필요가 없다. 생활 안내·지출 합계 등 서버에서 계산한 결과는 component로 전달한다.

@@ -437,6 +437,8 @@ function link(parent, label, url) {
 }
 function answer(card, text, b) {
   const options = card.data.options || [];
+  if (card.type === "checklist")
+    card.message = household.schedule(card);
   const turn = {
     question: text,
     answer: card.message.slice(0, 700),
@@ -448,6 +450,20 @@ function answer(card, text, b) {
   historyRows = [...historyRows, turn].slice(-8);
   b.textContent = card.message;
   household.record(card, text);
+  if (card.type === "receipt") {
+    const expense = card.data.expense;
+    const request = crypto.randomUUID();
+    b.append(action(expense ? "지출 확인 및 수정" : "영수증 등록", () => {
+      startReceipt();
+      if (expense) {
+        receiptId = request;
+        editReceipt({
+          merchant: expense.name, total: expense.amount, day: expense.day,
+          items: [{ ...expense, stock: false, quantity: 1, unit: "건" }],
+        });
+      }
+    }));
+  }
   if (card.type === "confirmation" && card.data.changes?.length)
     household.stockReview(card.data.changes, b);
   for (const x of card.actions)

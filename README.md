@@ -4,6 +4,8 @@
 
 홈과 냉장노트에서 재료를 추가하면 기존 사진이 있는 품목은 그대로 표시합니다. 나머지는 등록된 이름과 일치할 때 Wikimedia Commons의 대표 사진을 찾습니다. 실제 구매한 상품과 포장이 다를 수 있습니다. 사진이 없어도 저장되며 기본 그림이나 첫 글자를 표시합니다. iPhone에서는 냉장노트 하단의 ‘사진 출처’, 웹에서는 재료 아래의 사진 링크에서 출처를 볼 수 있습니다.
 
+“오늘 점심 식비 8,500원 기록해 줘”라고 하면 지출 확인 화면에서 금액과 상호를 수정할 수 있습니다. 결제 내역은 확인 후 저장하며 식재료는 자동 추가하지 않습니다.
+
 토리에게 일반 질문을 보내면 답이 생성되는 동안 글자가 이어집니다. 출처를 확인하는 생활 안내와 재고 조회는 확인을 마친 뒤 표시합니다. 재고 변경은 기존처럼 확인을 거쳐야 저장됩니다.
 
 ## 메뉴와 기록 수정
@@ -102,7 +104,7 @@ Docker 빌드 컨텍스트는 `backend/`입니다. GitHub Actions의 Verify back
 
 ## 서버 구성
 
-[인증·채팅 API](docs/api.md)는 서버 환경변수 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 사용합니다. 모델 연결 시 `OPENAI_API_KEY`와 `OPENAI_MODEL`을 설정합니다. 서버 자동 테스트는 외부 계정과 모델을 호출하지 않습니다. Swift 세션 검사는 별도 시연 계정을 사용합니다. 스키마는 `supabase/migrations`에서 관리합니다. Render Free는 backend를 루트로 Dockerfile을 빌드하며 자동 배포는 꺼져 있습니다.
+[인증·채팅 API](docs/api.md)는 서버 환경변수 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 사용합니다. 모델 연결 시 `OPENAI_API_KEY`와 `OPENAI_MODEL`을 설정합니다. 기본 모델은 `gpt-5-mini`이며 추론 강도는 minimal입니다. 기존 `gpt-4.1-mini` 설정도 지원합니다. 서버 자동 테스트는 외부 계정과 모델을 호출하지 않습니다. Swift 세션 검사는 별도 시연 계정을 사용합니다. 스키마는 `supabase/migrations`에서 관리합니다. Render Free는 backend를 루트로 Dockerfile을 빌드하며 자동 배포는 꺼져 있습니다.
 
 ## 외부 조회
 

@@ -199,6 +199,8 @@ const household = (() => {
       delivery: "식사",
       meal_selection: "식사",
       budget: "지출",
+      receipt: "지출",
+      checklist: "생활",
       walk: "생활",
     };
     if (known[kind]) return known[kind];
@@ -517,5 +519,17 @@ const household = (() => {
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
   }
-  return { connect, expenseRow, record, stockReview };
+  function schedule(card) {
+    if (!profile) return card.message;
+    const { lookup, start, end } = card.data;
+    const rows = profile.items.filter((item) => !item.done && item.day);
+    if (lookup === "week") {
+      const due = rows.filter((x) => start <= x.day && x.day <= end)
+        .sort((a,b) => a.day.localeCompare(b.day));
+      return card.message + "\n입주 체크리스트 · " +
+        (due.map((x) => x.day + " " + x.title).join("\n") || "남은 항목이 없어요.");
+    }
+    return card.message;
+  }
+  return { connect, expenseRow, record, stockReview, schedule };
 })();

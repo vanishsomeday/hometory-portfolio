@@ -65,7 +65,11 @@ struct FoodView: View {
   @State private var busy = false
   @State private var reset = false
   @State private var selected: FoodHome.Stock?
-  init(model: ChatModel, initial: FoodPanel) {
+  let expense: Card.ExpenseDraft?
+  let request: UUID?
+  init(model: ChatModel, initial: FoodPanel, expense: Card.ExpenseDraft? = nil, request: UUID? = nil) {
+    self.expense = expense
+    self.request = request
     self.model = model
     _page = State(initialValue: initial)
   }
@@ -82,7 +86,7 @@ struct FoodView: View {
             }
           }
         } else if page == .receipt {
-          ReceiptView(model: model, home: snapshot, pending: snapshot?.pending) {
+          ReceiptView(model: model, home: snapshot, pending: snapshot?.pending, expenseDraft: expense, chatRequest: request) {
             page = .stock
             await reload()
           }
