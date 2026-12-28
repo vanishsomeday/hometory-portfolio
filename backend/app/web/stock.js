@@ -22,7 +22,7 @@ function bindStock(entry, x) {
   entry.append(btn);
   if (q)
     entry.querySelector(":scope > b").textContent =
-      q.next.quantity + q.next.unit;
+      q.next.quantity + displayUnit({ ...x, unit: q.next.unit });
 }
 function stockValues(x) {
   return {
@@ -59,7 +59,9 @@ function openStock(x) {
           "L",
         ]
       : [state.base.unit];
-  fields.unit.replaceChildren(...units.map((u) => new Option(u, u)));
+  fields.unit.replaceChildren(
+    ...units.map((u) => new Option(displayUnit({ ...x, unit: u }), u)),
+  );
   fields.unit.disabled = units.length === 1;
   for (const [key, value] of Object.entries(state.next))
     fields.namedItem(key).value = value ?? "";

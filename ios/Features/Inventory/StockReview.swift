@@ -16,6 +16,12 @@ struct StockReview: View {
   private var additions: Bool {
     !request.suggestions.isEmpty && request.suggestions.allSatisfy { $0.kind == "add" }
   }
+  private func shownUnit(_ row: StockRow) -> String {
+    if let lot = row.lot, let item = stock.first(where: { $0.id == lot }) {
+      return item.displayUnit
+    }
+    return row.unit
+  }
   private func existing(_ row: StockRow) -> Double {
     let key = StockKey(row.name, row.unit)
     return stock.filter { StockKey($0.name, $0.unit) == key }.reduce(0) { $0 + $1.quantity }
@@ -60,7 +66,7 @@ struct StockReview: View {
                 }
                 if loaded, let q = row.quantity, existing(row) > 0, row.unit != "보유분" {
                   Text(
-                    "현재 \(existing(row).formatted())\(row.unit) → 총 \((existing(row)+q).formatted())\(row.unit)"
+                    "현재 \(existing(row).formatted())\(row.unit) → 총 \((existing(row)+q).formatted())\(shownUnit(row))"
                   ).font(.footnote)
                 }
                 if let day = row.expiry_date {
@@ -118,7 +124,7 @@ struct StockReview: View {
                     Text("선택하세요").tag(UUID?.none)
                     ForEach(stock) { item in
                       Text(
-                        "\(item.name) · \(item.quantity.formatted())\(item.unit) · \(item.dateHint ?? item.location ?? "")"
+                        "\(item.name) · \(item.quantity.formatted())\(item.displayUnit) · \(item.dateHint ?? item.location ?? "")"
                       ).tag(Optional(item.id))
                     }
                   }
@@ -142,16 +148,16 @@ struct StockReview: View {
                   if row.kind == "add" {
                     TextField("단위", text: $row.unit).frame(width: 80)
                   } else {
-                    Text(row.unit)
+                    Text(shownUnit(row))
                   }
                   Stepper(
                     "수량 조절", value: Binding(get: { row.quantity ?? 0 }, set: { row.quantity = $0 }),
-                    in: 0...999999, step: row.unit == "모" ? 0.5 : 1
+                    in: 0...999999, step: shownUnit(row) == "모" ? 0.5 : 1
                   ).labelsHidden()
                 }
                 if let q = row.expected {
                   Text(
-                    "남은 수량  \(q.formatted()) → \((q-(row.quantity ?? 0)).formatted())\(row.unit)"
+                    "남은 수량  \(q.formatted()) → \((q-(row.quantity ?? 0)).formatted())\(shownUnit(row))"
                   )
                   .bold()
                 }
@@ -202,6 +208,7 @@ struct StockReview: View {
           model.reviewDrafts[request.id] = draft
         }
         rows = draft.rows ?? StockPlanner.make(request, stock: [])
+        if rows.contains(where: { $0.unit.isEmpty || $0.quantity == nil }) { compact = false }
         frozen = draft.frozen
       }
       stock = try await model.stockSnapshot().stock
@@ -263,7 +270,7 @@ struct StockReview: View {
       let ok: Bool = try await model.food("food/batch", frozen)
       guard ok else { throw APIError.invalid }
       let summary = rows.map { row in
-        "\(row.name) \(row.kind=="use" ? "−":"+")\((row.quantity ?? 0).formatted())\(row.unit)"
+        "\(row.name) \(row.kind=="use" ? "−":"+")\((row.quantity ?? 0).formatted())\(shownUnit(row))"
       }.joined(separator: " · ")
       finishedSaving = true
       model.reviewDrafts.removeValue(forKey: request.id)?.estimate?.cancel()

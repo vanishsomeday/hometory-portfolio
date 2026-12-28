@@ -22,7 +22,7 @@ def test_progress_before_final_and_usage(monkeypatch):
     async def run():
         q = asyncio.Queue()
         usage = {}
-        body = harness.Input(message="안녕", request_id=uuid4())
+        body = harness.Input(message="인사해 줘", request_id=uuid4())
         obj = dict(
             request="internal",
             cooking_quote="",

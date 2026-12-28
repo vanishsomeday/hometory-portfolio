@@ -96,6 +96,7 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 | /photos/inspect | kind는 fridge, package, issue 중 하나이며 jpeg는 Base64 문자열이다. 재료 후보 items 또는 생활 문제 observation만 반환한다. |
 | /food/batch | request_id와 items 1~30개를 보낸다. use는 lot, revision, expected가 필요하다. 같은 요청 번호와 같은 내용은 한 번만 반영한다. |
 | /expenses/period | first_day와 last_day를 포함해 거래와 품목을 반환한다. 두 날짜 차이는 0~366일이다. |
+| /expenses/revise | 지출 품목명까지 수정할 때 사용한다. 전체 품목과 edit_id가 필요하며 revise_expense가 거래 수정과 이름 변경을 한 트랜잭션에서 처리한다. 20261228000200_revise_expense.sql 적용 후 사용한다. |
 | /expenses/edit | id, edit_id, merchant, day, fixed와 전체 lines를 보내면 금액을 재계산한다. 재고 변동은 없다. |
 
 대화의 stock_proposal 결과는 confirmation 카드의 data.changes에 담긴다. 저장하려면 검토한 수량을 별도로 확정해야 한다. 충돌은 409, 잘못된 수량은 422를 반환한다.
@@ -105,3 +106,8 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 - 로그인한 클라이언트가 재고를 읽은 뒤 `POST /food/photos`에 `{"names":["우유 1L","양파"]}`를 보낸다. 한 번에 1~50개다. 응답은 입력한 이름을 키로 하고 사진 주소 `url`, Commons 파일 설명 주소 `source`, 저작자 및 이용 조건 `credit`을 값으로 담는다. 지원하지 않는 이름이나 조회에 실패한 항목은 생략한다.
 - 서버는 사전에 등록된 영문 항목명만 Wikipedia PageImages에 전달하고 Commons에서 저작자와 이용 조건을 확인한다. 캐시에 없는 항목은 묶음당 최대 두 번 조회하며 결과는 프로세스에서 24시간, 누락은 10분간 보관한다. 기기는 사진 주소로 직접 접속하므로 이미지 서버에 IP와 요청한 사진 주소가 전달된다. 재고 저장과 별개로 처리한다.
 - `POST /chat`에서 도구가 필요 없는 질문은 기존 모델 요청 한 번으로 답변을 생성한다. SSE의 `text_delta`에서 `text`만 이어 붙인다. 생성이 끝나면 `component`로 교체한다. 연결이 끊기거나 오류가 나면 중간 답변을 완료된 기록으로 저장하지 않는다. 생활 안내는 인용 검사 이후, 재고 변경 확인은 전체 카드가 도착한 뒤 표시한다.
+
+## 단위와 대화 응답
+
+- /food와 /web/home의 unit_hint는 이전에 ‘모’로 기록한 재고의 표시용 추정 단위다. 빈 문자열은 단위 미확인, null 또는 생략은 저장된 단위 사용을 뜻한다. 재고 수량 수정과 차감에는 원본 unit과 revision을 유지한다.
+- /chat은 답변이 질문과 일치하거나 비어 있으면 질문을 대신 출력하지 않는다. 선택지가 있으면 선택 안내를 표시하고, 답변을 만들 수 없으면 오류를 반환한다. 다시 보내기는 사용자 요청으로만 실행한다.

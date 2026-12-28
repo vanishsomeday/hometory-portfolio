@@ -48,7 +48,7 @@ struct StockCard<Art: View, Quantity: View>: View {
       }.padding(.horizontal, 10).padding(.bottom, 8)
     }.padding(6).foregroundStyle(.black)
       .background(
-        Color(red: 1, green: 233 / 255, blue: 220 / 255), in: RoundedRectangle(cornerRadius: 10)
+        Color.softApricot, in: RoundedRectangle(cornerRadius: 10)
       )
       .shadow(color: .apricot.opacity(0.15), radius: 5, y: 2)
   }

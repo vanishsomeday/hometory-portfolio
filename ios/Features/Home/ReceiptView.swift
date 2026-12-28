@@ -39,7 +39,7 @@ struct ReceiptView: View {
   @State private var previousDetails: [ReceiptLine]?
 
   @State private var dateLine: ReceiptLine?
-  private let accent = Color(red: 250 / 255, green: 147 / 255, blue: 79 / 255)
+  private let accent = Color.apricot
 
   @State private var key = UUID()
   @State private var job: UUID?
@@ -339,7 +339,10 @@ struct ReceiptView: View {
         Section {
           if let original = line.original { Text("원문 · " + original).font(.caption) }
           TextField("품목명", text: $line.name.filled).focused($typingIngredient)
-            .onChange(of: line.name) { line.updateEstimate() }
+            .onChange(of: line.name) {
+              if line.unit == "모" { line.unit = IngredientUnit.review(line.name, line.unit) }
+              line.updateEstimate()
+            }
             .onChange(of: line.location) { line.updateEstimate() }
             .onChange(of: line.stock) { line.updateEstimate() }
           HStack {
@@ -705,6 +708,10 @@ struct ReceiptView: View {
         if var payload = result.result {
           payload.request_id = id
           for index in payload.items.indices {
+            let row = payload.items[index]
+            if row.stock || row.food {
+              payload.items[index].unit = IngredientUnit.review(row.name, row.unit)
+            }
             payload.items[index].updateEstimate(modelDays: payload.items[index].storage_days)
           }
           form = payload

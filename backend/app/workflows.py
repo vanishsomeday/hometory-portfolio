@@ -75,6 +75,13 @@ async def edit(body: Expense, ctx=Depends(current)):
     return await food.rpc(ctx[1], "edit_expense", {"p": body.model_dump(mode="json")})
 
 
+@router.post("/expenses/revise")
+async def revise(body: Expense, ctx=Depends(current)):
+    if not body.lines or any(not x.name or len(x.name) > 80 for x in body.lines):
+        raise HTTPException(422, "invalid_name")
+    return await food.rpc(ctx[1], "revise_expense", {"p": body.model_dump(mode="json")})
+
+
 class Period(food.Contract):
     first_day: date
     last_day: date

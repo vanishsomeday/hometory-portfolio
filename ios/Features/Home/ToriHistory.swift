@@ -14,20 +14,8 @@ struct ToriHistory: View {
     confirm = true
   }
 
-  private func category(_ turn: ChatModel.Turn) -> String {
-    switch turn.reply.type {
-    case "recipe", "meal_selection", "delivery": return "식사"
-    case "inventory", "confirmation": return "냉장고"
-    case "budget": return "지출"
-    default:
-      for (label, words) in [
-        ("냉장고", ["냉장", "재고", "재료"]), ("식사", ["배달", "식사", "먹", "요리"]), ("지출", ["식비", "예산", "지출"]),
-      ] where words.contains(where: turn.question.contains) { return label }
-      return "생활"
-    }
-  }
   var body: some View {
-    let filtered = model.turns.filter { filter == "전체" || category($0) == filter }
+    let filtered = model.turns.filter { filter == "전체" || $0.category == filter }
     let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.date) }
     VStack(alignment: .leading, spacing: 7) {
       HStack {
@@ -39,7 +27,7 @@ struct ToriHistory: View {
           }.font(.footnote.bold()).frame(minHeight: 44).disabled(!model.canDeleteHistory)
         }
       }
-      Text("이 기기에서 토리에게 했던 말과 답변을 모았어요.").font(.footnote).foregroundStyle(.secondary)
+      Text("토리와 나눈 이야기를 주제별로 모아 뒀어요.").font(.footnote).foregroundStyle(.secondary)
     }
     .alert("대화 \(deletion.count)건을 삭제할까요?", isPresented: $confirm) {
       Button("취소", role: .cancel) {}
@@ -95,7 +83,7 @@ struct ToriHistory: View {
                   .caption
                 ).foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 5) {
-                  Text(category(turn) + (turn.result.map { " · 반영 완료 · " + $0 } ?? "")).font(
+                  Text(turn.category + (turn.result.map { " · 반영 완료 · " + $0 } ?? "")).font(
                     .footnote.bold()
                   ).foregroundStyle(Color.inkOrange)
                   Text("“\(turn.question)”").font(.body.weight(.medium)).lineLimit(2)

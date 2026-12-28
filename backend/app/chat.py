@@ -98,7 +98,19 @@ async def respond(body, ctx, q, usage):
             )
             planned = True
 
+    # Hold a possible echoed question until the answer actually diverges.
+    prefix = ""
+    started = False
+    question = dialogue.normalized(body.message)
+
     def emit(text):
+        nonlocal prefix, started
+        if not started:
+            prefix += text
+            if question.startswith(dialogue.normalized(prefix)):
+                return
+            text = prefix
+            started = True
         plan("none")
         q.put_nowait(event("text_delta", {"text": text}))
 
@@ -197,7 +209,7 @@ async def respond(body, ctx, q, usage):
         context, excluded = dialogue.meal_context(body, action)
         if clearing:
             context += (
-                "\n냉털 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
+                "\n냉장고 털기 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
                 + json.dumps(priority, ensure_ascii=False)
             )
 
