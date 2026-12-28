@@ -244,3 +244,34 @@ def test_nearby_walk_opens_route_picker():
     assert c.type == "walk" and c.data["origin"] == "" and c.state == "needs_input"
     assert "몇 분" in c.message
     assert ask("서울숲역에서 주변 20분 산책길 추천해 줘") is None
+
+
+def test_localized_ingredient_and_server_time(monkeypatch):
+    from app import stock_proposals
+
+    async def fixture(message, system, schema):
+        if schema.__name__ == "TimedPlan":
+            return schema(
+                step1="(0~10) 20분 동안 종이 3개 치우기",
+                step2="마무리 10분 동안 바닥 닦기",
+            ), {}
+        return schema(
+            items=[
+                dict(
+                    name="bread",
+                    unit="loaves",
+                    kind="add",
+                    quantity=2,
+                    location="냉장고",
+                )
+            ]
+        ), {}
+
+    monkeypatch.setattr(harness, "structured", fixture)
+    reply, _ = asyncio.run(
+        stock_proposals.propose("I bought two loaves of bread. Add them to my fridge.")
+    )
+    row = reply.data["changes"][0]
+    assert (row["name"], row["quantity"], row["unit"]) == ("빵", 2, "덩이")
+    reply, _ = asyncio.run(harness.timed_plan("청소", [(0, 10), (10, 20)]))
+    assert reply.message == "0~10분 · 종이 3개 치우기\n10~20분 · 마무리 바닥 닦기"

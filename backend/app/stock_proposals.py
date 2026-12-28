@@ -70,7 +70,28 @@ async def propose(message):
         Proposal,
     )
     items = [x.model_dump() for x in proposal.items if x.name.strip()][:30]
+    names = {
+        "bread": "빵",
+        "milk": "우유",
+        "egg": "계란",
+        "eggs": "계란",
+        "tofu": "두부",
+    }
+    units = {
+        "loaf": "덩이",
+        "loaves": "덩이",
+        "piece": "개",
+        "pieces": "개",
+        "pack": "팩",
+        "packs": "팩",
+    }
     for item in items:
+        item["name"] = names.get(item["name"].strip().lower(), item["name"].strip())
+        item["unit"] = units.get(item["unit"].strip().lower(), item["unit"].strip())
+        if item["name"] == "빵" and re.search(
+            r"\bloa(?:f|ves) +of +bread\b", message, re.I
+        ):
+            item["unit"] = "덩이"
         if item["kind"] == "add":
             item["unit"] = food_units.suggestion(item["name"], item["unit"]) or ""
     if not items:
