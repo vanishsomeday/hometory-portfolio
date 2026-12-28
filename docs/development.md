@@ -268,3 +268,11 @@ flowchart TD
 - [듣는 중](https://www.figma.com/design/fzYsZSh3KhqOWUvqqZ6yHJ/AI-Team5?node-id=222-4144)과 [저장 전 확인](https://www.figma.com/design/fzYsZSh3KhqOWUvqqZ6yHJ/AI-Team5?node-id=222-4237)을 하단 시트로 구현했다. 단일 품목과 수량을 기기에서 해석한다. 사용자가 확인한 뒤에만 food/batch를 호출하고 성공한 경우 토리로그에 반영한다. 같은 시트에서 재시도하면 요청 ID와 본문을 유지한다.
 - [x] iOS 무서명 앱·위젯 빌드와 아이콘 포함 여부 확인. macOS SwiftUI에서 메뉴와 음성 시트 본문을 320·393·430pt로 격리 렌더링했다. VoiceStockSmoke에서 추가 6개, 제외 8개와 요청 인코딩, 중복 기록 방지를 검사했다. 모의 HTTP 서버에서 503 이후 재시도한 본문이 동일하고 성공 시 기록이 하나만 남는 것을 확인했다.
 - [ ] iPhone에서 마이크 권한, 실제 발화, 저장 후 재로그인과 재고 조회, 메뉴 이동과 로그아웃을 검증한다.
+
+## 2026-12-28 · 냉장노트와 산책 경로
+
+- [냉장노트](https://www.figma.com/design/fzYsZSh3KhqOWUvqqZ6yHJ/AI-Team5?node-id=222-6116)에서 같은 이름·단위의 구매분은 한 카드로 표시한다. 계란과 달걀만 같은 이름으로 취급한다. 각 구매분의 식별자, 날짜, 수정 이력과 알림은 분리한다. 사용자 요청에 따라 중앙 홈 탭을 유지했다.
+- [입력](https://www.figma.com/design/fzYsZSh3KhqOWUvqqZ6yHJ/AI-Team5?node-id=222-3979), 영수증 확인, [날짜 선택](https://www.figma.com/design/fzYsZSh3KhqOWUvqqZ6yHJ/AI-Team5?node-id=222-5497), [동시 저장](https://www.figma.com/design/fzYsZSh3KhqOWUvqqZ6yHJ/AI-Team5?node-id=222-4066), 결과를 분리했다. 저장 이후 금액 수정은 기존 지출 ID로 처리한다. 추가 전용 채팅 초안과 추정 요청은 계정 세션에서 요청 ID별로 유지하고 기록 삭제·로그아웃·저장 시 해제한다.
+- 산책은 TMAP의 각 보행 구간을 MapKit에 따로 표시한다. 자동 탐색은 방향을 순환하고 지도에서 고른 반환점은 시간 제한 밖이어도 예상 시간을 표시한다. 시세 비교는 실제 조사한 품종·등급 조합별로 가격을 구한다.
+- [x] 앱·위젯 무서명 빌드와 재고 합산·자동 저장·음성 입력·토리로그 회귀 검사 통과. macOS SwiftUI에서 입력과 동시 저장 본문을 320·393·402pt로 분리 렌더링했다. 서버 테스트 96건 통과, 50건 건너뜀. TMAP과 시세 응답은 모의 자료로 검사했다.
+- [ ] 실제 iPhone에서 앨범·파일·카메라, 하단 달력, 알림 권한과 구매별 재고 편집, 실제 보행 경로와 시세 조회를 확인한다. 운영 반영 시 서버를 앱보다 먼저 갱신한다.
