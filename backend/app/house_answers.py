@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 from uuid import NAMESPACE_URL, uuid5
 
-from . import food, rotation, spending
+from . import food, rotation, spending, stock_proposals
 from .harness import Card, card
 
 
@@ -109,6 +109,9 @@ async def resolve(message, ctx):
             "chat",
             "저장 결과를 확인하지 못한 기록은 저장됐다고 말씀드릴 수 없어요. 실제 내역을 함께 확인해 볼까요?",
         )
+    amounts = stock_proposals.quantities(message)
+    if amounts:
+        return amounts
     draft = spending.draft(q)
     if draft:
         return draft

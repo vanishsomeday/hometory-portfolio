@@ -163,17 +163,77 @@ def test_migration(monkeypatch):
         "우울해서 빵을 살까 고민 중이야",
     ],
 )
-def test_feelings_no_inferred_purchase(text):
+def test_feelings_no_inferred_purchase(text, monkeypatch):
     from uuid import uuid4
 
     from app import dialogue
 
     body = harness.Input(message=text, request_id=uuid4())
     assert ask(text) is None
-    for tool in ("stock_proposal", "delivery", "none"):
-        decision = dialogue.Decision.model_construct(
-            tool=tool, answer="오늘 무슨 일이 있었나요?"
-        )
-        result = decision.resolve(body)
-        assert result.tool == "none" and result.response.choices is None
+
+    async def reply(message, system, schema):
+        assert schema is dialogue.Conversation
+        return schema(tool="none", answer="무슨 일이 있었어요?"), {}
+
+    monkeypatch.setattr(harness, "structured", reply)
+    result, _ = asyncio.run(dialogue.decide(body))
+    assert result.tool == "none" and result.response.choices is None
     assert not dialogue.sharing_feelings("우울해서 빵 샀어. 냉장고에 추가해 줘")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "계란 두 개랑 두부 반 모 썼어.",
+        "우유 1팩 사용했어요",
+        "계란 15개랑 우유 두 팩 샀어",
+        "I bought two loaves of bread. Add them to my fridge.",
+    ],
+)
+def test_completed_stock_report(text):
+    from uuid import uuid4
+
+    from app import dialogue
+
+    op, usage = asyncio.run(
+        dialogue.decide(harness.Input(message=text, request_id=uuid4()))
+    )
+    assert op.tool == "stock_proposal" and not usage
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "계란 두 개 썼어?",
+        "우유 1팩 안 샀어",
+        "휴지 한 개 샀어",
+        "두부 두 모로 요리 추천해줘",
+        "계란 한 개 쓰면 될까?",
+        "오늘 식비 1만원 썼어",
+    ],
+)
+def test_not_completed_stock_report(text):
+    from app import dialogue
+
+    assert not dialogue.stock_report(text)
+
+
+def test_quantity_preview_complete_or_none():
+    use = ask("계란 두 개랑 두부 반 모 썼어.")
+    add = ask("계란 15개랑 우유 두 팩 샀어")
+
+    def rows(c):
+        assert c.type == "confirmation"
+        return [
+            (r["kind"], r["name"], r["quantity"], r["unit"]) for r in c.data["changes"]
+        ]
+
+    assert rows(use) == [("use", "계란", 2, "개"), ("use", "두부", 0.5, "모")]
+    assert rows(add) == [("add", "계란", 15, "개"), ("add", "우유", 2, "팩")]
+    for text in (
+        "우유 1팩이랑 계란 샀어",
+        "우유 1팩 샀어?",
+        "두부 두 모 안 샀어",
+        "나 우울해서 우유 한 팩 샀어",
+    ):
+        assert ask(text) is None
