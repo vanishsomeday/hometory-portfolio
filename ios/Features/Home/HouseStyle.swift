@@ -93,10 +93,7 @@ struct Tutorial: View {
       HStack(alignment: .top) {
         Text("차곡과 함께\n첫 살림 시작해볼까요?").font(.system(size: 26, weight: .bold))
         Spacer()
-        Button(action: done) {
-          Image(systemName: "line.3.horizontal").font(.title2).foregroundStyle(Color.inkOrange)
-            .frame(width: 44, height: 44)
-        }.accessibilityLabel("메뉴 열기")
+        MenuButton(action: done).foregroundStyle(Color.apricot)
       }
       Spacer(minLength: 10)
       VStack(spacing: 12) {

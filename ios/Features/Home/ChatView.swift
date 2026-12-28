@@ -1,4 +1,3 @@
-import AVFoundation
 import SwiftUI
 
 struct ChatView: View {
@@ -7,15 +6,11 @@ struct ChatView: View {
   @State private var text = ""
   @State private var panel: FoodPanel?
   let settingsOpen: Bool
-  @StateObject private var speech = ChatSpeech()
-  @Environment(\.scenePhase) private var scenePhase
-
+  @State private var recording = false
   @State private var walk: ChatModel.Turn?
   let listen: Bool
   let startTyping: Bool
   @State private var started = false
-  @State private var reviewing = false
-  @State private var dismissedVoice = false
   init(
     model: ChatModel, settingsOpen: Bool, initial: String = "", listen: Bool = false,
     keyboard: Bool = false
@@ -29,7 +24,7 @@ struct ChatView: View {
   @State private var shortcuts = false
 
   private var choices: [ChatChoice] {
-    guard !focus, !reviewing, speech.phase == .idle, !model.busy, model.pending == nil
+    guard !focus, !recording, !model.busy, model.pending == nil
     else { return [] }
     if shortcuts { return ChatChoice.home }
     guard text.isEmpty else { return [] }
@@ -68,7 +63,6 @@ struct ChatView: View {
                     if turn.id == model.conversation.last?.id {
                       Button {
                         focus = false
-                        speech.cancel()
                         shortcuts = false
                         model.select(nil, for: turn.id)
                       } label: {
@@ -121,7 +115,7 @@ struct ChatView: View {
                       text = original
                       focus = true
                     }
-                  }.disabled(!text.isEmpty || speech.phase != .idle)
+                  }.disabled(!text.isEmpty)
                 }
               }
               if model.busy && model.partial.isEmpty {
@@ -166,70 +160,14 @@ struct ChatView: View {
             .onChange(of: focus) { if focus { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: model.partial) { proxy.scrollTo("end") }
         }
-        if speech.phase != .idle || reviewing {
-          VStack(spacing: 16) {
-            HStack {
-              Text(reviewing ? "보낼 내용 확인" : "음성으로 추가").font(.title3.bold())
-              Spacer()
-              Button {
-                dismissedVoice = true
-                speech.cancel()
-                reviewing = false
-              } label: {
-                Image(systemName: "xmark").frame(width: 44, height: 44)
-              }.accessibilityLabel("음성 입력 닫기")
-            }
-            if speech.phase != .idle {
-              Image(systemName: "waveform").font(.title).foregroundStyle(Color.apricot)
-            }
-            Text(text.isEmpty ? "말씀해 주세요" : text).font(.headline).lineLimit(3).frame(
-              maxWidth: .infinity, minHeight: 54
-            ).background(Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10))
-            if reviewing {
-              HStack {
-                Button("직접 수정") {
-                  reviewing = false
-                  focus = true
-                }.houseAction(primary: false)
-                Button("보내기") {
-                  reviewing = false
-                  submit(text)
-                }.houseAction().disabled(model.busy || model.pending != nil || text.count > 400)
-              }
-            } else {
-              Button {
-                speech.stop()
-              } label: {
-                Image(systemName: "stop.fill").foregroundStyle(.white).frame(width: 50, height: 50)
-                  .background(Color.apricot, in: Circle())
-              }.accessibilityLabel("녹음 끝내기")
-            }
-          }.padding(.horizontal, 20).padding(.bottom, 10).background(
-            .white, in: RoundedRectangle(cornerRadius: 28))
-        }
         if !choices.isEmpty {
           ChoiceGrid(choices: choices, space: geometry.size, select: choose)
             .layoutPriority(1)
         }
-        if let issue = speech.issue {
-          HStack {
-            Text(issue).font(.caption)
-            if speech.needsSettings, let url = URL(string: UIApplication.openSettingsURLString) {
-              Link("설정 열기", destination: url).font(.caption.bold())
-            }
-          }.padding(.horizontal)
-        }
-        if speech.phase != .idle {
-          Text(
-            speech.phase == .listening
-              ? "듣고 있어요 · 다시 누르면 멈춰요" : speech.phase == .preparing ? "마이크 준비 중…" : "문장 정리 중…"
-          ).font(.caption)
-        }
         HStack(spacing: 4) {
           if !model.busy && model.pending == nil {
             Button {
-              let close = shortcuts && !focus && speech.phase == .idle
-              speech.cancel()
+              let close = shortcuts && !focus
               focus = false
               shortcuts = !close
             } label: {
@@ -240,26 +178,13 @@ struct ChatView: View {
           TextField("토리에게 이야기해 보세요", text: $text, axis: .vertical).lineLimit(1...4).focused($focus)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
-            .simultaneousGesture(
-              TapGesture().onEnded {
-                speech.cancel()
-                focus = true
-              })
           Button {
-            if speech.phase == .idle {
-              focus = false
-              dismissedVoice = false
-              speech.start(draft: $text)
-            } else {
-              speech.stop()
-            }
+            focus = false
+            recording = true
           } label: {
-            Image(systemName: speech.phase == .idle ? "mic.fill" : "stop.circle.fill")
-              .font(.title2).foregroundStyle(speech.phase == .idle ? Color.apricot : Color.red)
+            Image(systemName: "mic.fill").font(.title2).foregroundStyle(Color.apricot)
               .frame(width: 44, height: 44).contentShape(Rectangle())
-          }
-          .accessibilityLabel(speech.phase == .idle ? "음성 입력 시작" : "음성 입력 중지")
-          .disabled(speech.phase == .finishing)
+          }.accessibilityLabel("음성 입력 시작").disabled(model.busy || model.pending != nil)
           if !text.isEmpty {
             Button {
               submit(text)
@@ -268,7 +193,7 @@ struct ChatView: View {
             }
             .accessibilityLabel("보내기")
             .disabled(
-              speech.phase != .idle || model.busy || model.pending != nil || text.count > 400
+              model.busy || model.pending != nil || text.count > 400
                 || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
           }
         }.padding(.leading, 6).padding(.trailing, 10).padding(
@@ -295,45 +220,24 @@ struct ChatView: View {
     .onAppear {
       guard !started else { return }
       started = true
-      if listen { speech.start(draft: $text) } else if startTyping { focus = true }
+      if listen { recording = true } else if startTyping { focus = true }
     }
-    .onChange(of: speech.phase) { before, after in
-      if after == .idle && !dismissedVoice && before != .preparing && !focus
-        && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-      {
-        reviewing = true
-      }
-    }
-    .onChange(of: focus) {
-      if focus {
-        reviewing = false
-        speech.cancel()
+    .sheet(isPresented: $recording) {
+      VoiceEntry(model: model, initial: text) { words in
+        text = words
+        submit(words)
+      } saved: {
+        text = ""
       }
     }
     .onReceive(NotificationCenter.default.publisher(for: Notification.Name("resumeToriVoice"))) {
       _ in
-      if !settingsOpen && speech.phase == .idle {
+      if !settingsOpen && !recording {
         focus = false
-        dismissedVoice = false
-        speech.start(draft: $text)
+        recording = true
       }
     }
-    .onChange(of: settingsOpen) {
-      if settingsOpen {
-        focus = false
-        speech.cancel()
-      }
-    }
-    .onChange(of: scenePhase) {
-      if scenePhase == .background || (scenePhase == .inactive && speech.phase == .listening) {
-        speech.cancel()
-      }
-    }
-    .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) {
-      _ in
-      speech.cancel()
-    }
-    .onDisappear { speech.cancel() }
+    .onChange(of: settingsOpen) { if settingsOpen { focus = false } }
   }
 
   private func questionBubble(_ question: String) -> some View {
@@ -364,9 +268,7 @@ struct ChatView: View {
   private func submit(_ value: String) {
     guard model.send(value) else { return }
     if text == value { text = "" }
-    reviewing = false
     shortcuts = false
     focus = false
-    speech.cancel()
   }
 }

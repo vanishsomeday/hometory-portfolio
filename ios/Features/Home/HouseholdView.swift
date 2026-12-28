@@ -3,6 +3,7 @@ import SwiftUI
 struct HouseholdView: View {
   @ObservedObject var model: ChatModel
   @Binding var settings: Bool
+  let logout: () -> Void
   @AppStorage("chagok.intro.v1") private var introduced = false
   @State private var page = HousePage.home
   @State private var snapshot: FoodHome?
@@ -14,7 +15,12 @@ struct HouseholdView: View {
   @State private var voice = false
   @State private var chat = false
   @State private var menu = false
-  @State private var showSettingsAfterChat = false
+  @State private var afterChat: DrawerAction?
+  @State private var help = false
+  @State private var voiceEntry = false
+  @State private var openAfterVoice = false
+  @State private var discardInput = false
+  @State private var destination = HousePage.home
   @State private var notices = false
   @Environment(\.dynamicTypeSize) private var type
   @State private var filter = "전체"
@@ -61,24 +67,7 @@ struct HouseholdView: View {
         ViewThatFits(in: .vertical) {
           intro
           ScrollView { intro }
-        }.accessibilityHidden(menu)
-          .overlay(alignment: .trailing) {
-            if menu {
-              Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { menu = false }
-              ChatDrawer(
-                close: { menu = false },
-                select: { tab in
-                  menu = false
-                  if let tab {
-                    page = tab
-                    introduced = true
-                  } else {
-                    settings = true
-                  }
-                }
-              ).transition(.move(edge: .trailing))
-            }
-          }
+        }
       } else {
         NavigationStack {
           VStack(spacing: 0) {
@@ -120,14 +109,14 @@ struct HouseholdView: View {
               }.scrollDismissesKeyboard(.interactively).refreshable { await reload() }.id(page)
               if page == .log {
                 Button {
-                  open("", true)
+                  voiceEntry = true
                 } label: {
                   VStack(spacing: 6) {
                     Image("Tori").resizable().scaledToFill().frame(width: 56, height: 56)
                       .background(Color.apricot).clipShape(Circle())
-                    Text("토리와 더 이야기 나누기").font(.footnote.bold())
+                    Text("토리와 더 이야기하기").font(.footnote.bold())
                   }.padding(.bottom, 16)
-                }
+                }.disabled(model.busy || model.pending != nil)
               }
             }
             if !adding { HouseTabs(page: $page) }
@@ -135,6 +124,33 @@ struct HouseholdView: View {
         }
       }
     }.buttonStyle(.plain)
+      .accessibilityHidden(menu && !chat)
+      .overlay(alignment: .trailing) { if menu && !chat { drawer } }
+      .sheet(isPresented: $help) { HouseHelp() }
+      .sheet(
+        isPresented: $voiceEntry,
+        onDismiss: {
+          if openAfterVoice {
+            openAfterVoice = false
+            open()
+          }
+        }
+      ) {
+        VoiceEntry(model: model, inventoryOnly: page == .stock) { words in
+          openAfterVoice = model.send(words)
+        } saved: {
+          filter = "전체"
+        }
+      }
+      .alert("재료 입력을 닫고 이동할까요?", isPresented: $discardInput) {
+        Button("취소", role: .cancel) {}
+        Button("이동", role: .destructive) {
+          adding = false
+          page = destination
+        }
+      } message: {
+        Text("저장하지 않은 입력은 사라져요.")
+      }
       .onAppear { consumeVoiceRequest() }
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("toriVoiceRequest"))) {
         _ in consumeVoiceRequest()
@@ -173,9 +189,9 @@ struct HouseholdView: View {
         isPresented: $chat,
         onDismiss: {
           menu = false
-          if showSettingsAfterChat {
-            showSettingsAfterChat = false
-            settings = true
+          if let action = afterChat {
+            afterChat = nil
+            navigate(action)
           }
           Task { await reload() }
         }
@@ -197,33 +213,49 @@ struct HouseholdView: View {
             } label: {
               Image(systemName: "square.and.pencil").frame(width: 40, height: 44)
             }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 대화")
-            Button {
-              withAnimation(.easeOut(duration: 0.2)) { menu = true }
-            } label: {
-              Image(systemName: "line.3.horizontal").font(.title2.bold()).foregroundStyle(
-                Color.inkOrange
-              )
-              .frame(width: 44, height: 44)
-            }.accessibilityLabel("메뉴 열기")
+            MenuButton(action: openMenu).foregroundStyle(Color.apricot)
           }.padding(.trailing, 20)
           ChatView(
             model: model, settingsOpen: menu, initial: draft, listen: voice, keyboard: typing
           ).id(model.conversationID)
         }.accessibilityHidden(menu)
-          .overlay(alignment: .trailing) {
-            if menu {
-              Color.black.opacity(0.22).ignoresSafeArea().onTapGesture { menu = false }
-              ChatDrawer(
-                close: { menu = false },
-                select: { tab in
-                  if let tab { page = tab } else { showSettingsAfterChat = true }
-                  chat = false
-                }
-              ).transition(.move(edge: .trailing))
-            }
-          }.background(Color.paper.ignoresSafeArea()).preferredColorScheme(.light).tint(.black)
+          .overlay(alignment: .trailing) { if menu { drawer } }.background(
+            Color.paper.ignoresSafeArea()
+          ).preferredColorScheme(.light).tint(.black)
       }
   }
+  private func openMenu() {
+    withAnimation(.easeOut(duration: 0.2)) { menu = true }
+  }
+  private func navigate(_ action: DrawerAction) {
+    switch action {
+    case .page(let tab):
+      if adding {
+        destination = tab
+        discardInput = true
+      } else {
+        introduced = true
+        page = tab
+      }
+    case .settings: settings = true
+    case .help: help = true
+    case .logout: logout()
+    }
+  }
+  @ViewBuilder private var drawer: some View {
+    Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { menu = false }
+      .accessibilityHidden(true)
+    HouseDrawer(name: model.displayName, busy: model.busy, close: { menu = false }) { action in
+      menu = false
+      if chat {
+        afterChat = action
+        chat = false
+      } else {
+        navigate(action)
+      }
+    }.transition(.move(edge: .trailing))
+  }
+
   private var intro: some View {
     Tutorial(
       ask: { text, mic in
@@ -260,11 +292,7 @@ struct HouseholdView: View {
       } label: {
         Image(systemName: "bubble.left").frame(width: 44, height: 44)
       }.accessibilityLabel("채팅 열기")
-      Button {
-        settings = true
-      } label: {
-        Image(systemName: "person.crop.circle").frame(width: 36, height: 44)
-      }.accessibilityLabel("계정과 서버")
+      MenuButton(action: openMenu)
     }.font(.title3).padding(.horizontal, 20).frame(height: 48)
   }
   private var plan: HomePlan {
@@ -300,7 +328,7 @@ struct HouseholdView: View {
     HomeDashboard(
       plan: plan, name: model.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
       budget: snapshot?.preferences.weekly, spent: snapshot?.spent ?? 0,
-      settings: { settings = true }, notices: { notices = true }, select: selectTask,
+      menu: openMenu, notices: { notices = true }, select: selectTask,
       navigate: { page = $0 },
       send: { question in
         if model.outgoing == nil && model.send(question) {
@@ -345,6 +373,11 @@ struct HouseholdView: View {
     } label: {
       Label(snapshot?.pending == nil ? "재료 추가하기" : "영수증 이어서 확인", systemImage: "plus").houseAction()
     }
+    Button {
+      voiceEntry = true
+    } label: {
+      Label("음성으로 추가", systemImage: "mic.fill").houseAction(primary: false)
+    }.disabled(model.busy || model.pending != nil)
     Button {
       if model.send("냉털", action: "clear_fridge") { open() }
     } label: {

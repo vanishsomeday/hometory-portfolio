@@ -42,10 +42,16 @@ struct RootView: View {
     _chat = StateObject(wrappedValue: ChatModel(base: base))
   }
 
+  private func logout() {
+    settings = false
+    email = ""
+    Task { await chat.logout() }
+  }
+
   var body: some View {
     VStack(spacing: 0) {
       if chat.signedIn {
-        HouseholdView(model: chat, settings: $settings)
+        HouseholdView(model: chat, settings: $settings, logout: logout)
       } else {
         HStack {
           Image("HouseMark").resizable().scaledToFit().frame(width: 60, height: 60)
@@ -131,9 +137,7 @@ struct RootView: View {
           }
           if chat.signedIn {
             Button("로그아웃", role: .destructive) {
-              settings = false
-              email = ""
-              Task { await chat.logout() }
+              logout()
             }.disabled(chat.busy)
           }
         }.navigationTitle("계정과 서버").navigationBarTitleDisplayMode(.inline)

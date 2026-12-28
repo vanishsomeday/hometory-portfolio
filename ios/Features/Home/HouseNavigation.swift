@@ -1,46 +1,6 @@
 import SwiftUI
 import UserNotifications
 
-struct ChatDrawer: View {
-  let close: () -> Void
-  let select: (HousePage?) -> Void
-  var body: some View {
-    VStack(alignment: .leading, spacing: 10) {
-      Button(action: close) {
-        Image(systemName: "xmark").frame(width: 44, height: 44)
-      }.accessibilityLabel("메뉴 닫기").frame(maxWidth: .infinity, alignment: .trailing)
-      HStack {
-        Image("HouseMark").resizable().scaledToFit().frame(width: 58, height: 58)
-        Text("차곡").font(.title2.bold())
-      }
-      Divider()
-      ScrollView {
-        VStack(spacing: 2) {
-          ForEach(HousePage.allCases) { item in
-            Button {
-              select(item)
-            } label: {
-              HStack(spacing: 16) {
-                Image(item.icon).resizable().scaledToFit().frame(width: 24, height: 24)
-                Text(item == .home ? "홈 화면" : item.rawValue)
-              }.frame(maxWidth: .infinity, minHeight: 54, alignment: .leading).contentShape(
-                Rectangle())
-            }
-          }
-        }
-      }
-      Divider()
-      Button {
-        select(nil)
-      } label: {
-        Label("계정 및 설정", systemImage: "gearshape").frame(minHeight: 48)
-      }
-    }.font(.body.weight(.medium)).padding(.horizontal, 20).padding(.bottom, 16)
-      .frame(maxWidth: 260).background(Color.white.ignoresSafeArea()).shadow(
-        color: .black.opacity(0.08), radius: 8)
-  }
-}
-
 struct HouseNotices: View {
   let stock: [FoodHome.Stock]
   let reminders: [ChatModel.Reminder]
