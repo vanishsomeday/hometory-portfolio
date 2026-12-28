@@ -13,6 +13,7 @@ def ask(text):
 @pytest.mark.parametrize(
     ("text", "term"),
     [
+        ("이 옷 세탁기에 그냥 돌려도 돼?", "세탁 라벨"),
         ("락스랑 다른 세제 같이 써도 돼?", "섞지 마세요"),
         ("Can I mix bleach with vinegar?", "섞지 마세요"),
         ("냉동실에 얼음이 너무 많이 생겨서 서랍이 안 닫혀.", "칼로"),

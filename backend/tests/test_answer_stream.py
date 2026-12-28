@@ -87,3 +87,38 @@ def test_truncated_or_private():
         asyncio.run(
             answer_stream.read_decision(response, dialogue.Decision, lambda _: None)
         )
+
+
+def test_stream_rejection_only_retries_before_output(caplog):
+    async def run(status, param):
+        calls = []
+
+        def handle(req):
+            calls.append(json.loads(req.content))
+            if len(calls) == 1:
+                return httpx.Response(
+                    status,
+                    json={"error": {"param": param, "message": "sensitive-example"}},
+                )
+            return httpx.Response(200, json={"choices": []})
+
+        original = {
+            "stream": True,
+            "stream_options": {"include_usage": True},
+            "model": "gpt-5-mini",
+        }
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            try:
+                async with harness.completion(client, "fake-key", original) as r:
+                    assert r.status_code == 200
+            except harness.ProviderError:
+                assert status == 429 or param != "stream"
+        assert original["stream"]
+        return calls
+
+    for code in [400, 403]:
+        calls = asyncio.run(run(code, "stream"))
+        assert len(calls) == 2 and calls[1] == {"model": "gpt-5-mini"}
+    assert len(asyncio.run(run(429, "stream"))) == 1
+    assert len(asyncio.run(run(400, "response_format"))) == 1
+    assert "sensitive-example" not in caplog.text and "fake-key" not in caplog.text
