@@ -11,12 +11,52 @@ final class ChatModel: ObservableObject {
     var result: String?
     var walkSummary: String?
     var walkMinutes: Int?
+    var topic: String?
+    var category: String { topic ?? ChatModel.topic(question, reply.type) }
     func context(reference: String?) -> ConversationEntry {
       ConversationEntry(
         question: question, reply: reply, index: selected, walk: walkSummary, minutes: walkMinutes,
         reference: reference)
     }
   }
+  nonisolated static func topic(_ question: String, _ kind: String, previous: String? = nil)
+    -> String
+  {
+    switch kind {
+    case "recipe", "meal_selection", "delivery": return "식사"
+    case "inventory", "confirmation": return "냉장고"
+    case "budget": return "지출"
+    case "walk": return "생활"
+    default: break
+    }
+    let q = question.filter { !$0.isWhitespace }
+    let groups = [
+      (
+        "지출",
+        ["식비", "잔액", "예산", "지출", "가계부", "결제", "가격", "얼마", "원썼", "원샀", "영수증", "카드값", "살림지갑", "월세"]
+      ),
+      (
+        "식사",
+        [
+          "냉장고털기", "레시피", "메뉴", "뭐먹", "뭐해먹", "배달", "식사", "요리", "조리법", "아침", "점심", "저녁", "만들까", "맛집",
+          "배고",
+        ]
+      ),
+      ("생활", ["산책", "청소", "세탁", "환기", "누수", "일정", "입주", "분리배출", "정리", "곰팡이"]),
+      (
+        "냉장고",
+        ["냉장", "냉동", "재고", "재료", "소비기한", "유통기한", "보관", "남았", "샀어", "추가해", "계란", "달걀", "우유", "두부"]
+      ),
+    ]
+    for (label, words) in groups where words.contains(where: q.contains) { return label }
+    if let previous,
+      ["그럼", "다른", "그거", "그건", "그걸", "더알려", "또추천", "다시", "계속"].contains(where: q.hasPrefix)
+    {
+      return previous
+    }
+    return "생활"
+  }
+
   struct Outgoing: Identifiable {
     let id = UUID()
     let question: String
@@ -63,8 +103,14 @@ final class ChatModel: ObservableObject {
     var recurrence: Recurrence?
     var anchorDay: Int?
     var completedAt: Date?
+    var moveTemplate: String?
   }
   @Published var reminders: [Reminder] = []
+  @Published private(set) var introComplete = false
+  func setIntroComplete(_ value: Bool) {
+    introComplete = value
+    if let nameKey { UserDefaults.standard.set(value, forKey: nameKey + ".intro") }
+  }
   private var nameKey: String?
   @Published private(set) var displayName = ""
   func setDisplayName(_ value: String) {
@@ -89,6 +135,9 @@ final class ChatModel: ObservableObject {
     guard path != journal?.legacy else { return }
     let key = "home.name." + store.host + "." + uid.uuidString
     nameKey = key
+    introComplete =
+      UserDefaults.standard.object(forKey: key + ".intro") as? Bool
+      ?? UserDefaults.standard.bool(forKey: "chagok.intro.v1")
     displayName = UserDefaults.standard.string(forKey: key) ?? ""
     do {
       let store = JournalStore(legacy: path)
@@ -188,6 +237,7 @@ final class ChatModel: ObservableObject {
     partial = ""
     lastOrigin = ""
     nameKey = nil
+    introComplete = false
     displayName = ""
     journal = nil
     reminders = []
@@ -324,7 +374,10 @@ final class ChatModel: ObservableObject {
     guard !busy, pending == nil, text.count <= 400,
       !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { return false }
-    let message = Outgoing(question: text, action: action)
+    let command =
+      action
+      ?? (text.trimmingCharacters(in: .whitespacesAndNewlines) == "냉장고 털기" ? "clear_fridge" : nil)
+    let message = Outgoing(question: text, action: command)
     busy = true
     outgoing = message
     issue = nil
@@ -338,6 +391,17 @@ final class ChatModel: ObservableObject {
     outgoing = nil
     issue = nil
     return message.question
+  }
+
+  @MainActor static func reveal(_ text: String, append: (String) -> Void) async {
+    let stride = max(1, (text.count + 69) / 70)
+    var rest = text[...]
+    while !rest.isEmpty && !Task.isCancelled {
+      let chunk = rest.prefix(stride)
+      append(String(chunk))
+      rest = rest.dropFirst(chunk.count)
+      try? await Task.sleep(for: .milliseconds(14))
+    }
   }
 
   private func transmit(_ message: Outgoing) async {
@@ -355,7 +419,12 @@ final class ChatModel: ObservableObject {
       let history = conversation.suffix(8).map {
         $0.context(reference: $0.id == conversation.last?.id ? text : nil)
       }
-      let card = try await api.stream(body, token: access, history: history) { self.partial += $0 }
+      let card = try await api.stream(body, token: access, history: history) { chunk in
+        await Self.reveal(chunk) { piece in
+          if self.outgoing?.id == id { self.partial += piece }
+        }
+      }
+      guard outgoing?.id == id else { return }
       complete(id, question: text, card: card)
       dismissPending()
     } catch APIError.http(let code) {
@@ -369,7 +438,8 @@ final class ChatModel: ObservableObject {
   }
 
   private func complete(_ id: UUID, question text: String, card: Card) {
-    outgoing = nil
+    if outgoing?.id == id { outgoing = nil }
+    guard !turns.contains(where: { $0.id == id }) else { return }
     if card.type == "walk" {
       if let origin = card.data?.origin, !origin.isEmpty {
         lastOrigin = origin
@@ -383,7 +453,8 @@ final class ChatModel: ObservableObject {
       turns.append(Turn(id: id, question: "산책 경로 추천", reply: clean))
     } else {
       lastOrigin = ""
-      turns.append(Turn(id: id, question: text, reply: card))
+      let category = Self.topic(text, card.type, previous: conversation.last?.category)
+      turns.append(Turn(id: id, question: text, reply: card, topic: category))
     }
     persistJournal()
   }
@@ -432,12 +503,14 @@ extension ChatModel {
 }
 
 extension ChatModel {
-  func cookingAnswer(_ recipe: Card.Recipe, step: Int, question: String) async throws -> String {
+  func cookingAnswer(
+    _ recipe: Card.Recipe, step: Int, question: String, append: @MainActor (String) -> Void
+  ) async throws -> String {
     let context = recipe.title + " 조리 중. 현재 단계: " + recipe.instructions[step] + ". 이 단계 질문에만 답해줘. "
     let card = try await api.stream(
       ["request_id": UUID().uuidString, "message": String((context + question).prefix(400))],
       token: token()
-    ) { _ in }
+    ) { chunk in await Self.reveal(chunk, append: append) }
     return card.message
   }
 }

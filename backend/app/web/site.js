@@ -83,10 +83,12 @@ function resetChat() {
 }
 function changeAccount(session) {
   epoch++;
+  photoCache.clear();
   window.dispatchEvent(new Event("accountchange"));
   $("#receiptOpen").hidden = !session;
   $("#resume").hidden = true;
   auth = session;
+  household.connect(session);
   refreshing = null;
   busy = false;
   resetChat();
@@ -111,7 +113,7 @@ function changeAccount(session) {
   $("#account").textContent = auth ? "로그아웃" : "로그인";
   render();
 }
-async function request(path, body, token) {
+async function request(path, body, token, onDelta) {
   const r = await fetch(path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -137,19 +139,54 @@ async function request(path, body, token) {
     );
   if (r.status === 204) return;
   if (path != "/chat") return r.json();
-  const lines = (await r.text()).replaceAll("\r", "").split("\n\n");
-  const event = lines.find((s) => s.startsWith("event: component\n"));
-  if (!event) throw Error("답변을 만들지 못했어요. 다시 질문해 주세요.");
-  return JSON.parse(event.split("\ndata: ")[1]);
+  return readChat(r, onDelta, body.message);
 }
-async function api(path, body) {
+async function readChat(response, onDelta, question) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "",
+    received = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const events = (pending + value).split(/\r?\n\r?\n/);
+      pending = events.pop();
+      for (const block of events) {
+        const [event, line] = block.split(/\r?\n/);
+        if (!line?.startsWith("data: ")) continue;
+        const data = JSON.parse(line.slice(6));
+        if (event === "event: text_delta" && data.text) {
+          received = true;
+          await onDelta?.(data.text);
+        } else if (event === "event: component") {
+          const clean = (value) =>
+            (value || "").replace(/\s/g, "").replace(/[?!。！？.]+$/, "");
+          if (
+            data.type === "chat" &&
+            (!clean(data.message) || clean(data.message) === clean(question))
+          )
+            throw Error("답을 제대로 받지 못했어요. 다시 시도해 주세요.");
+          if (!received && data.type !== "confirmation")
+            await onDelta?.(data.message);
+          return data;
+        } else if (event === "event: error") {
+          throw Error("답변을 만들지 못했어요. 다시 질문해 주세요.");
+        }
+      }
+    }
+    throw Error("답변이 끊겼어요. 다시 질문해 주세요.");
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+async function api(path, body, onDelta) {
   const id = epoch;
   if (!auth) throw Error("로그인이 필요합니다.");
   try {
     let data;
     const token = auth.access_token;
     try {
-      data = await request(path, body, token);
+      data = await request(path, body, token, onDelta);
     } catch (e) {
       if (id !== epoch || e.status !== 401) throw e;
       if (token === auth.access_token) {
@@ -164,7 +201,7 @@ async function api(path, body) {
           });
         auth = renewed;
       }
-      data = await request(path, body, auth.access_token);
+      data = await request(path, body, auth.access_token, onDelta);
     }
     if (id === epoch) return data;
   } catch (e) {
@@ -248,6 +285,40 @@ function row(title, info, value, picture) {
   r.append(d, el("b", value));
   return r;
 }
+const photoCache = new Map();
+async function fillPhotos(rows) {
+  const id = epoch;
+  const missing = [...rows.keys()].filter((name) => !photoCache.has(name));
+  for (let start = 0; start < missing.length; start += 50) {
+    const names = missing.slice(start, start + 50);
+    const batch = api("/food/photos", { names }).catch(() => null);
+    for (const name of names) photoCache.set(name, batch);
+  }
+  for (const [name, entries] of rows) {
+    const batch = await photoCache.get(name);
+    if (id !== epoch) return;
+    if (!batch) photoCache.delete(name);
+    if (!batch || !Object.hasOwn(batch, name)) continue;
+    const photo = batch[name];
+    for (const entry of entries) {
+      if (!entry.isConnected) continue;
+      const image = el("img");
+      image.alt = "";
+      image.referrerPolicy = "no-referrer";
+      image.onload = () => {
+        entry.querySelector(".placeholder")?.replaceWith(image);
+        const credit = el("small");
+        link(credit, "사진 · " + photo.credit, photo.source);
+        entry.querySelector("div").append(credit);
+      };
+      image.src = photo.url;
+    }
+  }
+}
+function displayUnit(item) {
+  if (item.unit_hint == null) return item.unit;
+  return item.unit_hint ? item.unit_hint + " (추정)" : " (단위 미확인)";
+}
 function show(data) {
   $("#resume").hidden = !data.pending;
   $("#resume").dataset.key = data.pending || "";
@@ -256,6 +327,7 @@ function show(data) {
   );
   const items = $("#items");
   items.replaceChildren();
+  const rows = new Map();
   for (const x of stock.slice(0, current === "home" ? 4 : undefined)) {
     const hint = x.check_date
       ? (x.expiry_type === "check"
@@ -267,12 +339,17 @@ function show(data) {
     const entry = row(
       x.name,
       [x.location, hint].filter(Boolean).join(" · "),
-      x.quantity + x.unit,
+      x.quantity + displayUnit(x),
       true,
     );
     if (auth && x.id && x.revision) bindStock(entry, x);
     items.append(entry);
+    if (auth && entry.querySelector(".placeholder")) {
+      if (!rows.has(x.name)) rows.set(x.name, []);
+      rows.get(x.name).push(entry);
+    }
   }
+  void fillPhotos(rows);
   if (!stock.length) items.append(el("p", "표시할 재료가 없어요."));
   $("#left").textContent =
     data.remaining == null ? "예산 미설정" : won(data.remaining);
@@ -285,13 +362,7 @@ function show(data) {
     el("span", data.weekly == null ? "" : "예산 " + won(data.weekly)),
   );
   $("#ledger").replaceChildren(
-    ...data.ledger.map((x) =>
-      row(
-        x.merchant || "구매",
-        [x.day, x.items].filter(Boolean).join(" · "),
-        won(x.total),
-      ),
-    ),
+    ...data.ledger.map((x) => household.expenseRow(x)),
   );
   if (!data.ledger.length)
     $("#ledger").append(el("p", "기록된 지출이 없어요."));
@@ -376,6 +447,9 @@ function answer(card, text, b) {
   };
   historyRows = [...historyRows, turn].slice(-8);
   b.textContent = card.message;
+  household.record(card, text);
+  if (card.type === "confirmation" && card.data.changes?.length)
+    household.stockReview(card.data.changes, b);
   for (const x of card.actions)
     b.append(action(x.label, () => send(x.label, x.id)));
   if (card.type === "walk")
@@ -430,7 +504,7 @@ function answer(card, text, b) {
   b.append(detail);
   $("#messages").scrollTop = $("#messages").scrollHeight;
 }
-async function send(text, command) {
+async function send(text, command, retry) {
   if (!text || busy) return;
   if (!auth) {
     $("#question").value = text;
@@ -441,18 +515,50 @@ async function send(text, command) {
   busy = true;
   $("#ask button").disabled = true;
   $("#reset").disabled = true;
-  $("#question").value = "";
-  bubble(text, true);
-  const b = bubble("토리가 답변을 준비하고 있어요…");
+  if (!retry) $("#question").value = "";
+  if (!retry) bubble(text, true);
+  const b = retry || bubble("토리가 답변을 준비하고 있어요…");
+  if (retry) b.textContent = "다시 답해 볼게요…";
+  let started = false;
+  const segmenter = Intl.Segmenter && new Intl.Segmenter("ko");
+  async function reveal(text) {
+    const letters = segmenter
+      ? Array.from(segmenter.segment(text), (x) => x.segment)
+      : Array.from(text);
+    const step = Math.max(1, Math.ceil(letters.length / 70));
+    const log = $("#messages");
+    for (let i = 0; i < letters.length; i += step) {
+      if (epoch !== id || !b.isConnected) return;
+      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+      if (!started) b.textContent = "";
+      started = true;
+      if (
+        document.hidden ||
+        matchMedia("(prefers-reduced-motion: reduce)").matches
+      ) {
+        b.textContent += letters.slice(i).join("");
+        return;
+      }
+      b.textContent += letters.slice(i, i + step).join("");
+      if (follow) log.scrollTop = log.scrollHeight;
+      await new Promise((resolve) => setTimeout(resolve, 14));
+    }
+  }
   try {
-    const c = await api("/chat", {
-      request_id: crypto.randomUUID(),
-      history: historyRows,
-      ...(command ? { action: command } : { message: text }),
-    });
+    const c = await api(
+      "/chat",
+      {
+        request_id: crypto.randomUUID(),
+        history: historyRows,
+        ...(command ? { action: command } : { message: text }),
+      },
+      reveal,
+    );
     if (c) answer(c, text, b);
   } catch (e) {
     b.textContent = e.message;
+    if (id === epoch && b.isConnected)
+      b.append(action("다시 보내기", () => send(text, command, b)));
   } finally {
     if (id === epoch) {
       busy = false;
@@ -464,12 +570,15 @@ async function send(text, command) {
 $("#ask").onsubmit = (e) => {
   e.preventDefault();
   const text = $("#question").value.trim();
-  send(text, text === "냉털" ? "clear_fridge" : null);
+  send(text, text === "냉장고 털기" ? "clear_fridge" : null);
 };
 $("#reset").onclick = resetChat;
 for (const b of document.querySelectorAll("[data-ask]"))
   b.onclick = () =>
-    send(b.dataset.ask, b.dataset.ask === "냉털" ? "clear_fridge" : null);
+    send(
+      b.dataset.ask,
+      b.dataset.ask === "냉장고 털기" ? "clear_fridge" : null,
+    );
 $("#monthly").onclick = async (e) => {
   if (!requireUser()) return;
   const btn = e.currentTarget;

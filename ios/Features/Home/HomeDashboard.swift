@@ -10,6 +10,7 @@ struct HomeDashboard: View {
   let navigate: (HousePage) -> Void
   let send: (String) -> Void
   let voice: () -> Void
+  var photos: [String: IngredientPhoto] = [:]
   @State private var text = ""
   @FocusState private var focused: Bool
   @Environment(\.dynamicTypeSize) private var type
@@ -31,7 +32,10 @@ struct HomeDashboard: View {
           Spacer()
           Button(action: notices) { Image(systemName: "bell").frame(width: 44, height: 44) }
             .accessibilityLabel("알림")
-          MenuButton(action: { focused = false; menu() })
+          MenuButton(action: {
+            focused = false
+            menu()
+          })
         }.font(.title2).foregroundStyle(.white).padding(.leading, 18).padding(.trailing, 11)
         HStack(alignment: .bottom, spacing: 0) {
           VStack(alignment: .leading, spacing: 10) {
@@ -98,11 +102,7 @@ struct HomeDashboard: View {
             ForEach(Array(plan.names.prefix(2)), id: \.self) { food in
               Color.clear.aspectRatio(1, contentMode: .fit).frame(maxWidth: 64, maxHeight: 64)
                 .overlay {
-                  if ["두부", "계란", "달걀"].contains(food) {
-                    Image(food == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
-                  } else {
-                    IngredientArt(name: food, size: 42)
-                  }
+                  PantryArt(name: food, photo: photos[food], size: 42)
                 }.clipShape(RoundedRectangle(cornerRadius: 10)).accessibilityLabel(food)
             }
             if plan.names.isEmpty { Text("재료 추가하기").font(.caption) }

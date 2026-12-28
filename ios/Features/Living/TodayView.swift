@@ -52,20 +52,39 @@ struct TodayView: View {
 
 struct MoveChecklist: View {
   @ObservedObject var model: ChatModel
+  @Binding var reminder: ChatModel.Reminder?
+  private let suggestions = [
+    "공과금 계량기 사진 남기기", "집 상태와 하자 기록", "전입신고 일정 확인", "인터넷 설치 확인", "분리배출 장소 확인",
+  ]
   var body: some View {
+    let registered = model.reminders.filter { $0.category == "입주" }
     DisclosureGroup("입주 체크리스트") {
-      ForEach(
-        ["공과금 계량기 사진 남기기", "집 상태와 하자 기록", "전입신고 일정 확인", "인터넷 설치 확인", "분리배출 장소 확인"], id: \.self
-      ) { name in
-        let added = model.reminders.contains { $0.category == "입주" && $0.title == name }
+      ForEach(registered) { item in
         Button {
-          model.reminders.append(.init(title: name, category: "입주", date: Date()))
-          model.persistJournal()
+          reminder = item
         } label: {
-          Label(name, systemImage: added ? "checkmark.circle" : "plus.circle").frame(
-            maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        }.disabled(added)
+          HStack {
+            Text(item.title).strikethrough(item.done)
+            Spacer()
+            Text(item.date, format: .dateTime.month().day()).font(.footnote)
+            Image(systemName: "pencil")
+          }.frame(minHeight: 44).contentShape(Rectangle())
+        }.accessibilityHint("이름, 날짜, 완료 상태를 수정하거나 삭제할 수 있어요.")
       }
+      ForEach(
+        suggestions.filter { name in
+          !registered.contains { $0.moveTemplate == name || $0.title == name }
+        }, id: \.self
+      ) { name in
+        Button {
+          reminder = .init(title: name, category: "입주", date: Date(), moveTemplate: name)
+        } label: {
+          Label(name, systemImage: "plus.circle").frame(
+            maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+      }
+      Button("내 항목 추가") { reminder = .init(title: "", category: "입주", date: Date()) }
+        .frame(minHeight: 44)
     }.padding().raised()
   }
 }

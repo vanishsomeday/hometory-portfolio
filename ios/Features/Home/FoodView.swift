@@ -20,6 +20,8 @@ struct FoodHome: Decodable {
   struct Stock: Decodable, Identifiable {
     let id: UUID
     let name, unit: String
+    var unit_hint: String? = nil
+    var displayUnit: String { IngredientUnit.display(name, unit, hint: unit_hint) }
     let location: String?
     let quantity: Double
     let revision: UUID?
@@ -278,7 +280,7 @@ struct UseStock: View {
                     ) { Text($0) }
                   }.labelsHidden()
                 } else {
-                  Text(item.unit)
+                  Text(item.displayUnit)
                 }
               }
               if let q = quantity, !raw.isEmpty {
@@ -407,7 +409,7 @@ private struct RecordUsage: View {
       if item.unit == "보유분" {
         Text("수량을 모르는 재료예요. 모두 사용한 경우에만 기록해 주세요.")
       } else {
-        LabeledContent("남은 수량", value: item.quantity.formatted() + item.unit)
+        LabeledContent("남은 수량", value: item.quantity.formatted() + item.displayUnit)
         TextField("사용한 수량", value: $amount, format: .number.grouping(.never)).keyboardType(
           .decimalPad
         ).disabled(retry != nil)
@@ -419,7 +421,7 @@ private struct RecordUsage: View {
       Button(retry != nil ? "같은 요청 다시 확인" : "사용 기록") { confirm = true }
         .disabled(busy || !FoodInput.validQuantity(value) || value > item.quantity)
         .confirmationDialog(
-          item.unit == "보유분" ? "모두 사용했나요?" : "\(value.formatted())\(item.unit) 사용했나요?",
+          item.unit == "보유분" ? "모두 사용했나요?" : "\(value.formatted())\(item.displayUnit) 사용했나요?",
           isPresented: $confirm, titleVisibility: .visible
         ) {
           Button("확인") { Task { await apply() } }
@@ -465,7 +467,10 @@ struct StockQuantity: View {
     let unit = writer?.current.unit ?? item.unit
     let quantity = writer?.current.quantity ?? item.quantity
     VStack(alignment: .leading) {
-      Text(unit == "보유분" ? "보유" : quantity.formatted() + unit)
+      Text(
+        unit == "보유분"
+          ? "보유"
+          : quantity.formatted() + IngredientUnit.display(item.name, unit, hint: item.unit_hint))
       if let status = writer?.status {
         Text(status).font(.caption2).foregroundStyle(
           writer?.error.isEmpty == true ? Color.secondary : Color.red)

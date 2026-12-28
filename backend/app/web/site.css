@@ -595,8 +595,8 @@ dialog::backdrop {
   display: none;
 }
 #receiptOpen {
-  background: #ba4816;
-  color: white;
+  background: var(--main);
+  color: var(--ink);
 }
 .soft,
 #resume,
@@ -806,4 +806,216 @@ dialog::backdrop {
 }
 body:has(dialog[open]) {
   overflow: hidden;
+}
+#items .row small a {
+  overflow-wrap: anywhere;
+}
+
+/* AI-Team5 local color variables */
+:root {
+  --main: #fa934f;
+  --sub: #7dbeff;
+  --paper: #fff9f6;
+  --ink: #1d1d1d;
+  --click: #525252;
+  --soft: #ffe9dc;
+  --white: #fff;
+  color: var(--ink);
+  background: var(--paper);
+}
+:focus-visible {
+  outline: 3px solid var(--sub);
+  outline-offset: 2px;
+}
+#talk {
+  background: var(--soft);
+  color: var(--ink);
+}
+#messages article.mine {
+  background: var(--ink);
+  color: var(--white);
+}
+#openMenu,
+#exitDrawer,
+#exitPanel {
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: transparent;
+  color: var(--click);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 29px;
+}
+#drawer {
+  position: fixed;
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(226px, 88vw);
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 9px 0 0 9px;
+  padding: max(10px, env(safe-area-inset-top)) 16px
+    max(18px, env(safe-area-inset-bottom));
+  box-shadow: 0 0 10px #57575740;
+}
+#drawer::backdrop {
+  background: rgb(29 29 29 / 26%);
+  backdrop-filter: none;
+}
+#drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+#drawer > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0 0 14px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--rule);
+}
+#drawer a,
+#drawer button:not(#exitDrawer) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  color: var(--click);
+  font-size: 15px;
+  min-height: 50px;
+  padding: 0 9px;
+  text-align: left;
+  font-weight: 600;
+}
+#exitDrawer {
+  align-self: flex-end;
+}
+#drawer #introOpen {
+  margin-top: auto;
+}
+#drawer a:hover,
+#drawer button:not(#exitDrawer):hover {
+  background: var(--paper);
+}
+#housePanel {
+  padding: 22px;
+  max-height: 90dvh;
+}
+#housePanel .heading {
+  margin-bottom: 16px;
+}
+#panelContent,
+#panelContent form,
+#panelContent fieldset {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+#panelContent fieldset {
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+}
+#panelContent label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+#panelContent input {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+  padding: 11px;
+  border: 1px solid #ccc;
+  border-radius: 10px;
+}
+#panelContent label:has([type="checkbox"]) {
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  align-items: center;
+}
+#panelContent [type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--ink);
+}
+#panelContent label:has(:checked) {
+  color: var(--click);
+}
+#panelContent .row {
+  flex-wrap: wrap;
+  gap: 7px;
+}
+#panelContent .row label {
+  flex: 1 0 100%;
+}
+#panelContent .row small {
+  margin-inline-start: 34px;
+}
+#panelContent .filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+#panelContent button,
+#ledger .row button {
+  background: var(--soft);
+  color: var(--ink);
+  padding: 11px 13px;
+}
+#panelContent button[aria-pressed="true"],
+#panelContent form > button,
+#ask button {
+  background: var(--main);
+  color: var(--ink);
+}
+#panelContent details p {
+  white-space: pre-wrap;
+}
+#panelNotice:not(:empty) {
+  margin-top: 12px;
+}
+#ledger .row {
+  flex-wrap: wrap;
+}
+@media (max-width: 700px) {
+  header {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .account {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-left: auto;
+  }
+  .account #mode {
+    display: none;
+  }
+  .account button {
+    padding: 9px 10px;
+  }
+  #housePanel {
+    padding: 16px;
+  }
+}
+
+#drawer a img,
+#drawer button img {
+  width: 20px;
+  height: 21px;
+  object-fit: contain;
+}
+#drawer a[href="#season"],
+#drawer a[href="#walk"] {
+  padding-left: 39px;
+}
+#drawer #drawerAccount {
+  color: var(--accent);
+}
+#account {
+  background: var(--ink);
 }
