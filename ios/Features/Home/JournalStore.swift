@@ -7,6 +7,37 @@ import Foundation
     var reminders: [ChatModel.Reminder] = []
     var firstTurn: Int?
   }
+  // Stage all pages before replacing the journal so a failed write cannot shift later entries.
+  func deleting(
+    _ ids: Set<UUID>, from turns: [ChatModel.Turn],
+    reminders: [ChatModel.Reminder], firstTurn: Int
+  ) throws -> Snapshot {
+    let kept = turns.filter { !ids.contains($0.id) }
+    guard !ids.isEmpty, kept.count + ids.count == turns.count else { throw APIError.invalid }
+    let boundary = turns.prefix(firstTurn).filter { !ids.contains($0.id) }.count
+    let fm = FileManager.default
+    let staged = JournalStore(
+      legacy: legacy.deletingLastPathComponent()
+        .appendingPathComponent(UUID().uuidString))
+    defer { try? fm.removeItem(at: staged.root) }
+    try staged.save(kept, reminders: reminders, firstTurn: boundary, changed: nil)
+    // Finish migration before removing the legacy copy, even for a first-ever deletion.
+    if fm.fileExists(atPath: legacy.path) {
+      if !fm.fileExists(atPath: index.path) {
+        try save(turns, reminders: reminders, firstTurn: firstTurn, changed: nil)
+      }
+      try fm.removeItem(at: legacy)
+    }
+    if fm.fileExists(atPath: root.path) {
+      _ = try fm.replaceItemAt(root, withItemAt: staged.root)
+    } else {
+      try fm.moveItem(at: staged.root, to: root)
+    }
+    saved = kept.count
+    dirty.removeAll()
+    return Snapshot(turns: kept, reminders: reminders, firstTurn: boundary)
+  }
+
   private struct Index: Codable {
     let count: Int
     let firstTurn: Int

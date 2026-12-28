@@ -11,17 +11,24 @@ extension View {
 }
 struct SeasonalBanner: View {
   var body: some View {
-    HStack(spacing: 12) {
-      IngredientArt(name: "귤", size: 36).frame(width: 50, height: 50).background(
-        Color.paper, in: Circle())
-      VStack(alignment: .leading, spacing: 5) {
-        Text("이달의 제철 식재료").font(.headline)
-        Text("냉장노트에 없는 재료로 요리 찾기").font(.subheadline)
+    HStack(spacing: 14) {
+      IngredientArt(name: "귤", size: 38).offset(y: -1)
+        .frame(width: 50, height: 50)
+        .background(Color(red: 1, green: 233 / 255, blue: 220 / 255), in: Circle())
+      VStack(alignment: .leading, spacing: 3) {
+        Text("이달의 제철 식재료").font(.callout.bold())
+        Text("냉장노트에 없는 재료로 요리 찾기").font(.footnote)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+      Image(systemName: "chevron.right").font(.system(size: 13, weight: .medium))
+        .frame(width: 20, height: 20).accessibilityHidden(true)
+    }.padding(.leading, 16).padding(.trailing, 13).padding(.vertical, 14)
+      .foregroundStyle(.white)
+      .background {
+        RoundedRectangle(cornerRadius: 12)
+          .fill(Color(red: 125 / 255, green: 190 / 255, blue: 1))
+          .shadow(color: .apricot.opacity(0.18), radius: 5)
       }
-      Spacer(minLength: 0)
-      Image(systemName: "chevron.right").font(.footnote.bold())
-    }.padding(15).foregroundStyle(Color.pineInk).background(
-      Color.springLeaf, in: RoundedRectangle(cornerRadius: 14))
   }
 }
 

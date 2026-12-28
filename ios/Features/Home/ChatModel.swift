@@ -99,6 +99,17 @@ final class ChatModel: ObservableObject {
       journal = store
     } catch { issue = "토리로그를 읽지 못해 원본을 보존했습니다. 기기를 잠금 해제한 뒤 다시 로그인해 주세요." }
   }
+  var canDeleteHistory: Bool { journal != nil && !busy && pending == nil && outgoing == nil }
+
+  func deleteHistory(_ ids: Set<UUID>) throws {
+    guard canDeleteHistory, let journal else { throw APIError.invalid }
+    let updated = try journal.deleting(ids, from: turns, reminders: reminders, firstTurn: firstTurn)
+    if let last = turns.last, ids.contains(last.id) { lastOrigin = "" }
+    firstTurn = updated.firstTurn ?? 0
+    turns = updated.turns
+    conversationID = UUID()
+  }
+
   func persistJournal(changed: Int? = nil) {
     guard let journal else { return }
     do {

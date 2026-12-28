@@ -5,6 +5,15 @@ struct ToriHistory: View {
   @Binding var detail: ChatModel.Turn?
   @Binding var filter: String
   let open: () -> Void
+  @State private var deletion = Set<UUID>()
+  @State private var confirm = false
+  @State private var failed = false
+
+  private func requestDeletion(_ entries: [ChatModel.Turn]) {
+    deletion = Set(entries.map(\.id))
+    confirm = true
+  }
+
   private func category(_ turn: ChatModel.Turn) -> String {
     switch turn.reply.type {
     case "recipe", "meal_selection", "delivery": return "식사"
@@ -21,8 +30,32 @@ struct ToriHistory: View {
     let filtered = model.turns.filter { filter == "전체" || category($0) == filter }
     let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.date) }
     VStack(alignment: .leading, spacing: 7) {
-      Text("토리와 나눈 이야기").font(.title3.bold()).foregroundStyle(Color.inkOrange)
+      HStack {
+        Text("토리와 나눈 이야기").font(.title3.bold()).foregroundStyle(Color.inkOrange)
+        Spacer()
+        if !filtered.isEmpty {
+          Button(filter == "전체" ? "전체 삭제" : "분류 삭제", role: .destructive) {
+            requestDeletion(filtered)
+          }.font(.footnote.bold()).frame(minHeight: 44).disabled(!model.canDeleteHistory)
+        }
+      }
       Text("이 기기에서 토리에게 했던 말과 답변을 모았어요.").font(.footnote).foregroundStyle(.secondary)
+    }
+    .alert("대화 \(deletion.count)건을 삭제할까요?", isPresented: $confirm) {
+      Button("취소", role: .cancel) {}
+      Button("삭제", role: .destructive) {
+        do {
+          try model.deleteHistory(deletion)
+          if let selected = detail, deletion.contains(selected.id) { detail = nil }
+        } catch { failed = true }
+      }
+    } message: {
+      Text("이 기기에서 선택한 질문과 답변을 지우면 되돌릴 수 없어요. 재고, 지출, 일정은 그대로 남아요.")
+    }
+    .alert("대화를 삭제하지 못했어요", isPresented: $failed) {
+      Button("확인", role: .cancel) {}
+    } message: {
+      Text("진행 중인 요청이나 기기의 저장 공간을 확인하고 다시 시도해 주세요.")
     }
     HStack(spacing: 6) {
       ForEach(["전체", "냉장고", "식사", "지출", "생활"], id: \.self) { label in
@@ -53,22 +86,29 @@ struct ToriHistory: View {
         }.padding(.bottom, 10)
         Divider()
         ForEach(entries.reversed()) { turn in
-          Button {
-            detail = turn
-          } label: {
-            HStack(spacing: 14) {
-              Text(turn.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()).font(
-                .caption
-              ).foregroundStyle(.secondary)
-              VStack(alignment: .leading, spacing: 5) {
-                Text(category(turn) + (turn.result.map { " · 반영 완료 · " + $0 } ?? "")).font(
-                  .footnote.bold()
-                ).foregroundStyle(Color.inkOrange)
-                Text("“\(turn.question)”").font(.body.weight(.medium)).lineLimit(2)
-              }
-              Spacer()
-              Image(systemName: "chevron.right").font(.caption2)
-            }.frame(minHeight: 62).contentShape(Rectangle())
+          HStack(spacing: 4) {
+            Button {
+              detail = turn
+            } label: {
+              HStack(spacing: 14) {
+                Text(turn.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()).font(
+                  .caption
+                ).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                  Text(category(turn) + (turn.result.map { " · 반영 완료 · " + $0 } ?? "")).font(
+                    .footnote.bold()
+                  ).foregroundStyle(Color.inkOrange)
+                  Text("“\(turn.question)”").font(.body.weight(.medium)).lineLimit(2)
+                }
+                Spacer()
+                Image(systemName: "chevron.right").font(.caption2)
+              }.frame(minHeight: 62).contentShape(Rectangle())
+            }
+            Button(role: .destructive) {
+              requestDeletion([turn])
+            } label: {
+              Image(systemName: "trash").frame(width: 44, height: 44).contentShape(Rectangle())
+            }.accessibilityLabel("\(turn.question) 대화 삭제").disabled(!model.canDeleteHistory)
           }
           Divider()
         }
