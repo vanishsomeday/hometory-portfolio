@@ -262,7 +262,7 @@ storage_days는 새로 구매한 미개봉 식품의 보관 장소와 종류를 
 food는 식비, stock은 재고로 관리할 식재료만 true. location은 모르면 빈 문자열. 모호한 문자·날짜·금액·수량·단위는 null. 영수증이 아니면 items 빈 배열. 최대 30개."""
 
 
-async def recognize(jpeg):
+async def recognize(jpeg, prompt=PROMPT, schema=Scan):
     async with httpx.AsyncClient(timeout=55) as client:
         r = await client.post(
             "https://api.openai.com/v1/chat/completions",
@@ -273,7 +273,7 @@ async def recognize(jpeg):
                 "response_format": {"type": "json_object"},
                 "max_completion_tokens": 2400,
                 "messages": [
-                    {"role": "system", "content": PROMPT},
+                    {"role": "system", "content": prompt},
                     {
                         "role": "user",
                         "content": [
@@ -294,7 +294,7 @@ async def recognize(jpeg):
         choice = obj["choices"][0]
         if choice["finish_reason"] != "stop":
             raise ValueError("incomplete")
-        return Scan.model_validate_json(choice["message"]["content"]).model_dump(
+        return schema.model_validate_json(choice["message"]["content"]).model_dump(
             mode="json"
         ), obj.get("usage", {})
 

@@ -112,6 +112,16 @@ struct RootView: View {
     .sheet(isPresented: $settings) {
       NavigationStack {
         Form {
+          if chat.signedIn {
+            Section("홈에서 부를 이름") {
+              TextField(
+                "이름 또는 별명",
+                text: Binding(get: { chat.displayName }, set: { chat.setDisplayName($0) })
+              )
+              .submitLabel(.done)
+              Text("‘님’을 빼고 입력하세요. 이 기기에서 계정별로 자동 저장돼요.").font(.caption)
+            }
+          }
           Section("서버") {
             Text(base.absoluteString).textSelection(.enabled)
             Text(health.state.rawValue)
@@ -128,7 +138,7 @@ struct RootView: View {
           }
         }.navigationTitle("계정과 서버").navigationBarTitleDisplayMode(.inline)
           .toolbar { Button("닫기") { settings = false } }
-      }.presentationDetents([.medium])
+      }.presentationDetents([.medium, .large])
     }
   }
 }

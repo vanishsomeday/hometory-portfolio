@@ -41,23 +41,31 @@ struct HouseTabs: View {
   @Binding var page: HousePage
   var body: some View {
     HStack(spacing: 0) {
-      ForEach(HousePage.allCases.dropFirst()) { tab in
+      ForEach([HousePage.log, .stock, .home, .wallet, .calendar]) { tab in
         Button {
-          page = tab == page ? .home : tab
+          page = tab
         } label: {
           VStack(spacing: 6) {
-            Image(
-              tab == page && tab == .log
-                ? "ActiveChat" : tab == page && tab == .stock ? "ActiveFridge" : tab.icon
+            if tab == .home {
+              Image(systemName: tab == page ? "house.fill" : "house").font(.system(size: 20)).frame(
+                width: 21, height: 21)
+            } else {
+              Image(
+                tab == page && tab == .log
+                  ? "ActiveChat" : tab == page && tab == .stock ? "ActiveFridge" : tab.icon
+              )
+              .resizable().scaledToFit().frame(width: 21, height: 21)
+            }
+            Text(tab == .home ? "홈" : tab == .calendar ? "생활정보" : tab.rawValue).font(
+              .system(size: 13, weight: .medium)
             )
-            .resizable().scaledToFit().frame(width: 21, height: 21)
-            Text(tab.rawValue).font(.system(size: 13, weight: .medium)).lineLimit(1)
-              .minimumScaleFactor(0.8)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
           }.frame(maxWidth: .infinity, minHeight: 60).contentShape(Rectangle())
         }.foregroundStyle(tab == page ? Color.apricot : Color.primary).accessibilityAddTraits(
           tab == page ? .isSelected : [])
       }
-    }.padding(.horizontal, 20).padding(.top, 9)
+    }.padding(.horizontal, 6).padding(.top, 9)
       .background {
         UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30).fill(.white)
           .ignoresSafeArea(edges: .bottom).shadow(color: .apricot.opacity(0.17), radius: 10, y: -4)
@@ -74,30 +82,6 @@ struct ToriPortrait: View {
         width: done ? 160 : 200, height: done ? 160 : 200
       ).offset(x: done ? -3 : -2, y: done ? 7 : 13)
     }.clipShape(Circle()).shadow(color: .apricot.opacity(0.46), radius: 5).accessibilityHidden(true)
-  }
-}
-
-struct AskBanner: View {
-  let ingredient: String?
-  var body: some View {
-    HStack {
-      VStack(alignment: .leading, spacing: 8) {
-        Text("오늘 토리에게 물어볼까요?").font(.subheadline.bold()).foregroundStyle(Color.inkOrange)
-        Text(ingredient.map { "“\($0)로 뭐 해 먹을까?”" } ?? "“오늘 뭐 먹지?”").font(
-          .system(size: 20, weight: .bold)
-        ).lineLimit(2).minimumScaleFactor(0.75)
-        Text(ingredient == nil ? "식재료를 등록하거나 질문해 보세요." : "냉장고 재료와 취향을 반영해요.").font(
-          .system(size: 13)
-        ).foregroundStyle(.secondary).lineLimit(2)
-      }.padding(.leading, 17).padding(.trailing, 120)
-      Spacer(minLength: 0)
-    }.frame(maxWidth: .infinity, minHeight: 115, alignment: .leading).raised()
-      .overlay(alignment: .bottomTrailing) {
-        Image("Tori").resizable().scaledToFit().frame(width: 190, height: 190).offset(x: 24, y: 24)
-          .frame(width: 150, height: 145, alignment: .bottomTrailing).clipShape(
-            UnevenRoundedRectangle(bottomTrailingRadius: 20)
-          ).allowsHitTesting(false)
-      }
   }
 }
 

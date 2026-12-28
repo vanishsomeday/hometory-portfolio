@@ -56,8 +56,13 @@ class Input(BaseModel):
         if self.seasonal_ingredient is not None:
             from .external import MONTHLY
 
-            if self.action != "cook" or self.history or not any(
-                self.seasonal_ingredient in names for names in MONTHLY["months"].values()
+            if (
+                self.action != "cook"
+                or self.history
+                or not any(
+                    self.seasonal_ingredient in names
+                    for names in MONTHLY["months"].values()
+                )
             ):
                 raise ValueError("invalid seasonal selection")
         return self

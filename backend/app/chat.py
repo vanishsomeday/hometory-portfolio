@@ -99,6 +99,12 @@ async def respond(body, ctx, q, usage):
         q.put_nowait(event("tool", {"name": name}))
         return data
 
+    if isinstance(action, dialogue.StockProposal):
+        from .stock_proposals import propose
+
+        proposal, tokens = await propose(body.message)
+        count_usage(usage, tokens)
+        return proposal
     if isinstance(action, dialogue.ChooseMethod):
         return harness.card("meal_selection", "오늘은 어떻게 먹을까요?")
     if isinstance(action, dialogue.Reply):
@@ -188,6 +194,12 @@ async def respond(body, ctx, q, usage):
             card, tokens = await harness.cook_recipe(message)
             if clearing:
                 card = rotation_card(card, priority)
+                if card.type == "recipe":
+                    card.data["priority"] = [
+                        f"{item['name']} · D-{item['days_left']}"
+                        for item in data["stock"]
+                        if "days_left" in item
+                    ][:4]
         elif action.related_turns or action.exclude_previous:
             card, tokens = await harness.refine_menu(message, excluded)
         else:

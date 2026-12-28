@@ -24,10 +24,19 @@ struct HouseholdView: View {
   @State private var typing = false
   @State private var loading = false
   @Environment(\.scenePhase) private var phase
-  private var today: Int { model.turns.filter { Calendar.current.isDateInToday($0.date) }.count }
+
   private var remaining: Int? {
     guard let home = snapshot, let weekly = home.preferences.weekly else { return nil }
     return weekly - home.spent
+  }
+  private func consumeVoiceRequest() {
+    guard UserDefaults.standard.bool(forKey: "toriVoiceRequest"), !receiptBusy else { return }
+    UserDefaults.standard.removeObject(forKey: "toriVoiceRequest")
+    if !chat {
+      open("", true)
+    } else {
+      NotificationCenter.default.post(name: Notification.Name("resumeToriVoice"), object: nil)
+    }
   }
   private func open(_ text: String = "", _ mic: Bool = false, keyboard: Bool = false) {
     typing = keyboard
@@ -42,6 +51,7 @@ struct HouseholdView: View {
     defer { loading = false }
     do {
       snapshot = try await model.stockSnapshot()
+      if model.signedIn { await LocalAlerts.shared.reconcile(snapshot?.stock ?? []) }
       issue = ""
     } catch { issue = error.localizedDescription }
   }
@@ -72,7 +82,11 @@ struct HouseholdView: View {
       } else {
         NavigationStack {
           VStack(spacing: 0) {
-            header.disabled(receiptBusy)
+            if page == .home {
+              Color.apricot.frame(height: 1).background(Color.apricot.ignoresSafeArea(edges: .top))
+            } else {
+              header.disabled(receiptBusy)
+            }
             if adding && page == .stock, let home = snapshot {
               ReceiptView(model: model, home: home, pending: home.pending, busyState: $receiptBusy)
               {
@@ -82,21 +96,28 @@ struct HouseholdView: View {
             } else {
               ScrollView {
                 VStack(alignment: .leading, spacing: page == .stock ? 13 : 20) {
-                  if !issue.isEmpty {
+                  if !issue.isEmpty && page != .home {
                     Button(issue + " · 다시 시도") { Task { await reload() } }.font(.footnote)
                       .foregroundStyle(.red)
                   }
                   switch page {
-                  case .home: dashboard
-                  case .log: history
+                  case .home:
+                    dashboard
+                    if !issue.isEmpty {
+                      Button(issue + " · 다시 시도") { Task { await reload() } }.foregroundStyle(.red)
+                        .padding(.horizontal, 20)
+                    }
+                  case .log: ToriHistory(model: model, detail: $detail, filter: $filter) { open() }
                   case .stock: inventory
                   case .wallet: wallet
                   case .calendar: calendar
                   }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(
-                  .top, page == .home ? 18 : 14
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(
+                  .horizontal, page == .home ? 0 : 20
+                ).padding(
+                  .top, page == .home ? 0 : 14
                 ).padding(.bottom, 24)
-              }.refreshable { await reload() }.id(page)
+              }.scrollDismissesKeyboard(.interactively).refreshable { await reload() }.id(page)
               if page == .log {
                 Button {
                   open("", true)
@@ -114,7 +135,14 @@ struct HouseholdView: View {
         }
       }
     }.buttonStyle(.plain)
+      .onAppear { consumeVoiceRequest() }
+      .onReceive(NotificationCenter.default.publisher(for: Notification.Name("toriVoiceRequest"))) {
+        _ in consumeVoiceRequest()
+      }
       .task { await reload() }
+      .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
+        Task { await reload() }
+      }
       .onChange(of: model.stockChange) { if lot == nil && !adding { Task { await reload() } } }
       .onChange(of: phase) {
         if phase == .active && !adding && !chat && panel == nil { Task { await reload() } }
@@ -128,7 +156,7 @@ struct HouseholdView: View {
         }.presentationDetents([.large])
       }
       .sheet(item: $detail) { turn in
-        LogDetail(turn: turn) {
+        LogDetail(model: model, turn: turn) {
           detail = nil
           page = .stock
         }
@@ -220,26 +248,13 @@ struct HouseholdView: View {
       } label: {
         HStack(spacing: 6) {
           if adding { Image(systemName: "chevron.left").font(.subheadline) }
-          if page == .home {
-            Image("HouseMark").resizable().scaledToFit().frame(width: 66, height: 66).frame(
-              width: 39, height: 42
-            ).clipped()
-          } else {
-            Image(page == .log ? "LogIcon" : page == .stock ? "StockIcon" : page.icon).resizable()
-              .scaledToFit().frame(width: 24, height: 26)
-          }
+          Image(page == .log ? "LogIcon" : page == .stock ? "StockIcon" : page.icon).resizable()
+            .scaledToFit().frame(width: 24, height: 26)
           Text(page.rawValue).font(.system(size: 24, weight: .heavy, design: .rounded))
         }
       }.accessibilityHint("홈으로 돌아갑니다")
       Spacer()
       if loading { ProgressView() }
-      if page == .home {
-        Button {
-          notices = true
-        } label: {
-          Image(systemName: "bell").frame(width: 44, height: 44)
-        }.accessibilityLabel("알림 보기")
-      }
       Button {
         open()
       } label: {
@@ -252,114 +267,72 @@ struct HouseholdView: View {
       }.accessibilityLabel("계정과 서버")
     }.font(.title3).padding(.horizontal, 20).frame(height: 48)
   }
-  private func title(_ label: String, _ tab: HousePage, _ count: String = "") -> some View {
-    Button {
-      page = tab
-    } label: {
-      HStack {
-        Text(label).font(.headline)
-        Spacer()
-        Text(count).font(.caption).foregroundStyle(.secondary)
-        Image(systemName: "chevron.right").font(.caption2)
-      }.contentShape(Rectangle())
+  private var plan: HomePlan {
+    let calendar = Calendar.current
+    let today = calendar.startOfDay(for: Date())
+    let reminders = model.reminders.filter { !$0.done }.map { item in
+      let days =
+        calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: item.date)).day
+        ?? 0
+      let fixed = item.category == "고정지출"
+      return HomePlan.Task(
+        id: item.id, kind: fixed ? .wallet : .calendar, title: item.title,
+        subtitle: fixed ? "살림지갑" : "생활정보",
+        due:
+          "\(calendar.component(.month,from:item.date))/\(calendar.component(.day,from:item.date))",
+        days: days)
+    }
+    let foods = (snapshot?.stock ?? []).filter { $0.quantity > 0 }.map {
+      HomePlan.Food(
+        id: $0.id, name: $0.name, days: $0.days_left, estimated: $0.estimated == true,
+        checkOnly: $0.expiry_type == "check")
+    }
+    return HomePlan(foods: foods, reminders: reminders, remaining: remaining)
+  }
+  private func selectTask(_ task: HomePlan.Task) {
+    if task.isFood {
+      lot = snapshot?.stock.first { $0.id == task.id }
+    } else {
+      reminder = model.reminders.first { $0.id == task.id }
     }
   }
   private var dashboard: some View {
-    let name = snapshot?.stock.filter { ($0.days_left ?? 0) >= 0 }.min {
-      ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max)
-    }?.name
-    return VStack(alignment: .leading, spacing: 21) {
-      Button {
-        open(name.map { "\($0)로 뭐 해 먹을까?" } ?? "오늘 뭐 먹지?")
-      } label: {
-        AskBanner(ingredient: name)
-      }
-      VStack(spacing: 10) {
-        title("냉장노트", .stock, snapshot.map { "재료 \(Set($0.stock.map(\.name)).count)종" } ?? "")
-        cards
-      }
-      HStack(spacing: 0) {
-        summary(.wallet, remaining.map { "\($0.formatted())원" } ?? "예산 설정", "이번 주 남은 식비")
-        summary(.log, "오늘 \(today)건", "대화 기록")
-      }.background(.white, in: RoundedRectangle(cornerRadius: 10))
-      title("생활달력", .calendar)
-      reminders(limit: 3)
-    }
-  }
-  private func summary(_ tab: HousePage, _ value: String, _ caption: String) -> some View {
-    Button {
-      page = tab
-    } label: {
-      VStack(alignment: .leading, spacing: 8) {
-        HStack {
-          Text(tab.rawValue)
-          Spacer()
-          Image(systemName: "chevron.right").font(.caption2)
-        }.font(.subheadline.bold()).foregroundStyle(Color(red: 0.13, green: 0.39, blue: 0.64))
-        Text(value).font(.system(size: 19, weight: .bold)).minimumScaleFactor(0.7).lineLimit(1)
-        Text(caption).font(.caption).foregroundStyle(.secondary)
-      }.padding(14).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-    }
+    HomeDashboard(
+      plan: plan, name: model.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+      budget: snapshot?.preferences.weekly, spent: snapshot?.spent ?? 0,
+      settings: { settings = true }, notices: { notices = true }, select: selectTask,
+      navigate: { page = $0 },
+      send: { question in
+        if model.outgoing == nil && model.send(question) {
+          open()
+        } else {
+          open(question, keyboard: true)
+        }
+      }, voice: { open("", true) })
   }
   @ViewBuilder private var cards: some View {
-    if let home = snapshot {
-      if home.stock.isEmpty {
-        if page == .home {
+    if let home = snapshot, !home.stock.isEmpty {
+      let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
+      LazyVGrid(
+        columns: Array(
+          repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
+        spacing: 10
+      ) {
+        ForEach(sorted) { x in
           Button {
-            page = .stock
-            adding = true
+            lot = x
           } label: {
-            Text("첫 재료 등록하기").houseAction()
-          }
-        }
-      } else {
-        let sorted = home.stock.sorted { ($0.days_left ?? Int.max) < ($1.days_left ?? Int.max) }
-        LazyVGrid(
-          columns: Array(
-            repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
-          spacing: 10
-        ) {
-          ForEach(Array(sorted.prefix(page == .home ? 2 : home.stock.count))) { x in
-            Button {
-              lot = x
-            } label: {
-              let urgent = (x.days_left ?? Int.max) <= 3
-              VStack(alignment: .leading, spacing: 8) {
-                VStack(spacing: 3) {
-                  if let hint = x.dateHint {
-                    Text(hint).font(.footnote.bold()).foregroundStyle(
-                      urgent ? Color.inkOrange : Color.noteInk
-                    )
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(urgent ? Color.apricot.opacity(0.24) : Color.white, in: Capsule())
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                  }
-                  if page == .home && ["두부", "계란", "달걀"].contains(x.name) {
-                    Color.clear.frame(height: 76).overlay {
-                      Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
-                    }.clipped()
-                  } else {
-                    IngredientArt(name: x.name, size: 52)
-                  }
-                }.padding(4).frame(maxWidth: .infinity, minHeight: 84)
-                  .background(Color.paper).clipShape(RoundedRectangle(cornerRadius: 9))
-                Text(x.name).font(.body.bold()).fixedSize(horizontal: false, vertical: true)
-                  .padding(.horizontal, 6)
-                ViewThatFits(in: .horizontal) {
-                  HStack {
-                    StockQuantity(model: model, item: x).font(.title3.bold()).fixedSize()
-                    Spacer(minLength: 4)
-                    Text(x.location ?? "").font(.footnote).fixedSize()
-                  }
-                  VStack(alignment: .leading) {
-                    StockQuantity(model: model, item: x).font(.headline)
-                    Text(x.location ?? "").font(.footnote)
-                  }
-                }.padding(.horizontal, 6).padding(.bottom, 7)
-              }.padding(6).background(
-                urgent ? Color.apricot.opacity(0.22) : .clear,
-                in: RoundedRectangle(cornerRadius: 12)
-              ).raised()
+            StockCard(
+              name: x.name, days: x.days_left,
+              deadline: x.expiry_type == "check" ? "확인일" : x.estimated == true ? "추정 기한" : "소비기한"
+            ) {
+              if ["두부", "계란", "달걀"].contains(x.name) {
+                Image(x.name == "두부" ? "Tofu" : "Eggs").resizable().scaledToFill()
+              } else {
+                IngredientArt(name: x.name, size: 52)
+              }
+            } quantity: {
+              StockQuantity(model: model, item: x)
             }
           }
         }
@@ -383,6 +356,18 @@ struct HouseholdView: View {
       } label: {
         SeasonalBanner()
       }.buttonStyle(.plain)
+      HStack {
+        NavigationLink {
+          MarketView(model: model, line: ReceiptLine(), day: ReceiptLine.day.string(from: Date()))
+        } label: {
+          Label("시세 비교", systemImage: "chart.line.uptrend.xyaxis").houseAction(primary: false)
+        }
+        NavigationLink {
+          StockAlerts(items: home.stock)
+        } label: {
+          Label("재료 알림", systemImage: "bell").houseAction(primary: false)
+        }
+      }
       HStack {
         Text("보관 중 \(home.stock.count)건").font(.title3.bold())
         Spacer()
@@ -408,26 +393,14 @@ struct HouseholdView: View {
       } label: {
         Text("영수증 등록").houseAction()
       }
-      Text("최근 지출").font(.headline)
-      if home.ledger.isEmpty {
-        Label("영수증을 등록하면 지출이 여기에 모여요.", systemImage: "receipt").font(.subheadline).foregroundStyle(
-          .secondary
-        ).padding().frame(maxWidth: .infinity, alignment: .leading).raised()
-      }
-      ForEach(home.ledger) { x in
-        HStack {
-          VStack(alignment: .leading) {
-            Text(x.merchant ?? "구매").bold()
-            Text(x.day + " · " + (x.items ?? "")).font(.footnote).foregroundStyle(.secondary)
-          }
-          Spacer()
-          Text("\(x.total.formatted())원").bold()
-        }
-        Divider()
-      }
+      ExpenseBook(model: model)
     }
   }
   @ViewBuilder private var calendar: some View {
+    let deadlines = plan.tasks.filter(\.isFood)
+    if !deadlines.isEmpty {
+      TodayView(items: deadlines, title: "냉장노트 자동 일정", select: selectTask)
+    }
     Button {
       addReminder()
     } label: {
@@ -439,201 +412,19 @@ struct HouseholdView: View {
     } label: {
       Label("시간별 산책 코스", systemImage: "figure.walk").houseAction(primary: false)
     }
+    NavigationLink {
+      NearbyView()
+    } label: {
+      Label("우리 동네 상권", systemImage: "map").houseAction(primary: false)
+    }
+    MoveChecklist(model: model)
+    NavigationLink {
+      IssueDesk(model: model)
+    } label: {
+      Label("생활 문제 상담 · 사진과 모델명", systemImage: "wrench.and.screwdriver").houseAction(primary: false)
+    }
     Text("내 일정").font(.headline)
-    reminders(limit: nil)
+    ReminderList(model: model, reminder: $reminder, limit: nil)
   }
   private func addReminder() { reminder = .init(title: "", category: "루틴", date: Date()) }
-  @ViewBuilder private func reminders(limit: Int?) -> some View {
-    let sorted = model.reminders.sorted { $0.done != $1.done ? !$0.done : $0.date < $1.date }
-    if sorted.isEmpty {
-      Button {
-        addReminder()
-      } label: {
-        Label("첫 일정 추가하기", systemImage: "plus.circle").foregroundStyle(.secondary).frame(
-          minHeight: 44)
-      }
-    }
-    VStack(spacing: 0) {
-      ForEach(Array(sorted.prefix(limit ?? sorted.count))) { item in
-        HStack {
-          Button {
-            if let i = model.reminders.firstIndex(where: { $0.id == item.id }) {
-              model.reminders[i].done.toggle()
-              model.persistJournal()
-            }
-          } label: {
-            Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(
-              .system(size: 30)
-            ).foregroundStyle(item.category == "고정지출" ? Color.apricot : .sky).frame(
-              width: 40, height: 52)
-          }.accessibilityLabel("완료 상태 변경")
-          Button {
-            reminder = item
-          } label: {
-            HStack {
-              VStack(alignment: .leading, spacing: 4) {
-                Text(item.title).bold().strikethrough(item.done)
-                Text(item.category).font(.caption).foregroundStyle(.secondary)
-              }
-              Spacer()
-              Text(item.date, format: .dateTime.month(.twoDigits).day()).bold()
-            }.font(.subheadline).frame(minHeight: 60).contentShape(Rectangle())
-          }
-        }
-        Divider()
-      }
-    }
-  }
-
-  private func category(_ turn: ChatModel.Turn) -> String {
-    switch turn.reply.type {
-    case "recipe", "meal_selection", "delivery": return "식사"
-    case "inventory": return "냉장고"
-    case "budget": return "지출"
-    default:
-      for (label, words) in [
-        ("냉장고", ["냉장", "재고", "재료"]), ("식사", ["배달", "식사", "먹", "요리"]), ("지출", ["식비", "예산", "지출"]),
-      ] where words.contains(where: turn.question.contains) { return label }
-      return "생활"
-    }
-  }
-  @ViewBuilder private var history: some View {
-    let filtered = model.turns.filter { filter == "전체" || category($0) == filter }
-    let grouped = Dictionary(grouping: filtered) { Calendar.current.startOfDay(for: $0.date) }
-    VStack(alignment: .leading, spacing: 7) {
-      Text("토리와 나눈 이야기").font(.title3.bold()).foregroundStyle(Color.inkOrange)
-      Text("이 기기에서 토리에게 했던 말과 답변을 모았어요.").font(.footnote).foregroundStyle(.secondary)
-    }
-    HStack(spacing: 6) {
-      ForEach(["전체", "냉장고", "식사", "지출", "생활"], id: \.self) { label in
-        Button {
-          filter = label
-        } label: {
-          Text(label).font(.footnote).bold(filter == label).frame(
-            maxWidth: .infinity, minHeight: 40
-          )
-          .background(filter == label ? Color.apricot : .white, in: Capsule()).shadow(
-            color: .apricot.opacity(0.16), radius: 4, y: 2)
-        }
-      }
-    }
-    if filtered.isEmpty { Button("아직 대화가 없어요. 토리에게 물어보기") { open() }.font(.subheadline) }
-    ForEach(grouped.keys.sorted(by: >), id: \.self) { day in
-      let entries = grouped[day] ?? []
-      VStack(spacing: 0) {
-        HStack {
-          Text(
-            Calendar.current.isDateInToday(day)
-              ? "오늘"
-              : Calendar.current.isDateInYesterday(day)
-                ? "어제" : day.formatted(date: .abbreviated, time: .omitted)
-          ).font(.headline)
-          Spacer()
-          Text("\(entries.count)건").font(.caption)
-        }.padding(.bottom, 10)
-        Divider()
-        ForEach(entries.reversed()) { turn in
-          Button {
-            detail = turn
-          } label: {
-            HStack(spacing: 14) {
-              Text(turn.date, format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()).font(
-                .caption
-              ).foregroundStyle(.secondary)
-              VStack(alignment: .leading, spacing: 5) {
-                Text(category(turn)).font(.footnote.bold()).foregroundStyle(Color.inkOrange)
-                Text("“\(turn.question)”").font(.body.weight(.medium)).lineLimit(2)
-              }
-              Spacer()
-              Image(systemName: "chevron.right").font(.caption2)
-            }.frame(minHeight: 62).contentShape(Rectangle())
-          }
-          Divider()
-        }
-      }
-    }
-  }
-}
-struct ReminderEditor: View {
-  @State var item: ChatModel.Reminder
-  @ObservedObject var model: ChatModel
-  @Environment(\.dismiss) private var dismiss
-  @State private var confirm = false
-  var body: some View {
-    NavigationStack {
-      Form {
-        TextField("일정 이름", text: $item.title)
-        DatePicker("날짜", selection: $item.date, displayedComponents: .date)
-        Picker("분류", selection: $item.category) {
-          ForEach(["루틴", "고정지출", "기타"], id: \.self) { Text($0) }
-        }
-        if model.reminders.contains(where: { $0.id == item.id }) {
-          Button("일정 삭제", role: .destructive) { confirm = true }.confirmationDialog(
-            "이 일정을 삭제할까요?", isPresented: $confirm
-          ) {
-            Button("삭제", role: .destructive) {
-              model.reminders.removeAll { $0.id == item.id }
-              model.persistJournal()
-              dismiss()
-            }
-          }
-        }
-      }.scrollContentBackground(.hidden).background(Color.paper).navigationTitle("생활달력")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .cancellationAction) { Button("취소") { dismiss() } }
-          ToolbarItem(placement: .confirmationAction) {
-            Button("저장") {
-              if let i = model.reminders.firstIndex(where: { $0.id == item.id }) {
-                model.reminders[i] = item
-              } else {
-                model.reminders.append(item)
-              }
-              model.persistJournal()
-              dismiss()
-            }.disabled(item.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-          }
-        }
-    }.presentationDetents([.medium, .large])
-  }
-}
-
-struct LogDetail: View {
-  let turn: ChatModel.Turn
-  let stock: () -> Void
-  @Environment(\.dismiss) private var dismiss
-  var body: some View {
-    NavigationStack {
-      ScrollView {
-        VStack(alignment: .leading, spacing: 18) {
-          Text(turn.date.formatted()).font(.caption).foregroundStyle(.secondary)
-          Text("토리로그 상세").font(.title3.bold())
-          ToriPortrait(done: true).frame(maxWidth: .infinity)
-          Text("답변 완료").font(.headline).foregroundStyle(Color.apricot).frame(maxWidth: .infinity)
-          VStack(alignment: .leading, spacing: 8) {
-            Text("내가 한 말").font(.caption)
-            Text(turn.question).bold()
-          }.frame(maxWidth: .infinity, alignment: .leading).padding().background(
-            Color(white: 0.95), in: RoundedRectangle(cornerRadius: 10))
-          Text(turn.reply.message).textSelection(.enabled)
-          if let selected = turn.selected, turn.reply.options.indices.contains(selected) {
-            Text("선택 · " + turn.reply.options[selected].label).font(.headline)
-          }
-          ForEach(turn.reply.options.indices, id: \.self) { i in
-            let option = turn.reply.options[i]
-            DisclosureGroup(option.label) {
-              if let recipe = option.recipe {
-                RecipeCard(recipe: recipe)
-              } else {
-                Text(option.detail ?? "")
-              }
-            }
-          }
-          if let sources = turn.reply.sources, !sources.isEmpty { GuideSources(sources: sources) }
-          Button("냉장노트 보기", action: stock).houseAction()
-        }.padding(20)
-      }.background(Color.paper).navigationTitle("토리로그").navigationBarTitleDisplayMode(.inline)
-        .toolbar { Button("닫기") { dismiss() } }
-    }
-  }
 }

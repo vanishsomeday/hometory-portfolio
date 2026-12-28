@@ -60,7 +60,7 @@ struct ChatView: View {
                   let option = turn.reply.options[index]
                   VStack(alignment: .leading, spacing: 12) {
                     if let recipe = option.recipe {
-                      RecipeCard(recipe: recipe)
+                      CookingView(model: model, recipe: recipe)
                     } else {
                       Text(option.label).font(.title3.bold())
                       Text(option.detail ?? "").textSelection(.enabled)
@@ -78,7 +78,7 @@ struct ChatView: View {
                     }
                   }.id(turn.id)
                 } else if turn.reply.type == "recipe", let recipe = turn.reply.data?.recipe {
-                  RecipeCard(recipe: recipe).id(turn.id)
+                  CookingView(model: model, recipe: recipe).id(turn.id)
                 } else if !turn.reply.options.isEmpty && turn.id != model.conversation.last?.id {
                   Text(turn.reply.options.map(\.label).joined(separator: " · ")).foregroundStyle(
                     .secondary)
@@ -88,6 +88,18 @@ struct ChatView: View {
                   ).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
                     .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
                     .textSelection(.enabled)
+                }
+                ProposalButton(model: model, turn: turn)
+                if turn.id == model.conversation.last?.id {
+                  if turn.reply.type == "meal_selection" {
+                    MealContextView(model: model) { panel = .taste }
+                  }
+                  if turn.reply.type == "recipe", let reasons = turn.reply.data?.priority,
+                    !reasons.isEmpty
+                  {
+                    Text("먼저 쓸 재료 · " + reasons.joined(separator: " · ")).font(.subheadline.bold())
+                  }
+                  if turn.reply.type == "guide" { IssueFollowup(model: model, turn: turn) }
                 }
                 if turn.reply.type == "walk" {
                   if let summary = turn.walkSummary { Text(summary).font(.headline) }
@@ -296,6 +308,14 @@ struct ChatView: View {
       if focus {
         reviewing = false
         speech.cancel()
+      }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: Notification.Name("resumeToriVoice"))) {
+      _ in
+      if !settingsOpen && speech.phase == .idle {
+        focus = false
+        dismissedVoice = false
+        speech.start(draft: $text)
       }
     }
     .onChange(of: settingsOpen) {

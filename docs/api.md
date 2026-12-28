@@ -82,3 +82,16 @@ GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한�
 GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과 동일한 인증을 사용한다. q는 앞뒤 공백을 제거한 뒤 품목명 부분 문자열을 검색하며 short=true는 지출을 최근 3건으로 줄인다. 브라우저는 품목 검색어를 서버로 보내지 않고 탭 메모리 안에서 필터링한다. 인증된 응답에는 stock, ledger, weekly, spent, remaining 및 확인할 영수증의 pending ID를 포함한다. 재고에는 수정을 위한 id, revision, 구매일, 개봉일, 소비기한이 포함된다. 미설정 예산의 remaining은 null이다.
 
 웹 로그인은 POST /web/session/login, 복구는 POST /web/session/restore를 사용한다. 갱신 토큰은 Secure, HttpOnly, SameSite=Strict 쿠키로 /web/session 경로에서만 전송한다. 웹 요청은 X-Chagok-Web 헤더가 필요하다. 로그아웃은 POST /web/session/logout으로 쿠키를 지우고 POST /auth/logout으로 해당 세션을 종료한다. iOS의 /auth 계약은 유지한다. 브라우저에서도 /receipts, /receipts/{key}, /receipts/confirm, /food/stock을 동일하게 사용한다.
+
+## 생활 기능 추가 경로
+
+모두 기존 Bearer 인증을 사용한다. 재고와 지출에는 20261228000100_workflows.sql이 필요하다.
+
+| POST | 계약 |
+|---|---|
+| /photos/inspect | kind는 fridge, package, issue 중 하나이며 jpeg는 Base64 문자열이다. 재료 후보 items 또는 생활 문제 observation만 반환한다. |
+| /food/batch | request_id와 items 1~30개를 보낸다. use는 lot, revision, expected가 필요하다. 같은 요청 번호와 같은 내용은 한 번만 반영한다. |
+| /expenses/period | first_day와 last_day를 포함해 거래와 품목을 반환한다. 두 날짜 차이는 0~366일이다. |
+| /expenses/edit | id, edit_id, merchant, day, fixed와 전체 lines를 보내면 금액을 재계산한다. 재고 변동은 없다. |
+
+대화의 stock_proposal 결과는 confirmation 카드의 data.changes에 담긴다. 저장하려면 검토한 수량을 별도로 확정해야 한다. 충돌은 409, 잘못된 수량은 422를 반환한다.

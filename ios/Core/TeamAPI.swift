@@ -64,6 +64,8 @@ struct Card: Codable, Identifiable {
     let detail: String?
   }
   struct Details: Codable {
+    var priority: [String]? = nil
+    var changes: [StockSuggestion]? = nil
     var constraints: [String]? = nil
     var minutes: Int? = nil
     var origin: String? = nil
@@ -297,4 +299,11 @@ extension Card {
     guard candidates.count >= 2 else { return [] }
     return candidates.count == 4 ? candidates : Array(candidates.prefix(2))
   }
+}
+
+struct StockSuggestion: Codable, Sendable {
+  var kind, name: String
+  var quantity: Double?
+  var unit, location: String
+  var expiry_date: String? = nil
 }
