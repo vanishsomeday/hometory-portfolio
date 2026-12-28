@@ -167,7 +167,7 @@ meal_selection: 요리나 배달 의도가 모두 없고 식사 방법이 미정
 active_method가 있으면 method_change_quote는 현재 발화 중 식사 방식 자체를 변경·초기화하겠다는 명시적인 부분만 원문 그대로 복사한다. 음식 종류·조리 스타일·재료·맛·수량만 지정하면 반드시 빈 문자열이다. 식사 방법이 정해진 뒤 음식 종류나 조건만 말해도 그 방법을 유지한다. 취소하거나 주제를 바꾸면 이전 방식은 무효다. request는 유효한 조건과 현재 의도를 합친 독립 요청. related_turns는 연결할 과거 식사 추천의 id 목록, 새 주제는 []. 다른 후보를 원할 때만 exclude_previous=true. 공식 요리 자료가 필요할 때만 use_recipe_sources=true.
 prepare_walk: 산책 경로 또는 그 시간 변경. total_minutes는 총 분(미지정 시 직전 산책 시간 또는 30), origin은 현재 직접 명시한 출발지 이외에는 빈 문자열. 날씨를 묻지 않는다.
 timed_plan: 총 시간(total_minutes)과 분할 간격(interval_minutes)이 있는 활동 계획. 직전 질문이 10분 동안 할 일이고 현재 2분씩 나누라고 하면 total_minutes=10, interval_minutes=2. 모두 분 단위로 변환하고 request에 선택과 제한을 반영한다.
-일반 청소, 정리, 작업 우선순위는 none과 구체적인 choices를 사용한다. 단지 욕실이라는 이유로 누수나 곰팡이를 추정하지 마라.\nsearch_guides: 결로(window), 환기(air), 식품 보관(storage), 냉장고 위치(shelf), 달걀(egg), 생고기(raw), 조리도구 위생(board), 누수·곰팡이(water). 구체적 주제 우선. 정확한 유통기한, 섭취 안전 판정 등 근거 범위 밖이면 topics=[]. request는 맥락을 복원한 질문, 간단한 자료 조회는 explain=false."""
+일반 청소, 정리, 작업 우선순위는 none과 구체적인 choices를 사용한다. 단지 욕실이라는 이유로 누수나 곰팡이를 추정하지 마라.\nsearch_guides: 결로(window), 환기(air), 식품 보관(storage), 냉장고 위치(shelf), 달걀(egg), 생고기(raw), 조리도구 위생(board), 누수·곰팡이(water). 조리 전 손 씻기와 농산물 세척은 board, 정전 중 냉장은 storage, 정전 중 냉동은 shelf, 후드와 환풍기는 air다. 복합 질문은 명시한 주제를 각각 topics에 포함한다. 구체적 주제 우선. 정확한 유통기한, 섭취 안전 판정 등 근거 범위 밖이면 topics=[]. request는 맥락을 복원한 질문, 간단한 자료 조회는 explain=false."""
 
 
 def history(body):

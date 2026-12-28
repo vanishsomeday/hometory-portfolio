@@ -7,3 +7,5 @@
 !app/monthly.json
 !app/web/
 !app/web/*
+
+!app/guide_corpus.json
