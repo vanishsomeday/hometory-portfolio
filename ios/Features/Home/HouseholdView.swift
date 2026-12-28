@@ -32,6 +32,26 @@ struct HouseholdView: View {
   @State private var loading = false
   @Environment(\.scenePhase) private var phase
 
+  @State private var photos: [String: IngredientPhoto] = [:]
+  private var photoNames: [String] {
+    Set((snapshot?.stock ?? []).map(\.name)).filter { IngredientPhoto.bundled[$0] == nil }.sorted()
+  }
+  private func loadPhotos() async {
+    let names = photoNames
+    photos = photos.filter { names.contains($0.key) }
+    let missing = names.filter { photos[$0] == nil }
+    for start in stride(from: 0, to: missing.count, by: 50) {
+      guard !Task.isCancelled else { return }
+      let batch = Array(missing.dropFirst(start).prefix(50))
+      do {
+        let body = try JSONEncoder().encode(["names": batch])
+        let result: [String: IngredientPhoto] = try await model.food("food/photos", body)
+        guard !Task.isCancelled else { return }
+        photos.merge(result) { _, new in new }
+      } catch { continue }
+    }
+  }
+
   private var remaining: Int? {
     guard let home = snapshot, let weekly = home.preferences.weekly else { return nil }
     return weekly - home.spent
@@ -168,6 +188,7 @@ struct HouseholdView: View {
         _ in consumeVoiceRequest()
       }
       .task { await reload() }
+      .task(id: photoNames) { await loadPhotos() }
       .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
         Task { await reload() }
       }
@@ -351,7 +372,7 @@ struct HouseholdView: View {
         } else {
           open(question, keyboard: true)
         }
-      }, voice: { open("", true) })
+      }, voice: { open("", true) }, photos: photos)
   }
   @ViewBuilder private var cards: some View {
     if let home = snapshot, !home.stock.isEmpty {
@@ -367,13 +388,7 @@ struct HouseholdView: View {
             if group.lots.count > 1 { purchases = group } else { lot = x }
           } label: {
             StockCard(group: group) {
-              if let photo = [
-                "계란": "Eggs", "달걀": "Eggs", "두부": "Tofu", "즉석밥": "PantryRice", "간장": "PantrySoy",
-              ][x.name] {
-                Image(photo).resizable().scaledToFill()
-              } else {
-                IngredientArt(name: x.name, size: 52)
-              }
+              PantryArt(name: x.name, photo: photos[x.name], size: 52)
             } quantity: {
               if group.lots.count > 1 {
                 Text(group.id.unit == "보유분" ? "보유" : group.total.formatted() + group.id.unit)
@@ -383,6 +398,16 @@ struct HouseholdView: View {
             }
           }
         }
+      }
+      if !photos.isEmpty {
+        DisclosureGroup("사진 출처") {
+          ForEach(photos.keys.sorted(), id: \.self) { name in
+            if let photo = photos[name] {
+              Link("\(name) · \(photo.credit)", destination: photo.source)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+          }
+        }.font(.caption)
       }
     }
   }
@@ -412,8 +437,10 @@ struct HouseholdView: View {
       HStack {
         Text("보관 중 \(StockGroup.list(home.stock).count)건").font(.headline)
         Spacer()
-        Button { voiceEntry = true } label: {
-          Label("음성으로 추가", systemImage: "mic.fill").font(.footnote.bold()).frame(minHeight:44)
+        Button {
+          voiceEntry = true
+        } label: {
+          Label("음성으로 추가", systemImage: "mic.fill").font(.footnote.bold()).frame(minHeight: 44)
         }.disabled(model.busy || model.pending != nil)
       }
       Text(home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿔요.")

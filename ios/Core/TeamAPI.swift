@@ -239,7 +239,7 @@ struct TeamAPI {
 
   func stream(
     _ body: [String: String], token: String, history: [ConversationEntry] = [],
-    delta: @MainActor (String) -> Void
+    delta: @MainActor (String) async -> Void
   )
     async throws -> Card
   {
@@ -259,6 +259,7 @@ struct TeamAPI {
     req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
     let (bytes, res) = try await URLSession.shared.bytes(for: req)
     try validate(res)
+    var received = ""
     var event = ""
     for try await line in bytes.lines {
       try Task.checkCancellation()
@@ -268,10 +269,16 @@ struct TeamAPI {
       switch event {
       case "text_delta":
         let text = try JSONDecoder().decode([String: String].self, from: raw)
-        await delta(text["text"] ?? "")
+        let chunk = text["text"] ?? ""
+        received += chunk
+        await delta(chunk)
       case "component":
         let card = try JSONDecoder().decode(Card.self, from: raw)
         guard card.version == 1 else { throw APIError.invalid }
+        if received.isEmpty && card.type != "confirmation" {
+          // Tool results are displayed only once the server has validated them.
+          await delta(card.message)
+        }
         return card
       case "error": throw APIError.provider
       default: continue

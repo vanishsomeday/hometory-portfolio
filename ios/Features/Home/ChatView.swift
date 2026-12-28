@@ -121,7 +121,12 @@ struct ChatView: View {
               if model.busy && model.partial.isEmpty {
                 ProgressView(model.outgoing?.action == "cook" ? "요리 추천을 준비하고 있어요…" : "확인 중…")
               }
-              if !model.partial.isEmpty { Text(model.partial) }
+              if !model.partial.isEmpty {
+                Text(verbatim: model.partial).lineSpacing(5).fixedSize(
+                  horizontal: false, vertical: true
+                )
+                .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
+              }
               if let issue = model.issue { Text(issue).foregroundStyle(.red).font(.footnote) }
               if model.pending != nil && !model.busy {
                 HStack {

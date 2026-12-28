@@ -340,6 +340,17 @@ final class ChatModel: ObservableObject {
     return message.question
   }
 
+  @MainActor static func reveal(_ text: String, append: (String) -> Void) async {
+    let stride = max(1, (text.count + 69) / 70)
+    var rest = text[...]
+    while !rest.isEmpty && !Task.isCancelled {
+      let chunk = rest.prefix(stride)
+      append(String(chunk))
+      rest = rest.dropFirst(chunk.count)
+      try? await Task.sleep(for: .milliseconds(14))
+    }
+  }
+
   private func transmit(_ message: Outgoing) async {
     let (id, text, action) = (message.id, message.question, message.action)
     defer {
@@ -355,7 +366,12 @@ final class ChatModel: ObservableObject {
       let history = conversation.suffix(8).map {
         $0.context(reference: $0.id == conversation.last?.id ? text : nil)
       }
-      let card = try await api.stream(body, token: access, history: history) { self.partial += $0 }
+      let card = try await api.stream(body, token: access, history: history) { chunk in
+        await Self.reveal(chunk) { piece in
+          if self.outgoing?.id == id { self.partial += piece }
+        }
+      }
+      guard outgoing?.id == id else { return }
       complete(id, question: text, card: card)
       dismissPending()
     } catch APIError.http(let code) {
@@ -432,12 +448,14 @@ extension ChatModel {
 }
 
 extension ChatModel {
-  func cookingAnswer(_ recipe: Card.Recipe, step: Int, question: String) async throws -> String {
+  func cookingAnswer(
+    _ recipe: Card.Recipe, step: Int, question: String, append: @MainActor (String) -> Void
+  ) async throws -> String {
     let context = recipe.title + " 조리 중. 현재 단계: " + recipe.instructions[step] + ". 이 단계 질문에만 답해줘. "
     let card = try await api.stream(
       ["request_id": UUID().uuidString, "message": String((context + question).prefix(400))],
       token: token()
-    ) { _ in }
+    ) { chunk in await Self.reveal(chunk, append: append) }
     return card.message
   }
 }

@@ -8,11 +8,20 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import chat, food, photo_inspection, session, web_session, workflows
+from . import (
+    chat,
+    food,
+    ingredient_photos,
+    photo_inspection,
+    session,
+    web_session,
+    workflows,
+)
 from .bridge import bridge, lifespan
 from .external import REGIONS, Price, Walk
 
 app = FastAPI(title="AI Team5", version="0.1.0", lifespan=lifespan)
+app.include_router(ingredient_photos.router)
 
 
 WEB = Path(__file__).with_name("web")
@@ -90,10 +99,12 @@ async def month(ctx=Depends(session.current)):
 @app.middleware("http")
 async def no_cache(request: Request, call_next):
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
+    response.headers["Cache-Control"] = (
+        "no-store, no-transform" if request.url.path == "/chat" else "no-store"
+    )
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data:; object-src 'none'; frame-ancestors 'none'; "
+            "default-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://thumb.wikimedia.org; object-src 'none'; frame-ancestors 'none'; "
             "base-uri 'none'; form-action 'self'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"

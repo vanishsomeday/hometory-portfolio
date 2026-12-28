@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import dialogue, food, guides, harness, rotation
+from . import answer_stream, dialogue, food, guides, harness, rotation
 from .bridge import bridge
 from .jobs import lookup_job
 from .session import current
@@ -85,14 +85,30 @@ def count_usage(total, usage):
 
 
 async def respond(body, ctx, q, usage):
-    action, tokens = await dialogue.decide(body)
+    planned = False
+
+    def plan(tool):
+        nonlocal planned
+        if not planned:
+            q.put_nowait(
+                event(
+                    "plan",
+                    {"tool": tool, "source": "button" if body.action else "model"},
+                )
+            )
+            planned = True
+
+    def emit(text):
+        plan("none")
+        q.put_nowait(event("text_delta", {"text": text}))
+
+    scope = answer_stream.sink.set(emit)
+    try:
+        action, tokens = await dialogue.decide(body)
+    finally:
+        answer_stream.sink.reset(scope)
     count_usage(usage, tokens)
-    q.put_nowait(
-        event(
-            "plan",
-            {"tool": action.tool, "source": "button" if body.action else "model"},
-        )
-    )
+    plan(action.tool)
 
     async def read(name):
         data = await bridge.call(ctx, name)
@@ -361,5 +377,7 @@ async def chat(
             yield line
 
     return StreamingResponse(
-        stream(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"}
+        stream(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store, no-transform"},
     )

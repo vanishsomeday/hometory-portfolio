@@ -807,3 +807,6 @@ dialog::backdrop {
 body:has(dialog[open]) {
   overflow: hidden;
 }
+#items .row small a {
+  overflow-wrap: anywhere;
+}

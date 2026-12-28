@@ -6,6 +6,8 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
+from . import answer_stream
+
 ActionID = Literal["cook", "delivery", "clear_fridge"]
 Kind = Literal[
     "chat",
@@ -449,16 +451,25 @@ async def structured(message, system, schema):
         },
     }
     async with httpx.AsyncClient(timeout=35) as client:
-        response = await client.post(
+        emit = answer_stream.sink.get() if schema.__name__ == "Decision" else None
+        if emit:
+            payload.update(stream=True, stream_options={"include_usage": True})
+        async with client.stream(
+            "POST",
             "https://api.openai.com/v1/chat/completions",
             headers={"Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]},
             json=payload,
-        )
-        if response.status_code != 200:
-            raise ProviderError(
-                "model_limit" if response.status_code == 429 else "model_unavailable"
-            )
-        obj = response.json()
+        ) as response:
+            if response.status_code != 200:
+                raise ProviderError(
+                    "model_limit"
+                    if response.status_code == 429
+                    else "model_unavailable"
+                )
+            if emit and "text/event-stream" in response.headers.get("content-type", ""):
+                return await answer_stream.read_decision(response, schema, emit)
+            await response.aread()
+            obj = response.json()
         choices = obj.get("choices")
         if not choices or choices[0]["finish_reason"] != "stop":
             raise ProviderError("incomplete")

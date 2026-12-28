@@ -83,6 +83,7 @@ function resetChat() {
 }
 function changeAccount(session) {
   epoch++;
+  photoCache.clear();
   window.dispatchEvent(new Event("accountchange"));
   $("#receiptOpen").hidden = !session;
   $("#resume").hidden = true;
@@ -111,7 +112,7 @@ function changeAccount(session) {
   $("#account").textContent = auth ? "로그아웃" : "로그인";
   render();
 }
-async function request(path, body, token) {
+async function request(path, body, token, onDelta) {
   const r = await fetch(path, {
     method: body ? "POST" : "GET",
     headers: {
@@ -137,19 +138,46 @@ async function request(path, body, token) {
     );
   if (r.status === 204) return;
   if (path != "/chat") return r.json();
-  const lines = (await r.text()).replaceAll("\r", "").split("\n\n");
-  const event = lines.find((s) => s.startsWith("event: component\n"));
-  if (!event) throw Error("답변을 만들지 못했어요. 다시 질문해 주세요.");
-  return JSON.parse(event.split("\ndata: ")[1]);
+  return readChat(r, onDelta);
 }
-async function api(path, body) {
+async function readChat(response, onDelta) {
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "", received = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const events = (pending + value).split(/\r?\n\r?\n/);
+      pending = events.pop();
+      for (const block of events) {
+        const [event, line] = block.split(/\r?\n/);
+        if (!line?.startsWith("data: ")) continue;
+        const data = JSON.parse(line.slice(6));
+        if (event === "event: text_delta" && data.text) {
+          received = true;
+          await onDelta?.(data.text);
+        } else if (event === "event: component") {
+          if (!received && data.type !== "confirmation")
+            await onDelta?.(data.message);
+          return data;
+        } else if (event === "event: error") {
+          throw Error("답변을 만들지 못했어요. 다시 질문해 주세요.");
+        }
+      }
+    }
+    throw Error("답변이 끊겼어요. 다시 질문해 주세요.");
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+async function api(path, body, onDelta) {
   const id = epoch;
   if (!auth) throw Error("로그인이 필요합니다.");
   try {
     let data;
     const token = auth.access_token;
     try {
-      data = await request(path, body, token);
+      data = await request(path, body, token, onDelta);
     } catch (e) {
       if (id !== epoch || e.status !== 401) throw e;
       if (token === auth.access_token) {
@@ -164,7 +192,7 @@ async function api(path, body) {
           });
         auth = renewed;
       }
-      data = await request(path, body, auth.access_token);
+      data = await request(path, body, auth.access_token, onDelta);
     }
     if (id === epoch) return data;
   } catch (e) {
@@ -248,6 +276,36 @@ function row(title, info, value, picture) {
   r.append(d, el("b", value));
   return r;
 }
+const photoCache = new Map();
+async function fillPhotos(rows) {
+  const id = epoch;
+  const missing = [...rows.keys()].filter(name => !photoCache.has(name));
+  for (let start = 0; start < missing.length; start += 50) {
+    const names = missing.slice(start, start + 50);
+    const batch = api("/food/photos", { names }).catch(() => null);
+    for (const name of names) photoCache.set(name, batch);
+  }
+  for (const [name, entries] of rows) {
+    const batch = await photoCache.get(name);
+    if (id !== epoch) return;
+    if (!batch) photoCache.delete(name);
+    if (!batch || !Object.hasOwn(batch, name)) continue;
+    const photo = batch[name];
+    for (const entry of entries) {
+      if (!entry.isConnected) continue;
+      const image = el("img");
+      image.alt = "";
+      image.referrerPolicy = "no-referrer";
+      image.onload = () => {
+        entry.querySelector(".placeholder")?.replaceWith(image);
+        const credit = el("small");
+        link(credit, "사진 · " + photo.credit, photo.source);
+        entry.querySelector("div").append(credit);
+      };
+      image.src = photo.url;
+    }
+  }
+}
 function show(data) {
   $("#resume").hidden = !data.pending;
   $("#resume").dataset.key = data.pending || "";
@@ -256,6 +314,7 @@ function show(data) {
   );
   const items = $("#items");
   items.replaceChildren();
+  const rows = new Map();
   for (const x of stock.slice(0, current === "home" ? 4 : undefined)) {
     const hint = x.check_date
       ? (x.expiry_type === "check"
@@ -272,7 +331,12 @@ function show(data) {
     );
     if (auth && x.id && x.revision) bindStock(entry, x);
     items.append(entry);
+    if (auth && entry.querySelector(".placeholder")) {
+      if (!rows.has(x.name)) rows.set(x.name, []);
+      rows.get(x.name).push(entry);
+    }
   }
+  void fillPhotos(rows);
   if (!stock.length) items.append(el("p", "표시할 재료가 없어요."));
   $("#left").textContent =
     data.remaining == null ? "예산 미설정" : won(data.remaining);
@@ -444,12 +508,34 @@ async function send(text, command) {
   $("#question").value = "";
   bubble(text, true);
   const b = bubble("토리가 답변을 준비하고 있어요…");
+  let started = false;
+  const segmenter = Intl.Segmenter && new Intl.Segmenter("ko");
+  async function reveal(text) {
+    const letters = segmenter
+      ? Array.from(segmenter.segment(text), x => x.segment)
+      : Array.from(text);
+    const step = Math.max(1, Math.ceil(letters.length / 70));
+    const log = $("#messages");
+    for (let i = 0; i < letters.length; i += step) {
+      if (epoch !== id || !b.isConnected) return;
+      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+      if (!started) b.textContent = "";
+      started = true;
+      if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        b.textContent += letters.slice(i).join("");
+        return;
+      }
+      b.textContent += letters.slice(i, i + step).join("");
+      if (follow) log.scrollTop = log.scrollHeight;
+      await new Promise(resolve => setTimeout(resolve, 14));
+    }
+  }
   try {
     const c = await api("/chat", {
       request_id: crypto.randomUUID(),
       history: historyRows,
       ...(command ? { action: command } : { message: text }),
-    });
+    }, reveal);
     if (c) answer(c, text, b);
   } catch (e) {
     b.textContent = e.message;

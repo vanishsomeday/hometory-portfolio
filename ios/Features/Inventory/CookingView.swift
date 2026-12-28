@@ -42,7 +42,7 @@ struct CookingView: View {
               Button("질문") { Task { await ask() } }.disabled(
                 waiting || question.isEmpty || speech.phase != .idle)
             }.padding().raised()
-            if waiting { ProgressView() }
+            if waiting && answer.isEmpty { ProgressView() }
             if let issue = speech.issue { Text(issue) }
           }
         }
@@ -65,7 +65,11 @@ struct CookingView: View {
     waiting = true
     defer { waiting = false }
     do {
-      answer = try await model.cookingAnswer(recipe, step: step, question: question)
+      answer = ""
+      let final = try await model.cookingAnswer(recipe, step: step, question: question) {
+        answer += $0
+      }
+      answer = final
       question = ""
     } catch { answer = error.localizedDescription }
   }
