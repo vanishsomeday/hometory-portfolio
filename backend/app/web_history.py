@@ -26,9 +26,26 @@ class Turn(food.Contract):
     selected: str | None
 
 
+class Thread(food.Contract):
+    thread: UUID
+    title: str
+
+
+@router.get("/threads")
+async def threads(ctx=Depends(session.current)) -> list[Thread]:
+    return await food.rpc(ctx[1], "web_threads")
+
+
 @router.get("")
-async def recent(ctx=Depends(session.current)):
-    rows = await food.rpc(ctx[1], "web_turns")
+async def recent(
+    thread: UUID | None = None, before: UUID | None = None, ctx=Depends(session.current)
+):
+    params = {}
+    if thread:
+        params["p_thread"] = str(thread)
+    if before:
+        params["p_before"] = str(before)
+    rows = await food.rpc(ctx[1], "web_turns", params)
     turns = []
     for row in reversed(rows):
         try:
@@ -36,7 +53,10 @@ async def recent(ctx=Depends(session.current)):
         except ValidationError:
             # One obsolete card must not hide other conversations.
             continue
-    return turns
+    return {
+        "turns": turns,
+        "before": rows[-1]["request_id"] if len(rows) == 100 else None,
+    }
 
 
 @router.post("/choice")

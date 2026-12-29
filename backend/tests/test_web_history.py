@@ -19,7 +19,10 @@ def test_history_requires_sign_in_and_uses_authenticated_client(monkeypatch):
     async def rpc(client, name, body=None):
         assert client is ctx[1]
         calls.append(name)
+        if name == "web_threads":
+            return [dict(thread=str(thread), title="첫 대화")]
         if name == "web_turns":
+            assert body == {"p_thread": str(thread), "p_before": str(req)}
             return [
                 dict(
                     thread=str(thread),
@@ -59,9 +62,11 @@ def test_history_requires_sign_in_and_uses_authenticated_client(monkeypatch):
             )
             assert res.status_code == 200 and "event: completed" in res.text
             assert calls == ["save_web_turn"]
-            rows = await c.get("/web/history")
+            rooms = await c.get("/web/history/threads")
+            assert rooms.json() == [dict(thread=str(thread), title="첫 대화")]
+            rows = await c.get(f"/web/history?thread={thread}&before={req}")
             assert rows.headers["cache-control"] == "no-store"
-            assert [r["question"] for r in rows.json()] == ["처음", "나중"]
+            assert [r["question"] for r in rows.json()["turns"]] == ["처음", "나중"]
             choice = dict(thread=str(thread), request_id=str(req), selected="메뉴")
             assert (await c.post("/web/history/choice", json=choice)).status_code == 200
             assert (

@@ -89,6 +89,16 @@ def test_grounded_facts():
     assert not memory.command("두부 지워줘")
 
 
+def test_cooking_keeps_appliance_context_separate_from_messages():
+    facts = [
+        fact("냉장고", "있음", "냉장고가 있어"),
+        fact("오븐", "없음", "오븐은 없어"),
+        fact("건조기", "없음", "건조기도 없어"),
+    ]
+    stored = memory.changes("냉장고가 있어. 오븐은 없어. 건조기도 없어.", facts)
+    assert memory.cooking(memory.project(stored)) == {"냉장고": "있음", "오븐": "없음"}
+
+
 def test_chat_profile_lifecycle(monkeypatch):
     ids = {k: str(uuid4()) for k in ["a", "b"]}
     jobs = {}

@@ -5,7 +5,6 @@ const household = (() => {
     body = $("#panelContent");
   let key,
     profile,
-    journal = [],
     saving = false;
   const notice = (text) => ($("#panelNotice").textContent = text);
   function open(title, icon) {
@@ -122,7 +121,6 @@ const household = (() => {
     nav.classList.toggle("sortable", !session);
     key = profile = null;
     applyMenu();
-    journal = [];
     closeOverlay();
     panel.close();
     body.replaceChildren();
@@ -228,12 +226,6 @@ const household = (() => {
       ].join("\n"),
     };
   }
-  function record(card, text) {
-    journal.push(journalEntry(card, text));
-  }
-  function restoreJournal(rows) {
-    journal = [...rows.map(row => journalEntry(row.card, row.question)), ...journal];
-  }
   function historyView(filter = "전체") {
     closeOverlay();
     if (!requireUser()) return;
@@ -250,22 +242,43 @@ const household = (() => {
       tabs,
       el(
         "small",
-        "이 계정으로 웹에서 나눈 최근 대화 100개 문답을 불러옵니다.",
+        "최근 대화방 100개를 저장해요. 100개를 넘으면 마지막 대화가 가장 오래된 방부터 삭제돼요. 냉장노트와 대화 기억은 유지돼요.",
       ),
     );
-    const entries = journal.filter(
-      (x) => filter === "전체" || x.category === filter,
-    );
-    if (!entries.length)
-      body.append(el("p", "아직 이 주제로 나눈 이야기가 없어요."));
-    for (const item of entries.reverse()) {
-      const details = el("details");
-      details.append(
-        el("summary", item.category + " · " + item.question),
-        el("p", item.answer),
-      );
-      body.append(details);
+    const list = el("div");
+    const more = action("이전 문답 더 보기", load);
+    body.append(list, more);
+    let before;
+    const id = epoch;
+    async function load() {
+      more.disabled = true;
+      more.textContent = "불러오는 중…";
+      try {
+        do {
+          const page = await api("/web/history" + (before ? "?before=" + before : ""));
+          if (id !== epoch || !list.isConnected || !panel.open) return;
+          before = page.before;
+          for (const row of page.turns.reverse()) {
+            const item = journalEntry(row.card, row.question);
+            if (filter !== "전체" && item.category !== filter) continue;
+            const details = el("details");
+            details.append(
+              el("summary", item.category + " · " + item.question),
+              el("p", item.answer),
+            );
+            list.append(details);
+          }
+        } while (before && !list.children.length);
+        if (!list.children.length) list.append(el("p", "아직 이 주제로 나눈 이야기가 없어요."));
+        more.hidden = !before;
+        more.textContent = "이전 문답 더 보기";
+      } catch {
+        more.textContent = "대화를 다시 불러오기";
+      } finally {
+        more.disabled = false;
+      }
     }
+    load();
   }
   async function commit(form, path, payload, finished) {
     if (saving) return;
@@ -651,5 +664,5 @@ const household = (() => {
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
   }
-  return { closeOverlay, connect, editBudget, editExpense, expenseRow, record, restoreJournal, stockReview };
+  return { closeOverlay, connect, editBudget, editExpense, expenseRow, stockReview };
 })();

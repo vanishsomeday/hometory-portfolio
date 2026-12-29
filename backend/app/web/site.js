@@ -78,7 +78,7 @@ function requireUser() {
   return false;
 }
 const threads = [];
-let activeThread, threadKey;
+let activeThread, threadKey, opening;
 function rememberThread() {
   if (!threadKey) return;
   try { sessionStorage.setItem(threadKey, activeThread?.id || ""); } catch {}
@@ -88,11 +88,11 @@ async function loadHistory(account, id) {
   threadKey = "hometory.thread." + account;
   const key = threadKey;
   try {
-    const rows = await api("/web/history");
+    const rows = await api("/web/history/threads");
     if (id !== epoch || key !== threadKey) return;
     let selected;
     try { selected = sessionStorage.getItem(key); } catch {}
-    restoreThreads(rows, selected, id);
+    await restoreThreads(rows, selected, id);
     if (activeThread) rememberThread();
   } catch {
     if (id === epoch) $("#alert").textContent = "이전 대화를 불러오지 못했어요. 잠시 후 새로고침해 주세요.";
@@ -106,18 +106,51 @@ async function saveChoice(request_id, selected) {
     if (id === epoch) $("#alert").textContent = "선택한 항목을 저장하지 못했어요.";
   }
 }
-function openThread(thread) {
-  if (busy || activeThread === thread) return;
+async function openThread(thread, automatic = false) {
+  if (busy) return;
+  opening = thread;
+  if (activeThread === thread) return;
+  const id = epoch;
+  let saved;
+  if (thread.archived) {
+    const pages = [];
+    let before;
+    try {
+      do {
+        const params = new URLSearchParams({ thread: thread.id });
+        if (before) params.set("before", before);
+        const page = await api("/web/history?" + params);
+        if (id !== epoch || opening !== thread || busy || (automatic && $("#question").value)) return;
+        pages.push(page.turns);
+        before = page.before;
+      } while (before);
+      saved = pages.reverse().flat();
+      if (!saved.length) throw Error("empty history");
+    } catch {
+      if (id === epoch && opening === thread)
+        $("#alert").textContent = "이 대화를 불러오지 못했어요. 새로고침해 주세요.";
+      return;
+    }
+  }
   resetChat();
   activeThread = thread;
-  if (thread.saved) {
+  if (saved) {
     // Build only the selected conversation. Never replay a write or a model call.
-    for (const row of thread.saved) {
+    const log = $("#messages");
+    const content = document.createDocumentFragment();
+    for (const row of saved) {
       showChoices();
-      bubble(row.question, true);
-      answer(row.card, row.question, bubble(""), row);
+      const question = el("article", row.question);
+      question.className = "mine";
+      const reply = el("article");
+      content.append(question, reply);
+      answer(row.card, row.question, reply, row);
     }
-    delete thread.saved;
+    delete thread.archived;
+    log.append(content);
+    log.hidden = false;
+    $("#welcome").hidden = true;
+    log.scrollTop = log.scrollHeight;
   } else {
     historyRows = thread.history;
     $("#messages").append(thread.content);
@@ -127,25 +160,17 @@ function openThread(thread) {
   }
   showRecent();
 }
-function restoreThreads(rows, selected, id) {
+async function restoreThreads(rows, selected, id) {
   if (id !== epoch || !auth) return;
-  const byId = new Map();
-  for (const row of rows) {
-    const thread = byId.get(row.thread) || {
-      id: row.thread, title: row.title || row.question, saved: [],
-      content: document.createDocumentFragment(),
-    };
-    byId.delete(row.thread);
-    byId.set(row.thread, thread);
-    thread.saved.push(row);
-  }
   const existing = new Set(threads.map(t => t.id));
-  const restored = [...byId.values()].filter(t => !existing.has(t.id)).reverse();
+  const restored = rows.filter(row => !existing.has(row.thread)).map(row => ({
+    id: row.thread, title: row.title, archived: true,
+    content: document.createDocumentFragment(),
+  }));
   threads.push(...restored);
-  household.restoreJournal(rows.filter(r => !existing.has(r.thread)));
-  const target = selected === "" ? null : restored.find(t => t.id === selected) || restored[0];
-  if (target && !activeThread && !busy && !$("#question").value) openThread(target);
   showRecent();
+  const target = selected === "" ? null : restored.find(t => t.id === selected) || restored[0];
+  if (target && !activeThread && !busy && !$("#question").value) await openThread(target, true);
 }
 function showRecent() {
   $("#newChat").disabled = $("#reset").disabled = busy;
@@ -155,10 +180,12 @@ function showRecent() {
   }
   $("#recent").hidden = !threads.length;
   $("#recent div").replaceChildren(...threads.map((thread) => {
-    const button = action(thread.title, () => {
+    const button = action(thread.title, async () => {
       if (busy) return;
       household.closeOverlay();
-      openThread(thread);
+      const id = epoch;
+      await openThread(thread);
+      if (id !== epoch || activeThread !== thread) return;
       rememberThread();
       location.hash = "home";
       showRecent();
@@ -170,6 +197,7 @@ function showRecent() {
   }));
 }
 function resetChat() {
+  opening = null;
   if (activeThread) {
     activeThread.content.append(...$("#messages").childNodes);
     activeThread.history = historyRows;
@@ -689,7 +717,6 @@ function answer(card, text, b, restored = null, requestId = restored?.request_id
   };
   historyRows = [...historyRows, turn].slice(-8);
   b.textContent = card.message;
-  if (!restored) household.record(card, text);
   if (restored && (card.type === "confirmation" || card.type === "receipt")) {
     b.append(el("p", "이전 요청입니다. 저장 여부는 냉장노트와 살림지갑에서 확인해 주세요."));
     return;
@@ -813,6 +840,7 @@ async function send(text, command, retry) {
   } else {
     threads.splice(threads.indexOf(activeThread), 1);
   }
+  opening = null;
   threads.unshift(activeThread);
   rememberThread();
   showChoices();
@@ -871,6 +899,7 @@ async function send(text, command, retry) {
       answer(c, text, b, null, requestId);
       if (c.history_saved === false)
         b.append(el("small", "이 답변을 대화 기록에 저장하지 못했어요."));
+      else threads.splice(100);
       if (follow) log.scrollTop = log.scrollHeight;
     }
   } catch (e) {

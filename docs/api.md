@@ -18,7 +18,7 @@
 
 SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 식사 선택 버튼은 cook, clear_fridge다. 냉장노트의 clear_fridge는 기한을 고려해 보유 재료를 조회하고 추천한다. /food의 stock은 revision, purchased_at, opened_at, expiry_date와 날짜 계산이 가능한 경우 check_date, estimated, days_left를 포함한다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 명확한 메뉴 요청은 cook으로 진행한다. ‘배고파’처럼 모호한 경우 meal_selection에서 cook과 clear_fridge를 제시한다. cook과 clear_fridge는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
 
-모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. jobs에는 요청 해시와 작업 결과를 보관한다. 웹 대화 원문과 답변은 아래 별도 계정 기록에 저장한다. 응답 보존 기간은 추가 결정이 필요하다.
+모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. jobs에는 요청 해시와 작업 결과를 보관한다. 웹 대화 원문과 답변은 아래 별도 계정 기록에 저장한다. 대화방 정리 시 연결된 웹 채팅 작업의 응답 본문도 비우고 요청 해시와 사용량 기록은 남긴다.
 
 ## 비용과 권한
 
@@ -92,7 +92,9 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 
 `20261229140958_web_conversation_history.sql`은 기존 conversations와 messages를 사용한다. 웹이 POST /chat에 X-Conversation-Id(UUID)를 보내면 완료된 단축 명령과 모델 응답을 사용자 질문·답변 쌍으로 저장한다. 메시지 ID에 요청 ID를 사용해 중복을 방지한다. 저장에 실패해도 답변은 반환하고 component에 history_saved=false를 표시한다. 헤더가 없는 클라이언트에는 적용하지 않는다.
 
-인증된 GET /web/history는 현재 계정의 최근 웹 문답 최대 100건을 시간순으로 돌려준다. 100건은 조회 한도이며 보관 기간은 정해져 있지 않다. POST /web/history/choice는 thread, request_id, selected를 받아 해당 답변이 제공한 선택지만 갱신한다. 브라우저는 대화 원문을 탭 저장소에 쓰지 않고 계정별로 선택한 대화 ID만 기억한다. 재고·지출 확인 카드는 다시 실행하지 않는다. 실제 모델에 전달하는 문맥은 최근 최대 8문답이다.
+인증된 GET /web/history/threads는 현재 계정의 웹 대화방을 마지막 문답 순으로 최대 100개 반환한다. 저장 시 계정별로 직렬화하며 100개를 넘긴 가장 오래된 웹 대화방부터 정리한다. 방을 열어 보기만 해서는 순서가 바뀌지 않는다. 계정의 생활 기억과 냉장노트는 유지된다.
+
+GET /web/history는 thread가 있으면 한 방, 생략하면 전체 토리로그에서 문답을 최대 100개씩 읽는다. 각 페이지의 turns는 시간순이며 before가 있으면 이를 다음 요청의 before에 넘긴다. 방을 복원할 때는 이전 페이지를 모두 이어 붙인다. POST /web/history/choice는 thread, request_id, selected를 받아 해당 답변이 제공한 선택지만 갱신한다. 브라우저는 대화 원문을 탭 저장소에 쓰지 않고 계정별로 선택한 대화 ID만 기억한다. 재고·지출 확인 카드는 다시 실행하지 않는다. 실제 모델에 전달하는 문맥은 최근 최대 8문답이다.
 
 ## 생활 기능 추가 경로
 
