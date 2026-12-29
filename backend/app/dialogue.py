@@ -47,6 +47,15 @@ class Ledger(Contract):
     request: spending.LedgerRequest
 
 
+def selected_title(turn):
+    # Both clients can append ingredient quantities after the selected title.
+    selected = turn.selected or ""
+    return next(
+        (s for s in turn.choices if selected == s or selected.startswith(s + " · ")),
+        selected.partition(" · ")[0],
+    )
+
+
 class Dish(Contract):
     """Identify the requested dish before looking at the household inventory."""
 
@@ -60,7 +69,7 @@ class Dish(Contract):
         mentions = [body.message]
         for i, turn in enumerate(body.history):
             if i in indices and turn.kind == "recipe":
-                mentions.extend([turn.question, turn.selected])
+                mentions.extend([turn.question, selected_title(turn)])
         return any(name in normalized(text) for text in mentions)
 
 
@@ -386,7 +395,7 @@ def meal_context(body, action):
     state = dict(
         method=action.tool,
         requests=[t.question for t in turns],
-        selected=[t.selected for t in turns if t.selected],
+        selected=[selected_title(t) for t in turns if t.selected],
         constraints=next((t.constraints for t in reversed(turns) if t.constraints), []),
         excluded=excluded,
         request=action.request,

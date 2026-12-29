@@ -307,14 +307,18 @@ async def render(body, ctx, q, usage, action, profile):
                 recipe_stock.DishResult,
             )
             count_usage(usage, tokens)
-            if not result.recipe:
+            if not result.recipe or result.recipe.unrequested_variation:
                 return recipe_stock.unavailable()
             return recipe_stock.checked(
-                result.recipe, data["stock"], action.dish, data["preferences"], profile
+                result.recipe.to_recipe(),
+                data["stock"],
+                action.dish,
+                data["preferences"],
+                profile,
             )
         if clearing:
             context += (
-                "\n냉장고 털기 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
+                "\n냉장고 털기 모드. 우선 재료가 있다면 그중 하나가 기본 조리법에 자연스럽게 들어가는 요리만 고른다. 나머지 재고를 억지로 추가하지 않는다. 우선 재료: "
                 + json.dumps(priority, ensure_ascii=False)
             )
 
