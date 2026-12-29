@@ -115,6 +115,7 @@ def summary(recipe):
 
 def for_client(recipe, stock):
     rendered = recipe.for_client()
+    rendered["ingredients"] = [i.model_dump() for i in recipe.available + recipe.extra]
     expired = {
         key(item["name"])
         for item in stock
