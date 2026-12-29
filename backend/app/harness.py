@@ -287,6 +287,9 @@ class Ingredient(BaseModel):
         return f"{self.name} {self.amount}"
 
 
+MAX_RECIPE_TITLE = 50
+
+
 class Recipe(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str
@@ -310,7 +313,7 @@ class Recipe(BaseModel):
             not 1 <= self.minutes <= 1440
             or not (self.available or self.extra)
             or any(not field or "\n" in field or len(field) > 140 for field in fields)
-            or len(self.title) > 50
+            or len(self.title) > MAX_RECIPE_TITLE
             or not 2 <= len(self.steps) <= 8
             or len(self.available) + len(self.extra) > 16
         ):
@@ -335,10 +338,12 @@ class Recipe(BaseModel):
         )
 
 
+def title_key(title):
+    return "".join(title.split()).casefold()
+
+
 def distinct(titles):
-    if len(titles) not in (2, 4) or len(
-        {"".join(t.split()).casefold() for t in titles}
-    ) != len(titles):
+    if len(titles) not in (2, 4) or len({title_key(t) for t in titles}) != len(titles):
         raise ProviderError("invalid_options")
 
 
@@ -373,10 +378,27 @@ class MenuRecipe(BaseModel):
         )
 
 
+class RecommendedRecipe(MenuRecipe):
+    common_name: str | None
+
+    def display_title(self, description):
+        name = (self.common_name or "").strip()
+        combined = f"{name}({description})"
+        if (
+            not any(c.isalpha() for c in name)
+            or not combined.isprintable()
+            or any(c in name + description for c in "()（）")
+            or title_key(name) == title_key(description)
+            or len(combined) > MAX_RECIPE_TITLE
+        ):
+            return description
+        return combined
+
+
 class RecipePair(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    first: MenuRecipe
-    second: MenuRecipe
+    first: RecommendedRecipe
+    second: RecommendedRecipe
 
 
 class RecipeMenu(RecipePair):
@@ -388,15 +410,18 @@ class RecipeMenu(RecipePair):
         drafts = [self.first, self.second]
         if self.more:
             drafts.extend([self.more.first, self.more.second])
-        names = stock_names(stock)
-        recipes = [
-            classify(draft.to_recipe(), names)
-            for draft in drafts
-            if not draft.unrequested_variation
-        ]
-        if len(recipes) < 2:
+        drafts = [d for d in drafts if not d.unrequested_variation]
+        if len(drafts) < 2:
             return unavailable()
-        return recipe_choices(recipes if len(recipes) == 4 else recipes[:2])
+        if len(drafts) == 3:
+            drafts = drafts[:2]
+        names = stock_names(stock)
+        recipes = [classify(d.to_recipe(), names) for d in drafts]
+        # Alternate names must not hide duplicate dishes.
+        distinct([r.title for r in recipes])
+        for draft, recipe in zip(drafts, recipes, strict=True):
+            recipe.title = draft.display_title(recipe.title)
+        return recipe_choices(recipes)
 
 
 class Alternative(BaseModel):
@@ -514,7 +539,8 @@ RECIPE_SYSTEM = (
     MENU_SYSTEM
     + """
 stock은 메뉴를 고를 때만 참고한다. 먼저 평소 먹는 방식 그대로 만들 수 있고 새로 살 재료가 적은 요리를 고른다. 재료가 맞지 않으면 요리를 바꾼다. 재고를 다 쓰거나 모든 후보에 같은 식재료를 끼워 넣지 않는다.
-title은 한국 식당 메뉴판에서 통용되는 자연스러운 음식명이다. 재고명이나 시판 제품명을 이어 붙이지 않는다. 포장 형태, 보관 상태, 브랜드는 제목에서 빼고 재료와 조리법에만 쓴다."""
+title에는 주재료와 조리법이 드러나는 짧고 자연스러운 한국어 메뉴명을 쓴다. 재고명이나 시판 제품명을 이어 붙이지 않는다. 포장 형태, 보관 상태, 브랜드는 제목에서 빼고 재료와 조리법에만 쓴다.
+재료와 조리법에 정확히 맞는 별도의 통용 요리명이 있으면 common_name에 적는다. 외국 요리명은 국내에서 통용되는 한글 표기를 쓴다. 이름이 확실하지 않거나 title과 같거나 요청한 변형에 맞지 않으면 null이다. 이름을 지어내지 않는다. 두 필드에 괄호나 서로의 내용을 반복하지 않는다. 서버가 통용명(한국어 설명)으로 표시한다."""
     + RECIPE_RULES
 )
 

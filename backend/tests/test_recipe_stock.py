@@ -16,6 +16,7 @@ def test_menu_excludes_unrequested_variation_and_only_matches_recipe_items():
     def dish(title, names, variation=False):
         return dict(
             title=title,
+            common_name=None,
             minutes=15,
             unrequested_variation=variation,
             ingredients=[dict(name=n, amount="1인분") for n in names],
@@ -63,6 +64,50 @@ def proposal(recipe):
         steps=recipe.steps,
         unrequested_variation=False,
     )
+
+
+def test_recommended_names_survive_selection_and_keep_stock_classification():
+    def suggestion(title, name, core):
+        draft = proposal(sample(title, [core], ["계란", "밥"]))
+        return dict(**draft.model_dump(), common_name=name)
+
+    first = suggestion("소고기 계란덮밥", "타닌동", "소고기")
+    second = suggestion("닭고기 계란덮밥", "오야코동", "닭고기")
+    menu = harness.RecipeMenu(first=first, second=second, more=None)
+    card = menu.as_card([lot("계란")])
+    options = card.data["options"]
+    labels = [o["label"] for o in options]
+    assert labels == ["타닌동(소고기 계란덮밥)", "오야코동(닭고기 계란덮밥)"]
+    assert [o["recipe"]["title"] for o in options] == labels
+    assert options[0]["recipe"]["available"] == ["계란 2개"]
+    assert options[0]["recipe"]["extra"] == ["소고기 1개", "밥 2개"]
+    turn = harness.PriorTurn(
+        question="메뉴 추천",
+        answer=card.message,
+        kind="recipe",
+        choices=labels,
+        selected=labels[0] + " · 계란 2개",
+    )
+    assert dialogue.selected_title(turn) == labels[0]
+    assert (
+        "common_name"
+        not in recipe_stock.DishResult.model_json_schema()["$defs"]["MenuRecipe"][
+            "properties"
+        ]
+    )
+    with pytest.raises(harness.ProviderError):
+        harness.RecipeMenu(
+            first=first, second=second | {"title": "소고기계란덮밥"}, more=None
+        ).as_card([])
+
+
+@pytest.mark.parametrize(
+    "name", [None, "  ", "123", " 계란 밥 ", "별칭(설명)", "이\n름", "가" * 46]
+)
+def test_unusable_common_name_keeps_plain_title(name):
+    draft = proposal(sample("계란밥", ["밥"], ["계란"]))
+    item = harness.RecommendedRecipe(**draft.model_dump(), common_name=name)
+    assert item.display_title(item.title) == "계란밥"
 
 
 @pytest.mark.parametrize(

@@ -192,6 +192,7 @@ def test_recipe_contract(monkeypatch):
     )
     draft = dict(
         title=recipe["title"],
+        common_name=None,
         minutes=recipe["minutes"],
         ingredients=recipe["available"],
         steps=recipe["steps"],
@@ -206,7 +207,10 @@ def test_recipe_contract(monkeypatch):
         shape = body["response_format"]["json_schema"]
         assert shape["strict"] and not shape["schema"]["additionalProperties"]
         assert set(shape["schema"]["required"]) == {"first", "second", "more"}
-        fields = shape["schema"]["$defs"]["MenuRecipe"]["properties"]
+        suggestion = shape["schema"]["$defs"]["RecommendedRecipe"]
+        fields = suggestion["properties"]
+        assert set(suggestion["required"]) == set(fields)
+        assert {t["type"] for t in fields["common_name"]["anyOf"]} == {"string", "null"}
         assert "ingredients" in fields and not {"available", "extra"} & fields.keys()
         return httpx.Response(
             200,
