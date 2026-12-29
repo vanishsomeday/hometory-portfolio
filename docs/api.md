@@ -115,6 +115,8 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 
 ### 가계·생활 질문
 
+재료의 섭취 가능 여부를 묻는 /chat 요청은 food_home의 남은 구매분에서 냉장노트와 동일한 check_date와 days_left를 읽어 guide로 반환한다. 구매일 오름차순으로 정렬한 뒤 처음 5건을 보여 준다. 같은 날은 등록이 오래된 순서이며 구매일 미상은 뒤에 둔다. 개봉일과 기한은 상태 표시용이다. 웹 구매분 목록과 사용량 확인안도 같은 순서로 구성한다. 확인일과 추정일은 실제 섭취 가능 여부를 보장하지 않는다.
+
 인증된 /chat에서 영수증과 지출 초안은 receipt, 주간 식재료 기한 조회는 checklist로 반환한다. data.expense가 있으면 day, name, amount, food로 초안을 만들고 stock=false로 시작한다. 저장은 확인 후 기존 /receipts/confirm만 사용한다. data.lookup은 week이며 주간 구간은 한국 시간 start와 end를 포함한다. 개인 일정은 조회하지 않는다. 생활 안내·지출 합계 등 서버에서 계산한 결과는 component로 전달한다.
 
 

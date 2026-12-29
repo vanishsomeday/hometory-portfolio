@@ -577,6 +577,9 @@ function action(label, fn) {
   a.onclick = fn;
   return a;
 }
+function nearBottom(log) {
+  return log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+}
 function bubble(text, mine = false) {
   $("#welcome").hidden = true;
   const log = $("#messages");
@@ -679,7 +682,6 @@ function answer(card, text, b) {
       }),
     );
   b.append(detail);
-  $("#messages").scrollTop = $("#messages").scrollHeight;
 }
 async function send(text, command, retry) {
   if (!text || busy) return;
@@ -720,7 +722,7 @@ async function send(text, command, retry) {
     const step = Math.max(1, Math.ceil(letters.length / 70));
     for (let i = 0; i < letters.length; i += step) {
       if (epoch !== id || !b.isConnected) return;
-      const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
+      const follow = nearBottom(log);
       if (!started) b.textContent = "";
       started = true;
       if (
@@ -728,6 +730,7 @@ async function send(text, command, retry) {
         matchMedia("(prefers-reduced-motion: reduce)").matches
       ) {
         b.textContent += letters.slice(i).join("");
+        if (follow) log.scrollTop = log.scrollHeight;
         return;
       }
       b.textContent += letters.slice(i, i + step).join("");
@@ -745,11 +748,18 @@ async function send(text, command, retry) {
       },
       reveal,
     );
-    if (c) answer(c, text, b);
+    if (c) {
+      const follow = nearBottom(log);
+      answer(c, text, b);
+      if (follow) log.scrollTop = log.scrollHeight;
+    }
   } catch (e) {
+    const follow = nearBottom(log);
     b.textContent = e.message;
-    if (id === epoch && b.isConnected)
+    if (id === epoch && b.isConnected) {
       b.append(action("다시 보내기", () => send(text, command, b)));
+      if (follow) log.scrollTop = log.scrollHeight;
+    }
   } finally {
     if (id === epoch) {
       busy = false;
@@ -765,8 +775,11 @@ $("#ask").onsubmit = (e) => {
 };
 function resizeQuestion() {
   const field = $("#question");
+  const log = $("#messages");
+  const follow = !log.hidden && nearBottom(log);
   field.style.height = "auto";
   field.style.height = field.scrollHeight + "px";
+  if (follow) log.scrollTop = log.scrollHeight;
 }
 $("#question").oninput = resizeQuestion;
 $("#question").onkeydown = (e) => {

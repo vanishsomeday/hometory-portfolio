@@ -502,7 +502,7 @@ const household = (() => {
           if (form.isConnected) notice(error.message);
           return;
         }
-        form.append(el("p", "같은 단위의 재료는 확인일이 가까운 구매분부터 사용해요."));
+        form.append(el("p", "같은 단위의 재료는 먼저 구매한 순서대로 차감해요."));
       }
       const lines = changes.map((x) => {
         const fieldset = el("fieldset");

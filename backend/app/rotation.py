@@ -3,7 +3,9 @@
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-# Lower ends of FoodSafety.gov cold-storage intervals at <=4 C.
+from .food_units import plain_name
+
+# Same conservative reminders as the web and iOS receipt forms. Never a label.
 COLD_DAYS = {
     "계란": 21,
     "달걀": 21,
@@ -11,9 +13,15 @@ COLD_DAYS = {
     "생달걀": 21,
     "생닭": 1,
     "생닭고기": 1,
-    "다진 쇠고기": 1,
-    "다진 소고기": 1,
-    "다진 돼지고기": 1,
+    "다진쇠고기": 1,
+    "다진소고기": 1,
+    "다진돼지고기": 1,
+    "닭가슴살": 1,
+    "소고기": 3,
+    "돼지고기": 3,
+    "삶은계란": 7,
+    "삶은달걀": 7,
+    "두부": 3,
 }
 
 
@@ -26,13 +34,16 @@ def dated(item, day):
     start = item.get("purchased_at")
     opened = item.get("opened_at")
     estimate = None
-    if item.get("location") in ("냉장고", "냉장", "냉장실"):
-        days = COLD_DAYS.get(item["name"])
-        if days and start and not opened and not label:
+    if (item.get("location") or "").strip() in ("냉장고", "냉장", "냉장실"):
+        name = plain_name(item["name"])
+        days = COLD_DAYS.get(name)
+        # Manual stock additions use the registration date as purchased_at.
+        # Opening must never push an earlier reminder or package date back.
+        if days and start and not label:
             estimate = date.fromisoformat(start) + timedelta(days=days)
-        # OSU Extension: opened plain tofu, refrigerated in clean fresh water.
-        if item["name"] == "두부" and opened:
-            estimate = date.fromisoformat(opened) + timedelta(days=3)
+        if name == "두부" and opened:
+            after_open = date.fromisoformat(opened) + timedelta(days=days)
+            estimate = min(estimate, after_open) if estimate else after_open
     dates = [d for d in (date.fromisoformat(label) if label else None, estimate) if d]
     if not dates:
         return item

@@ -16,8 +16,8 @@ function pantryGroups(stock) {
     group.amount += Math.round(item.quantity * 1000);
   }
   for (const group of groups.values()) {
-    group.lots.sort((a, b) =>
-      (a.check_date || "9999").localeCompare(b.check_date || "9999") ||
+    // food_home sends recent registrations first. Keep same-day lots FIFO too.
+    group.lots.reverse().sort((a, b) =>
       (a.purchased_at || "9999").localeCompare(b.purchased_at || "9999"));
   }
   return [...groups.values()];
