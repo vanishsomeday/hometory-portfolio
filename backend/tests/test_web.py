@@ -21,6 +21,15 @@ def test_web_routes(monkeypatch):
             )
             assert 'id="calendar"' in index.text and 'href="#calendar"' in index.text
             assert "data-ask" not in index.text and 'id="clearFridge"' in index.text
+            assert index.text.count('aria-controls="drawer"') == 1
+            assert '<div class="columns" hidden>' in index.text
+            drawer = index.text.split('<dialog id="drawer"', 1)[1].split(
+                "</dialog>", 1
+            )[0]
+            for route in ("home", "today", "fridge", "money", "calendar"):
+                assert f'href="#{route}"' in drawer
+            for action in ("journalMenu", "helpOpen", "settingsOpen", "drawerAccount"):
+                assert f'id="{action}"' in drawer
             assert "#walk" not in index.text and "walk.js" not in index.text
             assert (await c.post("/external/walk")).status_code == 404
             for file in [
@@ -29,6 +38,7 @@ def test_web_routes(monkeypatch):
                 "calendar.js",
                 "house.js",
                 "site.css",
+                "MenuInfo.svg",
                 "HouseMark.png",
                 "Tori.png",
                 "Eggs.png",

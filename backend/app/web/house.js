@@ -9,7 +9,7 @@ const household = (() => {
     saving = false;
   const notice = (text) => ($("#panelNotice").textContent = text);
   function open(title) {
-    drawer.close();
+    closeOverlay();
     $("#panelTitle").textContent = title;
     notice("");
     body.replaceChildren();
@@ -34,12 +34,18 @@ const household = (() => {
     parent.append(wrap);
     return input;
   }
+  function showName() {
+    const name = profile?.name?.trim();
+    $("#nickname").textContent = name || "초보 차곡이";
+    $("#welcome h2").textContent =
+      (name ? name.replace(/님$/, "") + "님, " : "") + "무엇을 도와드릴까요?";
+  }
   function persist(next) {
     if (!key) return false;
     try {
       localStorage.setItem(key, JSON.stringify(next));
       profile = next;
-      $("#nickname").textContent = profile.name || "차곡";
+      showName();
       return true;
     } catch {
       notice(
@@ -51,11 +57,11 @@ const household = (() => {
   async function connect(session) {
     key = profile = null;
     journal = [];
-    drawer.close();
+    closeOverlay();
     panel.close();
     body.replaceChildren();
     $("#drawerAccount span").textContent = session ? "로그아웃" : "로그인";
-    $("#nickname").textContent = "차곡";
+    showName();
     if (!session) return;
     const id = epoch;
     try {
@@ -65,10 +71,10 @@ const household = (() => {
       profile = JSON.parse(localStorage.getItem(key)) || {
         name: "",
       };
-      $("#nickname").textContent = profile.name || "차곡";
+      showName();
       if (
         !profile.seen &&
-        !document.querySelector("dialog[open]") &&
+        !document.querySelector("dialog:modal") &&
         !busy &&
         !$("#question").value &&
         current === "home"
@@ -80,7 +86,8 @@ const household = (() => {
     }
   }
   function intro() {
-    open("처음 안내와 설정");
+    open("처음 안내");
+    if (profile && !profile.seen) persist({ ...profile, seen: true });
     body.append(
       el(
         "p",
@@ -91,29 +98,48 @@ const household = (() => {
         "대화에서 알려 준 음식 취향과 가전은 계정에 저장해 다음 대화에서 AI가 참고해요. ‘기억 보여줘’로 확인하거나 ‘오븐 기억 지워줘’처럼 지울 수 있어요.",
       ),
     );
-    if (!auth) {
-      body.append(
-        action("로그인", () => {
-          panel.close();
-          requireUser();
-        }),
-      );
-      return;
+    body.append(action("설정 열기", settings));
+  }
+  function settings() {
+    open("설정");
+    body.append(action("처음 안내 다시 보기", intro));
+    if (auth && profile) {
+      const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
+      name.required = false;
+      name.placeholder = "이름 또는 별명";
+      name.oninput = () => {
+        if (persist({ ...profile, name: name.value.trim(), seen: true }))
+          notice("이 브라우저에 저장했어요.");
+      };
+      body.append(el("small", "‘님’을 빼고 입력하세요. 이 브라우저에서 계정별로 자동 저장돼요."));
+    } else if (!auth) {
+      body.append(action("로그인", () => { panel.close(); requireUser(); }));
+    } else {
+      notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
     }
-    if (!profile) return notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
-    const name = field(body, "어떻게 불러 드릴까요?", profile.name, "text", 16);
-    name.required = false;
-    const save = () =>
-      persist({ ...profile, name: name.value.trim(), seen: true });
-    body.append(
-      el("small", "이름은 이 브라우저에 계정별로 저장돼요."),
-      action("저장하고 홈으로", () => {
-        if (save()) {
-          panel.close();
-          location.hash = "home";
-        }
-      }),
-    );
+    const status = el("small", "서버 연결 확인 중…");
+    body.append(status);
+    fetch("/health", { cache: "no-store", signal: AbortSignal.timeout(10000) })
+      .then(async (response) => {
+        if (!response.ok || (await response.json()).status !== "ok") throw Error();
+        status.textContent = "서버 연결됨";
+      })
+      .catch(() => { status.textContent = "서버에 연결하지 못했어요."; });
+    if (profile && !profile.seen) persist({ ...profile, seen: true });
+  }
+  function help() {
+    open("고객센터");
+    body.append(el("h3", "자주 묻는 질문"));
+    for (const [question, answer] of [
+      ["음성으로 재료를 추가하려면요?", "홈에서 음성 입력을 누르고 ‘우유 한 팩 샀어’처럼 말하세요. 입력한 문장을 보낸 뒤 품목과 수량을 확인하고 저장하세요."],
+      ["마이크가 작동하지 않아요", "브라우저의 사이트 설정에서 차곡의 마이크 권한을 확인하세요. 음성 인식을 지원하는 브라우저에서만 음성 입력이 보여요."],
+      ["토리로그가 사라지면 재고도 사라지나요?", "웹 토리로그는 이 탭에서만 보여요. 새로고침하거나 로그아웃해도 저장한 재고와 지출은 유지돼요."],
+      ["로그인이나 연결이 안 돼요", "설정에서 서버 연결 상태를 확인하세요. 계정 문제가 계속되면 계정을 발급한 팀 관리자에게 문의하세요."],
+    ]) {
+      const entry = el("details");
+      entry.append(el("summary", question), el("p", answer));
+      body.append(entry);
+    }
   }
   function topic(kind, text) {
     const known = {
@@ -150,11 +176,12 @@ const household = (() => {
       historyRows.length > 1 &&
       /^(그럼|다른|그거|그건|그걸|더알려|다시|계속)/.test(q)
     )
-      return journal.at(-1)?.category || "생활";
+      return activeThread?.category || "생활";
     return "생활";
   }
   function record(card, text) {
     const category = topic(card.type, text);
+    if (activeThread) activeThread.category = category;
     journal.push({
       category,
       question: text,
@@ -165,7 +192,7 @@ const household = (() => {
     });
   }
   function historyView(filter = "전체") {
-    drawer.close();
+    closeOverlay();
     if (!requireUser()) return;
     open("토리로그");
     const tabs = el("div");
@@ -442,28 +469,48 @@ const household = (() => {
     });
     bubble.append(button);
   }
-  $("#openMenu").onclick = () => drawer.showModal();
-  $("#exitDrawer").onclick = () => drawer.close();
+  const wide = matchMedia("(min-width: 800px)");
+  function closeOverlay() {
+    if (drawer.matches(":modal")) drawer.close();
+  }
+  function syncMenu() {
+    $("#openMenu").setAttribute("aria-expanded", String(drawer.open));
+  }
+  function layoutMenu() {
+    if (drawer.open) drawer.close();
+    if (wide.matches) drawer.show();
+    syncMenu();
+  }
+  wide.addEventListener("change", layoutMenu);
+  layoutMenu();
+  $("#openMenu").onclick = () => {
+    if (wide.matches) drawer.show();
+    else drawer.showModal();
+    drawer.scrollTop = 0;
+    syncMenu();
+  };
+  drawer.onclose = syncMenu;
+  $("#exitDrawer").onclick = () => {
+    drawer.close();
+    $("#openMenu").focus();
+  };
   drawer.onclick = (e) => {
-    if (
-      e.target.closest("a") ||
-      e.clientX < drawer.getBoundingClientRect().left
-    )
-      drawer.close();
+    if (e.target.closest("a") ||
+        (e.target === drawer && e.clientX >= drawer.getBoundingClientRect().right))
+      closeOverlay();
   };
   $("#exitPanel").onclick = () => panel.close();
   panel.oncancel = (e) => {
     if (saving) e.preventDefault();
   };
-  $("#introOpen").onclick = intro;
-  $("#journalMenu").onclick = $("#journalOpen").onclick = () => historyView();
-  $("#drawerAccount").onclick = () => {
-    drawer.close();
-    $("#account").click();
-  };
+  $("#settingsOpen").onclick = settings;
+  $("#helpOpen").onclick = help;
+  $("#journalMenu").onclick = () => historyView();
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (Speech) {
-    const mic = action("음성 입력", () => {
+    const mic = $("#mic");
+    mic.hidden = false;
+    mic.onclick = () => {
       if (!requireUser() || busy) return;
       if (active) {
         active.stop();
@@ -477,6 +524,7 @@ const household = (() => {
         const words = e.results[0][0].transcript;
         const field = $("#question");
         field.value = [field.value, words].filter(Boolean).join(" ");
+        resizeQuestion();
         field.focus();
       };
       voice.onerror = () => {
@@ -490,24 +538,25 @@ const household = (() => {
       try {
         active = voice;
         voice.start();
-        mic.textContent = "듣기 중지";
+        mic.setAttribute("aria-pressed", "true");
+        mic.setAttribute("aria-label", "듣기 중지");
       } catch {
         stop();
       }
-    });
+    };
     let active;
     function stop() {
       const old = active;
       active = null;
       old?.abort();
-      mic.textContent = "음성 입력";
+      mic.setAttribute("aria-pressed", "false");
+      mic.setAttribute("aria-label", "음성 입력");
     }
-    mic.type = "button";
     mic.title = "브라우저 음성 인식으로 입력합니다. 확인 후 보내 주세요.";
-    $("#suggest").prepend(mic);
+    $("#reset").addEventListener("click", stop);
     window.addEventListener("accountchange", stop);
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
   }
-  return { connect, expenseRow, record, stockReview };
+  return { closeOverlay, connect, expenseRow, record, stockReview };
 })();

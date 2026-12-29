@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>차곡 · 오늘의 살림</title>
+    <title>차곡 · 토리와 대화</title>
     <link rel="icon" href="/static/HouseMark.png" />
     <link rel="stylesheet" href="/static/site.css" />
     <script src="/static/site.js" defer></script>
@@ -15,67 +15,51 @@
   </head>
   <body>
     <p id="boot" role="status">로그인 확인 중…</p>
-    <aside>
-      <a class="brand" href="#home"
-        ><img src="/static/HouseMark.png" alt="" />차곡</a
-      >
-      <nav aria-label="주요 메뉴"></nav>
-      <div class="sidefoot">AI TEAM 5</div>
-    </aside>
     <main>
       <header>
-        <div>
-          <p id="date"></p>
-          <h1>오늘의 살림</h1>
-        </div>
-        <div class="account">
-          <button id="receiptOpen" hidden>＋ 영수증 등록</button
-          ><small id="mode">예시 데이터</small
-          ><button id="account">로그인</button>
-          <button id="openMenu" aria-label="메뉴 열기" aria-haspopup="dialog">
-            <svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true">
-              <path
-                d="M3 5H23M3 12H23M3 19H23"
-                stroke="currentColor"
-                stroke-width="3.5"
-                stroke-linecap="round"
-              />
-            </svg>
-          </button>
-        </div>
+        <button id="openMenu" aria-label="메뉴 열기" aria-controls="drawer" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13M3 18h18"/></svg>
+        </button>
+        <h1>차곡</h1>
+        <button id="addReceipt" hidden>영수증 등록</button>
+        <small id="mode">예시 데이터</small>
+        <button id="reset" aria-label="새 대화" title="새 대화">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M9 15l1-4 8-8a2.1 2.1 0 0 1 3 3l-8 8z"/>
+          </svg>
+        </button>
       </header>
       <div id="alert" role="status"></div>
       <section id="talk">
         <div id="welcome">
-          <div>
-            <h2>무엇을 도와드릴까요?</h2>
-            <p>취향과 집에 있는 도구를 알려주면 다음 대화에도 참고해요.</p>
-          </div>
-          <img src="/static/Tori.png" alt="손을 흔드는 토리" />
+          <h2>무엇을 도와드릴까요?</h2>
         </div>
         <div id="messages" role="log" aria-label="토리와의 대화" hidden></div>
         <form id="ask">
-          <input
-            id="question"
-            aria-label="토리에게 질문"
-            maxlength="400"
-            required
-            placeholder="토리에게 물어보세요"
-            autocomplete="off"
-          /><button aria-label="보내기">↑</button>
+          <button type="button" id="receiptOpen" aria-label="영수증 등록" title="영수증 등록" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+          </button>
+          <textarea id="question" aria-label="토리에게 질문" maxlength="400" rows="1"
+            required placeholder="토리에게 물어보세요" autocomplete="off"></textarea>
+          <button type="button" id="mic" aria-label="음성 입력" aria-pressed="false" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="13" rx="3"/>
+              <path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>
+            </svg>
+          </button>
+          <button id="send" aria-label="보내기">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11l7-7 7 7M12 4v16"/></svg>
+          </button>
         </form>
-        <div id="suggest">
-          <button id="journalOpen">토리로그</button
-          ><button id="reset" hidden>새 대화</button>
-        </div>
       </section>
-      <div class="columns">
+      <div class="columns" hidden>
         <section id="stock">
           <div class="heading">
             <h2>냉장노트</h2>
             <a href="#fridge">전체 보기 →</a>
             <button id="clearFridge" hidden>냉장고 털기</button>
           </div>
+          <a id="seasonLink" href="#season" hidden>이달의 제철 재료 보기 →</a>
           <input
             id="search"
             placeholder="보관 중인 재료 검색"
@@ -100,7 +84,7 @@
       </div>
       <section id="calendar" hidden aria-label="식재료 캘린더"></section>
       <section id="season" hidden>
-        <h2>이달의 식재료</h2>
+        <a href="#fridge">← 냉장노트</a>
         <p>냉장노트에 없는 제철 재료를 찾아보세요.</p>
         <button id="monthly">제철 재료 조회</button>
         <div id="foods" aria-live="polite"></div>
@@ -256,22 +240,34 @@
         </div></fieldset
     ></template>
     <dialog id="drawer" aria-label="차곡 메뉴">
-      <button id="exitDrawer" aria-label="메뉴 닫기">×</button>
-      <div>
-        <img src="/static/HouseMark.png" width="58" alt="" /><b id="nickname"
-          >차곡</b
-        >
+      <div class="identity">
+        <img src="/static/HouseMark.png" width="38" alt="" />
+        <b id="nickname">초보 차곡이</b>
+        <button id="exitDrawer" aria-label="메뉴 닫기" title="메뉴 닫기">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>
+          </svg>
+        </button>
       </div>
-      <a href="#home"><img src="/static/MenuHome.svg" alt="" />홈화면</a>
+      <a href="#home"><img src="/static/DiaryChat.svg" alt="" />토리와 대화</a>
+      <a href="#today"><img src="/static/MenuHome.svg" alt="" />오늘의 살림</a>
       <button id="journalMenu">
-        <img src="/static/DiaryChat.svg" alt="" />토리로그
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+          <path d="M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v6l3 2"/>
+        </svg>토리로그
       </button>
       <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
-      <a href="#calendar"><img src="/static/MenuCalendar.svg" alt="" />식재료 캘린더</a>
       <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
-      <a href="#season">제철 재료</a>
-      <button id="introOpen">
-        <img src="/static/MenuSettings.svg" alt="" />처음 안내와 설정
+      <a href="#calendar"><img src="/static/MenuCalendar.svg" alt="" />식재료 캘린더</a>
+      <section id="recent" aria-label="최근 대화" hidden>
+        <h2>최근 대화</h2>
+        <div></div>
+      </section>
+      <button id="helpOpen">
+        <img src="/static/MenuInfo.svg" alt="" />고객센터
+      </button>
+      <button id="settingsOpen">
+        <img src="/static/MenuSettings.svg" alt="" />설정
       </button>
       <button id="drawerAccount">
         <img src="/static/MenuLogout.svg" alt="" /><span>로그인</span>
