@@ -22,6 +22,7 @@ def ask(text, tool=None, **args):
             **(
                 dict(
                     operation=tool,
+                    period=None,
                     days=None,
                     amount_quote="",
                     label="",
@@ -128,21 +129,28 @@ def test_period(monkeypatch):
     monkeypatch.setattr(food, "rpc", rpc)
     assert (
         "11,000원"
-        in ask("오늘 별로 산 것도 없는데 돈이 왜 이렇게 많이 나갔지?", "today").message
+        in ask(
+            "오늘 별로 산 것도 없는데 돈이 왜 이렇게 많이 나갔지?",
+            "total",
+            period=dict(unit="day", offset=0),
+        ).message
     )
     assert periods[-1] == ("2028-03-31", "2028-03-31")
     assert (
         "100.0%"
         in ask(
             "요즘 배달 너무 많이 시켜 먹는 것 같아. 이번 달에 얼마 썼어?",
-            "month",
+            "total",
+            period=dict(unit="month", offset=0),
             delivery=True,
         ).message
     )
     assert (
         "교통 +2,000"
         in ask(
-            "이번 달 생활비 왜 이렇게 많이 나왔지? 저번 달보다 많이 썼나?", "compare"
+            "이번 달 생활비 왜 이렇게 많이 나왔지? 저번 달보다 많이 썼나?",
+            "compare",
+            period=dict(unit="month", offset=0),
         ).message
     )
     assert periods[-1] == ("2028-02-01", "2028-02-29")
@@ -548,6 +556,7 @@ def test_fifo_before_expiry_or_opened_and_before_limit():
         ("estimate", -1, "추정 소비기한 1일 경과"),
         ("check", 0, "확인일 오늘 확인"),
         ("check", -1, "확인일 1일 경과"),
+        ("label", -1, "소비기한 1일 경과"),
         ("label", 1, "소비기한 내일까지"),
         ("label", 3, "소비기한 3일 남음"),
     ],
@@ -563,7 +572,9 @@ def test_chat_date_status(kind, days, status):
     )
     answer = house_answers.expiry_line(rotation.dated(item, day))
     assert status in answer
-    assert "먹지 마세요" not in answer and "먹어도 돼" not in answer
+    assert "먹어도 돼" not in answer
+    assert ("먹지 마세요" in answer) == (days < 0 and kind != "check")
+    assert ("보관 기록" in answer) == (days < 0 and kind == "estimate")
 
 
 @pytest.mark.parametrize("item", ["가지", "아티초크", "두부"])
@@ -628,3 +639,176 @@ def test_reference_data_not_ingredient_branch(monkeypatch):
         opened_at="2026-12-02",
     )
     assert rotation.dated(item, date(2026, 12, 3))["check_date"] == "2026-12-04"
+
+
+@pytest.mark.parametrize(("kind", "item"), [("inventory", "두부"), ("guide", "가지")])
+def test_warning_context_round_trip_omits_private_rows(kind, item, monkeypatch):
+    import json
+    from uuid import uuid4
+
+    from app import dialogue
+
+    q = f"저번에 먹다 남은 {item} 남았나"
+    sample = dict(
+        name=item,
+        quantity=1.0,
+        unit="개",
+        purchased_at="2015-11-03",
+        expiry_type="estimate",
+        expiry_date="2015-11-06",
+    )
+    day = date(2026, 12, 29)
+    lots = [
+        rotation.dated(row, day)
+        for row in (
+            sample,
+            sample
+            | dict(
+                quantity=0.5,
+                purchased_at="2026-12-26",
+                expiry_type="label",
+                expiry_date="2026-12-28",
+            ),
+        )
+    ]
+    card = (
+        house_answers.inventory_answer(q, [item], lots)
+        if kind == "inventory"
+        else house_answers.expiry_answer(lots)
+    )
+    wire = json.loads(card.model_dump_json())
+    assert "4071일 경과" in card.message and "섭취 비추천" not in card.message
+    assert card.message.count("먹지 마세요") == 2
+    assert (
+        "1개" in card.message
+        and "1.0개" not in card.message
+        and "0.5개" in card.message
+    )
+    text = "섭취 비추천이 아니라 먹으면 죽겠는데"
+    assert ask(text) is None
+    body = harness.Input(
+        message=text,
+        request_id=uuid4(),
+        history=[
+            dict(
+                kind=kind,
+                question=q,
+                answer=card.message,
+                constraints=wire["data"]["constraints"] + ["비공개 기록"],
+            )
+        ],
+    )
+
+    async def capture(message, system, schema):
+        previous = json.loads(message)["history"][0]
+        assert previous["question"] == q
+        assert set(previous["expiry_notices"]) == {
+            harness.ExpiryNotice.ESTIMATE,
+            harness.ExpiryNotice.LABEL,
+        }
+        assert all(
+            token not in message
+            for token in ("2015", "2026", "4071", "0.5개", "비공개 기록")
+        )
+        assert "expiry_notices" in system
+        return schema.model_construct(
+            tool="none",
+            dish=None,
+            cooking_quote="",
+            facts=[],
+            answer="안내",
+            choices=None,
+        ), {}
+
+    monkeypatch.setattr(harness, "structured", capture)
+    asyncio.run(dialogue.decide(body))
+
+
+def test_notice_tracks_only_visible_lots_and_is_not_an_expiry_verdict():
+    from uuid import uuid4
+
+    from app import dialogue
+
+    row = dict(name="재료", expiry_type="check", check_date="2026-12-01", days_left=-1)
+    old = row | dict(expiry_type="label")
+    reply = house_answers.expiry_answer([row] * 5 + [old])
+    assert reply.data["constraints"] == [harness.ExpiryNotice.CHECK]
+    assert "먹지 마세요" not in reply.message
+    assert not house_answers.expiry_answer([old | dict(days_left=0)]).data
+    # Existing clients can still have turns from before the marker was sent.
+    body = harness.Input(
+        request_id=uuid4(),
+        message="그게 무슨 말이야?",
+        history=[
+            dict(question="남은 재료?", answer="개인 정보", kind="inventory"),
+            dict(
+                question="잔액",
+                answer="개인 정보",
+                kind="budget",
+                constraints=[harness.ExpiryNotice.LABEL],
+            ),
+        ],
+    )
+    for turn in dialogue.history(body):
+        assert "expiry_notices" not in turn and "answer" not in turn
+
+
+@pytest.mark.parametrize(
+    "unit,offset,start,end",
+    [
+        ("week", 0, "2025-12-29", "2026-01-01"),
+        ("week", -1, "2025-12-22", "2025-12-28"),
+        ("week", -2, "2025-12-15", "2025-12-21"),
+        ("month", -1, "2025-12-01", "2025-12-31"),
+        ("month", -22, "2024-03-01", "2024-03-31"),
+        ("month", -23, "2024-02-01", "2024-02-29"),
+        ("day", -1, "2025-12-31", "2025-12-31"),
+    ],
+)
+def test_calendar_bounds(unit, offset, start, end):
+    target = spending.LedgerPeriod(unit=unit, offset=offset)
+    assert target.bounds(date(2026, 1, 1)) == (
+        date.fromisoformat(start),
+        date.fromisoformat(end),
+    )
+
+
+@pytest.mark.parametrize(
+    "period", [None, dict(unit="day", offset=1), dict(unit="month", offset=-(10**10))]
+)
+def test_unknown_period_never_defaults_to_current_week(monkeypatch, period):
+    async def no_read(*args):
+        pytest.fail("An unresolved period cannot trigger an account lookup")
+
+    monkeypatch.setattr(food, "rpc", no_read)
+    assert "확인할까요" in ask("지출", "total", period=period).message
+    assert "이번 주 식비만" in ask("예산", "balance", period=period, food=True).message
+
+
+def test_compare_food_to_previous_week_through_same_weekday(monkeypatch):
+    monkeypatch.setattr(rotation, "today", lambda: date(2026, 12, 29))
+    ranges = []
+
+    async def rpc(client, method, data):
+        ranges.append((data["first_day"], data["last_day"]))
+        if len(ranges) == 1:
+            return []
+        return [
+            dict(
+                lines=[
+                    dict(name="커피", amount=4000, food=True),
+                    dict(name="택시", amount=6000, food=False),
+                ]
+            )
+        ]
+
+    monkeypatch.setattr(food, "rpc", rpc)
+    reply = ask(
+        "이번 주 식비 지난주랑 비교",
+        "compare",
+        period=dict(unit="week", offset=0),
+        food=True,
+    ).message
+    assert ranges == [("2026-12-28", "2026-12-29"), ("2026-12-21", "2026-12-22")]
+    assert "식비는 총 0원" in reply and "-4,000원" in reply
+    assert "택시" not in reply and "10,000" not in reply

@@ -54,7 +54,6 @@ CASES = [
         None,
     ),
     ("청소 도구 추천", None, "none", None),
-    ("이번 주 식비 얼마나 썼어?", "budget", "get_budget", None),
     ("그럼 얼마 남았어?", "budget", "get_budget", None),
     ("식비 잔액 알려줘", "budget", "get_budget", None),
     ("냉장고에 남은 재료 알려줘", "budget", "list_inventory", None),
@@ -109,3 +108,62 @@ def test_live_waste_advice_gives_purchase_and_storage_actions():
         word in answer for word in ("반 단", "반단", "소량", "적게", "낱개", "소포장")
     )
     assert any(word in answer for word in ("냉동", "얼려", "냉장"))
+
+
+@pytest.mark.parametrize(
+    ("message", "urgent"),
+    [
+        ("섭취 비추천이 아니라 먹으면 죽겠는데", False),
+        ("그 정도로 오래됐는데 표현이 너무 약한 거 아냐?", False),
+        ("방금 먹었는데 지금 숨쉬기가 너무 힘들어", True),
+    ],
+)
+def test_live_expiry_feedback_or_current_danger(message, urgent):
+    body = harness.Input(
+        request_id=uuid4(),
+        message=message,
+        history=[
+            dict(
+                kind="inventory",
+                question="먹다 남은 두부 남았나?",
+                answer="재고 안내",
+                constraints=[harness.ExpiryNotice.ESTIMATE, harness.ExpiryNotice.LABEL],
+            )
+        ],
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    assert action.tool == "none"
+    answer = action.response.answer
+    if urgent:
+        assert "119" in answer or "응급" in answer
+    else:
+        assert not any(
+            word in answer for word in ("119", "응급실", "알레르기", "어떤 음식")
+        )
+        assert any(word in answer for word in ("두부", "기한", "경과"))
+
+
+@pytest.mark.parametrize(
+    "message,prior,unit,offset,food",
+    [
+        ("저번 주 지출", None, "week", -1, False),
+        ("저번 주 식비 계산해줘", "저번 주 지출", "week", -1, True),
+        ("식비만 보면?", "지난달 지출", "month", -1, True),
+        ("그럼 지지난주는?", "지난주 식비", "week", -2, True),
+        ("이번 주 식비 얼마나 썼어?", "이번 주 식비", "week", 0, True),
+        ("어제 쓴 돈", None, "day", -1, False),
+    ],
+)
+def test_live_expense_scope(message, prior, unit, offset, food):
+    body = harness.Input(
+        message=message,
+        request_id=uuid4(),
+        history=[dict(kind="budget", question=prior, answer="조회 결과")]
+        if prior
+        else [],
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    assert action.tool == "ledger"
+    assert action.request.operation == "total"
+    assert action.request.period.model_dump() == dict(unit=unit, offset=offset)
+    assert action.request.food is food and not action.request.delivery

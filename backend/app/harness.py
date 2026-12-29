@@ -3,6 +3,7 @@ import logging
 import os
 import re
 from contextlib import asynccontextmanager
+from enum import StrEnum
 from typing import Literal
 from uuid import UUID
 
@@ -40,6 +41,14 @@ Kind = Literal[
     "comparison",
     "error",
 ]
+
+
+class ExpiryNotice(StrEnum):
+    """Only these account-free summaries may travel back in prior-turn context."""
+
+    LABEL = "표시 소비기한 경과로 먹지 말라고 안내함"
+    ESTIMATE = "추정 소비기한 경과로 섭취 중단과 기록 확인을 안내함"
+    CHECK = "보관 상태 확인일 경과를 안내함"
 
 
 class PriorTurn(BaseModel):
