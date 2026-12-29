@@ -99,3 +99,24 @@ def test_exam_purchase_contract():
     data["items"][0]["quantity"] = 0.0009
     with pytest.raises(ValidationError):
         food.Purchase(**data)
+
+
+
+def test_dashboard_search_ignores_spaces():
+    dashboard = food.Dashboard(
+        dict(
+            stock=[
+                {"name": "저지방 우유"},
+                {"name": "저지방우유"},
+                {"name": "두부"},
+            ],
+            spent=0,
+            preferences={},
+            ledger=[],
+        )
+    )
+
+    assert len(dashboard.view("저지방우유")["stock"]) == 2
+    assert len(dashboard.view("저지방 우유")["stock"]) == 2
+    assert len(dashboard.view("두부")["stock"]) == 1
+    assert len(dashboard.view("")["stock"]) == 3
