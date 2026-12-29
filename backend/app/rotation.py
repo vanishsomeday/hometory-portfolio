@@ -1,27 +1,21 @@
 """Local reminder estimates, never manufacturer use-by dates."""
 
+import json
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from .food_units import plain_name
 
-# Same conservative reminders as the web and iOS receipt forms. Never a label.
-COLD_DAYS = {
-    "계란": 21,
-    "달걀": 21,
-    "생계란": 21,
-    "생달걀": 21,
-    "생닭": 1,
-    "생닭고기": 1,
-    "다진쇠고기": 1,
-    "다진소고기": 1,
-    "다진돼지고기": 1,
-    "닭가슴살": 1,
-    "소고기": 3,
-    "돼지고기": 3,
-    "삶은계란": 7,
-    "삶은달걀": 7,
-    "두부": 3,
+# The receipt preview and read-side checks consume the same reference data.
+RULES = {
+    (location, plain_name(name)): rule
+    for group in json.loads(
+        (Path(__file__).parent / "web/storage.json").read_text(encoding="utf-8")
+    )
+    for location in group["locations"]
+    for rule in group["rules"]
+    for name in rule["names"]
 }
 
 
@@ -37,16 +31,15 @@ def dated(item, day):
     stored = date.fromisoformat(label) if label else None
     purchase = date.fromisoformat(start) if start else None
     estimate = None
-    if (item.get("location") or "").strip() in ("냉장고", "냉장", "냉장실"):
-        name = plain_name(item["name"])
-        days = COLD_DAYS.get(name)
-        # Manual stock additions use the registration date as purchased_at.
-        # Opening must never push an earlier reminder or package date back.
-        if days and purchase and (not stored or kind == "estimate"):
-            estimate = purchase + timedelta(days=days)
-        if name == "두부" and opened:
-            after_open = date.fromisoformat(opened) + timedelta(days=days)
-            estimate = min(estimate, after_open) if estimate else after_open
+    rule = RULES.get(
+        ((item.get("location") or "").strip(), plain_name(item["name"])), {}
+    )
+    # Never extend a saved reminder and never replace a printed date.
+    if purchase and "purchase" in rule and (not stored or kind == "estimate"):
+        estimate = purchase + timedelta(days=rule["purchase"])
+    if opened and "opened" in rule:
+        after_open = date.fromisoformat(opened) + timedelta(days=rule["opened"])
+        estimate = min(estimate, after_open) if estimate else after_open
     # Older receipts counted from entry day. A zero-day check belongs to
     # purchase day. An impossible model interval has no recoverable duration.
     if (

@@ -22,6 +22,8 @@ from . import (
     recipe_stock,
     restock,
     rotation,
+    spending,
+    stock_proposals,
 )
 from .bridge import bridge
 from .jobs import lookup_job
@@ -185,25 +187,27 @@ async def render(body, ctx, q, usage, action, profile):
         return data
 
     if isinstance(action, dialogue.StockProposal):
-        from .stock_proposals import propose
-
-        proposal, tokens = await propose(body.message)
-        count_usage(usage, tokens)
-        return proposal
+        return stock_proposals.preview(action.changes)
+    if isinstance(action, dialogue.Ledger):
+        return await spending.report(action.request, body.message, ctx)
     if isinstance(action, dialogue.ChooseMethod):
         return harness.card("meal_selection", "어떤 요리를 찾아볼까요?")
     if isinstance(action, dialogue.Reply):
         return action.response.render()
     if isinstance(action, dialogue.Read):
-        if action.tool == "get_inventory":
-            if action.items:
-                # The model-facing projection omits dates and opening records.
-                stock = (await food.home(ctx))["stock"]
-                q.put_nowait(event("tool", {"name": action.tool}))
-                return house_answers.inventory_answer(body.message, action.items, stock)
-            data = await read(action.tool)
-            matching = house_answers.matching_lots(body.message, data["stock"])
-            return food.direct("재고", {"stock": matching or data["stock"]})
+        if action.tool == "list_inventory":
+            return food.direct("재고", await read("get_inventory"))
+        if action.tool in ("get_inventory", "get_expiry"):
+            subject = house_answers.subject(body, action)
+            if not action.items:
+                return harness.card("chat", "확인할 재료 이름을 알려 주세요.")
+            # Only the server sees the full purchase and opening records.
+            stock = (await food.home(ctx))["stock"]
+            q.put_nowait(event("tool", {"name": "get_inventory"}))
+            if action.tool == "get_expiry":
+                lots = house_answers.matching_lots(subject, stock, action.items)
+                return house_answers.expiry_answer(lots)
+            return house_answers.inventory_answer(subject, action.items, stock)
         if action.tool == "weekly_expiry":
             return house_answers.weekly_expiry((await read("get_inventory"))["stock"])
         if action.tool == "shopping_inventory":
@@ -439,10 +443,8 @@ async def chat(
             if profile
             else "대화에서 기억한 내용이 아직 없어요.",
         )
-    if not local and not command and dialogue.direct_inventory(body.message):
+    if not local and not command and body.message in ("재고", "냉장고", "냉장노트"):
         local = food.direct("재고", await bridge.call(ctx, "get_inventory"))
-    elif not local and not command and dialogue.biography_request(body.message):
-        local = harness.card("chat", dialogue.SCOPE_NOTICE)
     elif body.message in ("식비", "가계부", "이번 주 식비"):
         local = food.direct(body.message, await bridge.call(ctx, "get_budget"))
     if local and local.type == "meal_selection":

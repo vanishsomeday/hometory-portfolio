@@ -13,6 +13,7 @@ function page(getUserMedia) {
     });
     return nodes.get(id);
   };
+  $("#lines").children = [];
   $("#receipt").open = true;
   $("#cameraPane").hidden = true;
   $("#takePhoto").disabled = true;
@@ -26,6 +27,7 @@ function page(getUserMedia) {
     }),
   };
   const context = {
+    fetch: async () => ({ json: async () => [] }),
     $, document, window: { addEventListener: listen },
     navigator: { mediaDevices: { getUserMedia } },
     crypto: { randomUUID: () => "receipt" },

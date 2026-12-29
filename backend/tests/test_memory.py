@@ -26,6 +26,8 @@ def decision(schema, facts, **values):
                 cooking_quote="",
                 method_change_quote="",
                 inventory_items=[],
+                changes=[],
+                ledger=None,
                 facts=facts,
                 answer="조리 방법을 고를 때 참고할게요.",
                 choices=None,
