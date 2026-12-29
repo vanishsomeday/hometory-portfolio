@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum ChatChoice: Hashable, Identifiable {
-  case meal, receipt, stock, taste, cook, delivery
+  case meal, receipt, stock, taste, cook, clearFridge
   case option(UUID, Int, String, Int?)
   var id: Self { self }
   var label: String {
@@ -11,7 +11,7 @@ enum ChatChoice: Hashable, Identifiable {
     case .stock: "내 살림"
     case .taste: "내 취향"
     case .cook: "집에서 요리"
-    case .delivery: "배달로 먹기"
+    case .clearFridge: "냉장고 털기"
     case .option(_, _, let title, _): title
     }
   }
@@ -21,7 +21,7 @@ enum ChatChoice: Hashable, Identifiable {
     }
   }
   static let home: [Self] = [.stock, .taste, .meal, .receipt]
-  static let meals: [Self] = [.cook, .delivery]
+  static let meals: [Self] = [.cook, .clearFridge]
 
   var symbol: String {
     switch self {
@@ -30,7 +30,7 @@ enum ChatChoice: Hashable, Identifiable {
     case .stock: "refrigerator"
     case .taste: "slider.horizontal.3"
     case .cook: "frying.pan"
-    case .delivery: "bag"
+    case .clearFridge: "refrigerator"
     case .option(_, let index, _, let minutes):
       minutes == nil ? "\(index+1).circle" : "fork.knife"
     }

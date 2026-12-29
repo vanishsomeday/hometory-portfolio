@@ -24,7 +24,6 @@ ALLOWED = frozenset(
         "get_retail_prices",
         "get_monthly_foods",
         "find_recipes",
-        "get_walk_routes",
     }
 )
 

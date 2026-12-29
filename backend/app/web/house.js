@@ -7,13 +7,6 @@ const household = (() => {
     profile,
     journal = [],
     saving = false;
-  const defaults = [
-    "공과금 계량기 사진 남기기",
-    "집 상태와 하자 기록",
-    "전입신고 일정 확인",
-    "인터넷 설치 확인",
-    "분리배출 장소 확인",
-  ];
   const notice = (text) => ($("#panelNotice").textContent = text);
   function open(title) {
     drawer.close();
@@ -71,11 +64,6 @@ const household = (() => {
       key = "chagok.home.v1." + account.user_id;
       profile = JSON.parse(localStorage.getItem(key)) || {
         name: "",
-        items: defaults.map((title) => ({
-          title,
-          done: false,
-          day: koreaDay(),
-        })),
       };
       $("#nickname").textContent = profile.name || "차곡";
       if (
@@ -118,10 +106,7 @@ const household = (() => {
     const save = () =>
       persist({ ...profile, name: name.value.trim(), seen: true });
     body.append(
-      el("small", "이름과 체크리스트는 이 브라우저에 계정별로 저장돼요."),
-      action("입주 체크리스트 열기", () => {
-        if (save()) checklist();
-      }),
+      el("small", "이름은 이 브라우저에 계정별로 저장돼요."),
       action("저장하고 홈으로", () => {
         if (save()) {
           panel.close();
@@ -130,78 +115,15 @@ const household = (() => {
       }),
     );
   }
-  function checklist() {
-    drawer.close();
-    if (!requireUser()) return;
-    open("입주 체크리스트 · 생활 일정");
-    if (!profile) return notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
-    function update(items) {
-      if (persist({ ...profile, items })) checklist();
-    }
-    function edit(item, index) {
-      open(index < 0 ? "할 일 추가" : "할 일 수정");
-      const form = el("form"),
-        name = field(form, "할 일", item.title),
-        day = field(form, "날짜", item.day, "date");
-      form.append(el("button", "저장"));
-      form.onsubmit = (e) => {
-        e.preventDefault();
-        if (!name.value.trim()) return notice("할 일을 입력해 주세요.");
-        const items = [...profile.items];
-        items[index < 0 ? items.length : index] = {
-          ...item,
-          title: name.value.trim(),
-          day: day.value,
-        };
-        update(items);
-      };
-      body.append(form, action("취소", checklist));
-      if (index >= 0)
-        body.append(
-          action("항목 삭제", () => {
-            if (confirm("이 항목을 삭제할까요?"))
-              update(profile.items.filter((_, i) => i !== index));
-          }),
-        );
-    }
-    profile.items.forEach((item, i) => {
-      const line = el("div");
-      line.className = "row";
-      const box = field(line, item.title, item.done, "checkbox");
-      box.onchange = () => {
-        if (
-          !persist({
-            ...profile,
-            items: profile.items.map((x, j) =>
-              i === j ? { ...x, done: box.checked, completedAt: box.checked ? koreaDay() : null } : x,
-            ),
-          })
-        )
-          box.checked = !box.checked;
-      };
-      line.append(
-        el("small", item.day),
-        action("수정", () => edit(item, i)),
-      );
-      body.append(line);
-    });
-    body.append(
-      action("내 항목 추가", () =>
-        edit({ title: "", day: koreaDay(), done: false }, -1),
-      ),
-    );
-  }
   function topic(kind, text) {
     const known = {
       inventory: "냉장고",
       confirmation: "냉장고",
       recipe: "식사",
-      delivery: "식사",
       meal_selection: "식사",
       budget: "지출",
       receipt: "지출",
-      checklist: "생활",
-      walk: "생활",
+      checklist: "냉장고",
     };
     if (known[kind]) return known[kind];
     const q = text.replace(/\s/g, "");
@@ -212,12 +134,12 @@ const household = (() => {
     )
       return "지출";
     if (
-      /냉장고털기|레시피|메뉴|뭐먹|뭐해먹|배달|식사|요리|조리법|저녁|점심|아침|만들까|배고/.test(
+      /냉장고털기|레시피|메뉴|뭐먹|뭐해먹|식사|요리|조리법|저녁|점심|아침|만들까|배고/.test(
         q,
       )
     )
       return "식사";
-    if (/산책|청소|세탁|누수|일정|입주|정리|곰팡이/.test(q)) return "생활";
+    if (/청소|세탁|누수|일정|입주|정리|곰팡이/.test(q)) return "생활";
     if (
       /냉장|냉동|재고|재료|소비기한|유통기한|보관|남았|샀어|추가해|계란|달걀|우유|두부/.test(
         q,
@@ -235,7 +157,7 @@ const household = (() => {
     const category = topic(card.type, text);
     journal.push({
       category,
-      question: card.type === "walk" ? "산책 경로 추천" : text,
+      question: text,
       answer: [
         card.message,
         ...(card.data.options || []).map((x) => x.label),
@@ -534,7 +456,6 @@ const household = (() => {
     if (saving) e.preventDefault();
   };
   $("#introOpen").onclick = intro;
-  $("#moveOpen").onclick = checklist;
   $("#journalMenu").onclick = $("#journalOpen").onclick = () => historyView();
   $("#drawerAccount").onclick = () => {
     drawer.close();
@@ -588,24 +509,5 @@ const household = (() => {
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
   }
-  function schedule(card) {
-    if (!profile) return card.message;
-    const { lookup, start, end } = card.data;
-    const rows = profile.items.filter((item) => !item.done && item.day);
-    if (lookup === "bedding") {
-      const bedding = profile.items.filter((x) => /이불|침구/.test(x.title) && /빨|세탁/.test(x.title));
-      const last = bedding.filter((x) => x.done && x.completedAt).map((x) => x.completedAt).sort().at(-1);
-      const next = bedding.filter((x) => !x.done && x.day).map((x) => x.day).sort()[0];
-      return (last ? "최근 이불 세탁 완료일은 " + last + "이에요." : card.message) +
-        (next ? "\n다음 세탁 일정은 " + next + "이에요." : "");
-    }
-    if (lookup === "week") {
-      const due = rows.filter((x) => start <= x.day && x.day <= end)
-        .sort((a,b) => a.day.localeCompare(b.day));
-      return card.message + "\n입주 체크리스트 · 생활 일정\n" +
-        (due.map((x) => x.day + " " + x.title).join("\n") || "남은 항목이 없어요.");
-    }
-    return card.message;
-  }
-  return { connect, expenseRow, record, stockReview, schedule };
+  return { connect, expenseRow, record, stockReview };
 })();

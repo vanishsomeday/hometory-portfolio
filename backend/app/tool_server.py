@@ -37,7 +37,7 @@ async def get_inventory(ctx: Context) -> dict[str, Any]:
 
 @server.tool(annotations=READ_ONLY)
 async def get_budget(ctx: Context) -> dict[str, Any]:
-    """Read weekly food spending and delivery preferences without purchase details."""
+    """Read weekly food spending without purchase details."""
     data = await read(ctx, "food_home", {})
     return snapshot(data, False)
 
@@ -75,15 +75,6 @@ async def get_monthly_foods(params: dict) -> dict[str, Any]:
 )
 async def find_recipes(params: dict) -> dict[str, Any]:
     return await lookup("FOODSAFETY", params)
-
-
-@server.tool(
-    annotations=ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, openWorldHint=True
-    )
-)
-async def get_walk_routes(params: dict) -> dict[str, Any]:
-    return await lookup("TMAP", params)
 
 
 if __name__ == "__main__":

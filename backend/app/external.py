@@ -3,10 +3,8 @@
 import asyncio
 import json
 import logging
-import math
 import os
 import re
-import secrets
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
@@ -18,7 +16,7 @@ from pydantic import BaseModel, Field
 MONTHLY = json.loads(
     Path(__file__).with_name("monthly.json").read_text(encoding="utf-8")
 )
-KEYS = ("DATA_GO_KR_KEY", "FOODSAFETY_KEY", "TMAP_KEY")
+KEYS = ("DATA_GO_KR_KEY", "FOODSAFETY_KEY")
 KST = timezone(timedelta(hours=9))
 REGIONS = {
     "서울": "1101",
@@ -58,20 +56,6 @@ class Price(BaseModel):
     grade: str = Field(default="", max_length=10)
     grams: float = Field(gt=0, le=1000000)
     amount: int = Field(gt=0, le=999999999)
-
-
-class Waypoint(BaseModel):
-    lat: float = Field(ge=33, le=39)
-    lon: float = Field(ge=124, le=132)
-
-
-class Walk(BaseModel):
-    heading: int | None = Field(default=None, ge=0, le=7)
-    waypoint: Waypoint | None = None
-    minutes: int = Field(ge=5, le=240)
-    origin: str = Field(default="", max_length=100)
-    lat: float | None = Field(default=None, ge=33, le=39)
-    lon: float | None = Field(default=None, ge=124, le=132)
 
 
 async def public(key, loader):
@@ -249,164 +233,9 @@ def latest_quote(rows, p):
     return []
 
 
-TMAP = "https://apis.openapi.sk.com/tmap/"
-
-
-async def walking(client, key, p):
-    headers = {"appKey": key}
-
-    async def search(term, **params):
-        r = await client.get(
-            TMAP + "pois",
-            headers=headers,
-            params=dict(
-                version=1,
-                searchKeyword=term,
-                reqCoordType="WGS84GEO",
-                resCoordType="WGS84GEO",
-                **params,
-            ),
-        )
-        return r.raise_for_status().json()["searchPoiInfo"]["pois"]["poi"]
-
-    def point(row):
-        return (
-            float(row.get("frontLon") or row["noorLon"]),
-            float(row.get("frontLat") or row["noorLat"]),
-        )
-
-    if p.origin.strip():
-        found = await search(p.origin.strip(), count=1)
-        if not found:
-            return []
-        start = point(found[0])
-        name = found[0]["name"]
-    else:
-        start = (p.lon, p.lat)
-        name = "현재 위치"
-
-    async def leg(a, b):
-        r = await client.post(
-            TMAP + "routes/pedestrian",
-            params={"version": 1},
-            headers=headers,
-            json=dict(
-                startX=a[0],
-                startY=a[1],
-                endX=b[0],
-                endY=b[1],
-                startName="A",
-                endName="B",
-                reqCoordType="WGS84GEO",
-                resCoordType="WGS84GEO",
-            ),
-        )
-        features = r.raise_for_status().json()["features"]
-        prop = features[0]["properties"]
-        directions = []
-        turn = b
-        lines = []
-        road = ""
-        for f in features:
-            if f.get("geometry", {}).get("type") == "LineString":
-                street = f.get("properties", {}).get("name")
-                if (
-                    street
-                    and isinstance(street, str)
-                    and street.strip() not in ("A", "B", "도로명없음")
-                ):
-                    road = street.strip()[:50]
-                coords = f["geometry"].get("coordinates")
-                if not coords or len(coords) < 2:
-                    raise ValueError
-                # Keep separate street segments so the map cannot invent shortcuts.
-                line = []
-                for point_xy in coords:
-                    x, y = float(point_xy[0]), float(point_xy[1])
-                    if not (124 <= x <= 132 and 33 <= y <= 39):
-                        raise ValueError
-                    line.append((x, y))
-                lines.append(line)
-                turn = line[-1]
-                continue
-            sentence = str(f.get("properties", {}).get("description") or "").strip()
-            if sentence and (not directions or sentence != directions[-1]):
-                directions.append(sentence[:300])
-        seconds, meters = int(prop["totalTime"]), int(prop["totalDistance"])
-        if min(seconds, meters) <= 0:
-            raise ValueError
-        return seconds, meters, directions, turn, road, lines
-
-    limit = p.minutes * 60
-    scale = math.cos(math.radians(start[1]))
-
-    async def route(label, end):
-        out, back = await asyncio.gather(leg(start, end), leg(end, start))
-        seconds = out[0] + back[0]
-        return dict(
-            origin=name,
-            name=label + (" · " + out[4] if out[4] else ""),
-            turnLon=out[3][0],
-            turnLat=out[3][1],
-            seconds=seconds,
-            minutes=math.ceil(seconds / 60),
-            meters=out[1] + back[1],
-            outLines=out[5],
-            backLines=back[5],
-            outbound=out[2],
-            inbound=back[2],
-            outMeters=out[1],
-            backMeters=back[1],
-        )
-
-    if p.waypoint:
-        return [await route("직접 선택한 반환점", (p.waypoint.lon, p.waypoint.lat))]
-
-    compass = ("북쪽", "북동쪽", "동쪽", "남동쪽", "남쪽", "남서쪽", "서쪽", "북서쪽")
-    heading = p.heading if p.heading is not None else secrets.randbelow(8)
-
-    async def probe(direction, radius):
-        angle = direction * math.pi / 4
-        end = (
-            start[0] + radius * math.sin(angle) / (111000 * scale),
-            start[1] + radius * math.cos(angle) / 111000,
-        )
-        return await route(compass[direction] + " 방면", end)
-
-    radius = p.minutes * 26
-    probes = [heading, (heading + 2) % 8]
-    first = await asyncio.gather(
-        *(probe(d, radius) for d in probes), return_exceptions=True
-    )
-
-    def fits(r):
-        return 0.8 * limit <= r["seconds"] <= limit
-
-    measured = [
-        (d, r) for d, r in zip(probes, first, strict=True) if isinstance(r, dict)
-    ]
-    valid = [r for _, r in measured if fits(r)]
-    if len(valid) < 2:
-        misses = [(d, r) for d, r in measured if not fits(r)]
-        direction = (heading + 5) % 8
-        if misses:
-            direction, miss = min(
-                misses, key=lambda pair: abs(pair[1]["seconds"] - limit)
-            )
-            radius *= 0.91 * limit / miss["seconds"]
-            radius = min(radius, p.minutes * 40)
-        try:
-            last = await probe(direction, radius)
-        except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError):
-            if not measured:
-                raise
-        else:
-            if fits(last):
-                valid.append(last)
-    return sorted(valid, key=lambda r: -r["seconds"])
-
-
 async def lookup(kind, params):
+    if kind not in ("KAMIS", "NONGSARO", "FOODSAFETY"):
+        raise ValueError("unsupported lookup")
     # httpx info logs contain request URLs, including query credentials.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     today = datetime.now(KST).date()
@@ -428,8 +257,6 @@ async def lookup(kind, params):
                 return await public(
                     today.strftime("%Y-%m"), lambda: seasonal(client, key, today)
                 )
-            else:
-                items = await walking(client, key, Walk(**params))
         return {
             "status": "ok" if items else "empty",
             "items": items,

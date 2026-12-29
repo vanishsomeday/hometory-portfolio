@@ -21,7 +21,6 @@ def decision_args(**overrides):
             cooking_quote="",
             method_change_quote="",
             interval_minutes=None,
-            origin="",
             topics=[],
             explain=False,
             answer="",
@@ -37,7 +36,7 @@ def question(text):
 
 def meal(body, exclude=True):
     return dialogue.Meal(
-        tool="delivery",
+        tool="cook",
         request=body.message,
         related_turns=list(range(len(body.history))),
         exclude_previous=exclude,
@@ -77,8 +76,6 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
         [
             cook,
             cook,
-            cook | dict(tool="delivery", related_turns=[0]),
-            dict(tool="prepare_walk", origin="서울시청", total_minutes=30),
         ]
     )
     current = {
@@ -132,16 +129,6 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
 
         def option(index):
             label = f"모델 응답 {len(calls)}-{index}"
-            if name == "DeliveryMenu":
-                return {"label": label, "detail": "배달 안내"}
-            if name == "DeliveryPool":
-                return dict(
-                    label=label,
-                    detail="메뉴",
-                    matches_category=True,
-                    violations=[],
-                    requires_change=False,
-                )
             assert name == "RecipeMenu"
             return dict(
                 title=label,
@@ -152,17 +139,8 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             )
 
         body = {"first": option(1), "second": option(2), "more": None}
-        if name == "DeliveryPool":
-            body = dict(
-                question="추천",
-                category="면",
-                conditions=["면"],
-                candidates=[option(1), option(2)],
-            )
-        if len(calls) in (1, 4):
+        if len(calls) == 1:
             body["more"] = {"first": option(3), "second": option(4)}
-        if name == "DeliveryMenu":
-            body["question"] = "배달 메뉴를 고르세요"
         return httpx.Response(
             200,
             json={
@@ -219,8 +197,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             current["spent"] = 1500
             await ask(original | {"request_id": str(uuid4())}, 2)
             await ask({"request_id": str(uuid4()), "action": "cook"}, 2)
-            await ask({"request_id": str(uuid4()), "action": "delivery"}, 4)
-            assert len(calls) == 4
+            assert len(calls) == 3
             for prompt in calls[1:3]:
                 assert "소면" not in prompt
                 assert all(
@@ -228,47 +205,6 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
                     for word in ("감자", "담백한 맛", "고수", "냄비", "6500")
                 )
 
-            assert all(word not in calls[3] for word in ("감자", "냄비", "stock"))
-            assert all(word in calls[3] for word in ("담백한 맛", "고수", "6500"))
-            history = [
-                dict(
-                    kind="delivery",
-                    question="배달 시킬까",
-                    answer="추천",
-                    choices=["우동", "피자"],
-                    selected="우동",
-                )
-            ]
-            card = await ask(
-                {
-                    "message": "면요리 먹고 싶어",
-                    "request_id": str(uuid4()),
-                    "history": history,
-                },
-                2,
-            )
-            assert card["type"] == "delivery"
-            assert all(
-                x in calls[-1] for x in ["우동", "배달 시킬까", "면요리 먹고 싶어"]
-            )
-            walk = await c.post(
-                "/chat",
-                json={
-                    "message": "서울시청에서 30분 산책 루트 추천해줄래?",
-                    "request_id": str(uuid4()),
-                    "history": history,
-                },
-            )
-            card = json.loads(
-                walk.text.split("event: component\ndata: ")[1].splitlines()[0]
-            )
-            assert card["type"] == "walk" and card["data"] == {
-                "origin": "서울시청",
-                "minutes": 30,
-            }
-            assert len(calls) == 5
-            assert '"source": "model"' in walk.text
-            assert list(jobs.values())[-1]["result"]["data"]["origin"] == ""
             assert next(decisions, None) is None
 
     asyncio.run(run())
@@ -293,7 +229,7 @@ def test_context_is_bounded_and_private():
         dict(
             question="욕실 청소", answer="순서", kind="comparison", selected="타일 닦기"
         ),
-        dict(question="비공개 출발지", answer="개인 주소", kind="walk", minutes=45),
+        dict(question="영수증 등록", answer="개인 주소", kind="receipt"),
     ]
     body = harness.Input(request_id=uuid4(), message="더 짧게", history=history)
     prompt = str(list(dialogue.history(body)))
@@ -309,13 +245,13 @@ def test_refinement_switch_and_recall():
 
     history = [
         dict(
-            kind="delivery",
-            question="배달 시킬까?",
+            kind="recipe",
+            question="뭐 만들까?",
             answer="선택",
             choices=["찌개", "치킨"],
         ),
         dict(
-            kind="delivery",
+            kind="recipe",
             question="면요리 먹고 싶어",
             answer="선택",
             choices=["잔치국수", "콩국수"],
@@ -328,7 +264,7 @@ def test_refinement_switch_and_recall():
     action = meal(body, False)
     action.related_turns = [1, 999, -1]
     prompt, excluded = dialogue.meal_context(body, action)
-    assert not excluded and "면요리" in prompt and "배달 시킬까" not in prompt
+    assert not excluded and "면요리" in prompt and "뭐 만들까" not in prompt
 
 
 def test_plan_has_all_intervals(monkeypatch):
@@ -365,13 +301,13 @@ def test_constraints_survive_more_and_categories_are_generic():
         history=[
             dict(kind="inventory", question="냉장고", answer="즉석밥"),
             dict(
-                kind="delivery",
+                kind="recipe",
                 question="면요리 먹고 싶어",
                 answer="추천",
                 choices=["잔치국수", "콩국수"],
             ),
             dict(
-                kind="delivery",
+                kind="recipe",
                 question="맵지 않고 국물 없는 걸로",
                 answer="추천",
                 choices=["간장국수", "볶음면"],
@@ -384,38 +320,6 @@ def test_constraints_survive_more_and_categories_are_generic():
         "맵지 않고 국물 없는 걸로",
     ]
     assert "즉석밥" not in prompt
-    for category in ["면", "샐러드", "빵"]:
-
-        def candidate(
-            label, kind=category, expected=category, change=False, flags=(True, True)
-        ):
-            return dict(
-                label=label,
-                matches_category=kind == expected,
-                detail="기본 조리",
-                requires_change=change,
-                violations=[] if flags == (True, True) else ["미충족"],
-            )
-
-        pool = harness.DeliveryPool(
-            question="메뉴",
-            category=category,
-            conditions=["순한 맛", "국물 없음"],
-            candidates=[
-                candidate("주문변경", change=True),
-                candidate("두부 덮밥", "밥"),
-                candidate("볶음면"),
-                candidate("맵다", flags=(False, True)),
-                candidate("누락", flags=(True,)),
-                candidate("A"),
-                candidate("B"),
-            ],
-        )
-        assert [o["label"] for o in pool.filtered(excluded).data["options"]] == [
-            "A",
-            "B",
-        ]
-        assert pool.filtered((*excluded, "B")).state == "needs_input"
 
 
 def test_direct_advice_and_context():
@@ -425,7 +329,7 @@ def test_direct_advice_and_context():
         message="다른 거",
         history=[
             dict(
-                kind="delivery",
+                kind="recipe",
                 question="이번엔 다른 메뉴",
                 answer="추천",
                 constraints=["비건", "차가운 음식"],
@@ -440,65 +344,12 @@ def test_direct_advice_and_context():
     ]
 
 
-def test_conditional_description_and_duplicate_constraints():
-    def candidate(label, detail):
-        return dict(
-            label=label,
-            matches_category=True,
-            requires_change=False,
-            violations=[],
-            detail=detail,
-        )
-
-    pool = harness.DeliveryPool(
-        category="면요리",
-        conditions=["면 요리", "순한 맛", "순한맛"],
-        question="추천",
-        candidates=[
-            candidate("A", "매운 양념 대신 다른 양념 사용"),
-            candidate("B", "기본 조리"),
-            candidate("C", "기본 조리"),
-        ],
-    )
-    card = pool.filtered()
-    assert card.data["constraints"] == ["면요리", "순한 맛"]
-    assert [x["label"] for x in card.data["options"]] == ["B", "C"]
-
-
-def test_activity_after_delivery_cancellation():
-    body = harness.Input(
-        request_id=uuid4(),
-        message="내일 저녁 7시에 뭐하지?",
-        history=[
-            dict(kind="delivery", question="배달 추천", answer="추천"),
-            dict(kind="chat", question="배달 안 시킬래", answer="취소"),
-        ],
-    )
-    assert [t["question"] for t in dialogue.history(body)] == [
-        "배달 추천",
-        "배달 안 시킬래",
-    ]
-
-
-def test_insufficient_candidates_keep_context():
-    result = harness.DeliveryPool(
-        category="면", conditions=["순한 맛"], question="추천", candidates=[]
-    ).filtered()
-    assert result.type == "delivery" and result.state == "needs_input"
-    turn = harness.PriorTurn(
-        kind=result.type,
-        question="순한 면으로",
-        answer=result.message,
-        constraints=result.data["constraints"],
-    )
-    body = harness.Input(request_id=uuid4(), message="그럼 다른 거", history=[turn])
-    assert "순한 맛" in dialogue.meal_context(body, meal(body))[0]
-
-
 @pytest.mark.parametrize(
     "action",
     [
         {"tool": "delete"},
+        {"tool": "delivery"},
+        {"tool": "prepare_walk"},
         {"tool": "get_inventory", "user_id": "someone"},
         {"tool": "get_walk_routes", "lat": 37},
         {
@@ -568,26 +419,6 @@ def test_recall_without_reopening_tools():
     assert action.response.render().message == "우동을 골랐어요."
 
 
-@pytest.mark.parametrize(
-    "message,quote,method",
-    [
-        ("면으로", "", "delivery"),
-        ("다른 면", "직접 만들래", "delivery"),
-        ("이젠 직접 만들래", "직접 만들래", "cook"),
-    ],
-)
-def test_method_switch_evidence(message, quote, method):
-    body = harness.Input(
-        request_id=uuid4(),
-        message=message,
-        history=[dict(kind="delivery", question="주문", answer="추천")],
-    )
-    decision = dialogue.Decision(
-        **decision_args(tool="cook", request="추천", method_change_quote=quote)
-    )
-    assert decision.resolve(body).tool == method
-
-
 def test_hungry_before_method_selection(monkeypatch):
     from app import chat
 
@@ -605,9 +436,9 @@ def test_hungry_before_method_selection(monkeypatch):
     card = asyncio.run(chat.respond(body, None, asyncio.Queue(), {}))
     assert card.type == "meal_selection" and [a.id for a in card.actions] == [
         "cook",
-        "delivery",
+        "clear_fridge",
     ]
-    for method in ("cook", "delivery"):
+    for method in ("cook", "clear_fridge"):
         follow = harness.Input(
             request_id=uuid4(),
             action=method,
@@ -618,15 +449,15 @@ def test_hungry_before_method_selection(monkeypatch):
             ],
         )
         action, _ = asyncio.run(dialogue.decide(follow))
-        assert action.tool == method and "10분" in action.request
+        assert action.tool == method
+        assert "10분" in action.request
 
 
-@pytest.mark.parametrize("tool", ["meal_selection", "delivery", "cook"])
-def test_explicit_home_cooking_beats_method_prompt_and_previous_delivery(tool):
+@pytest.mark.parametrize("tool", ["meal_selection", "cook"])
+def test_explicit_home_cooking_beats_method_prompt(tool):
     body = harness.Input(
         request_id=uuid4(),
         message="두부로 뭐 해먹을까?",
-        history=[dict(kind="delivery", question="주문", answer="추천")],
     )
     decision = dialogue.Decision(
         **decision_args(tool=tool, request=body.message, cooking_quote="뭐 해먹을까")

@@ -33,7 +33,6 @@ def test_progress_before_final_and_usage(monkeypatch):
             use_recipe_sources=False,
             total_minutes=None,
             interval_minutes=None,
-            origin="",
             topics=[],
             explain=False,
             answer='안녕 "토리"\n반가워요',

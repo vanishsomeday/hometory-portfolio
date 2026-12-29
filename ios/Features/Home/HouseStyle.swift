@@ -18,7 +18,7 @@ enum HousePage: String, CaseIterable, Identifiable {
   case log = "토리로그"
   case stock = "냉장노트"
   case wallet = "살림지갑"
-  case calendar = "생활달력"
+  case calendar = "생활정보"
   var id: Self { self }
   var icon: String {
     switch self {
@@ -50,7 +50,7 @@ struct HouseTabs: View {
               )
               .resizable().scaledToFit().frame(width: 21, height: 21)
             }
-            Text(tab == .home ? "홈" : tab == .calendar ? "생활정보" : tab.rawValue).font(
+            Text(tab == .home ? "홈" : tab.rawValue).font(
               .system(size: 13, weight: .medium)
             )
             .lineLimit(1)
@@ -99,7 +99,7 @@ struct Tutorial: View {
       Spacer(minLength: 16)
       VStack(spacing: 10) {
         ForEach(
-          [["오늘 뭐 먹지?", "월세 납부일 잊지 않게 알려줘!"], ["자취 초보가 꼭 알아야 할 게 뭐야?", "냉장고 털기"]], id: \.self
+          [["오늘 뭐 먹지?", "이번 주 소비기한 알려줘"], ["자취 초보가 꼭 알아야 할 게 뭐야?", "냉장고 털기"]], id: \.self
         ) { row in
           HStack(spacing: 8) {
             ForEach(row, id: \.self) { item in

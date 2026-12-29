@@ -18,7 +18,7 @@ from . import (
     workflows,
 )
 from .bridge import bridge, lifespan
-from .external import REGIONS, Price, Walk
+from .external import REGIONS, Price
 
 app = FastAPI(title="AI Team5", version="0.1.0", lifespan=lifespan)
 app.include_router(ingredient_photos.router)
@@ -68,15 +68,6 @@ async def price(p: Price, ctx=Depends(session.current)):
     return await bridge.call(ctx, "get_retail_prices", params=p.model_dump(mode="json"))
 
 
-@app.post("/external/walk")
-async def walk(p: Walk, ctx=Depends(session.current)):
-    if not p.origin.strip() and (p.lat is None or p.lon is None):
-        return {"status": "empty", "items": []}
-    return await bridge.call(
-        ctx, "get_walk_routes", params=p.model_dump(exclude_none=True)
-    )
-
-
 @app.get("/external/month")
 async def month(ctx=Depends(session.current)):
     result = await bridge.call(ctx, "get_monthly_foods", params={})
@@ -104,7 +95,7 @@ async def no_cache(request: Request, call_next):
     )
     if request.url.path == "/" or request.url.path.startswith("/static/"):
         response.headers["Content-Security-Policy"] = (
-            "default-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://thumb.wikimedia.org https://tile.openstreetmap.org; object-src 'none'; frame-ancestors 'none'; "
+            "default-src 'self'; img-src 'self' data: https://upload.wikimedia.org https://thumb.wikimedia.org; object-src 'none'; frame-ancestors 'none'; "
             "base-uri 'none'; form-action 'self'"
         )
         response.headers["X-Content-Type-Options"] = "nosniff"

@@ -42,7 +42,9 @@ def library():
     for doc in json.loads(
         Path(__file__).with_name("guide_corpus.json").read_text(encoding="utf8")
     ):
-        for topic, title, aliases, body in doc["sections"]:
+        for topic, title, aliases, body, *phrases in doc["sections"]:
+            # Extra examples are complete phrases, not independently weighted tags.
+            aliases = "\n".join([aliases, *phrases])
             for text in split_text(body):
                 source = dict(
                     title=title,
@@ -160,8 +162,12 @@ async def rank(question, groups, usage):
     for topic, rows in groups.items():
         for i, row in enumerate(rows):
             candidates.setdefault(row["chunk_id"], (topic, "", row, i))
+    phrase_matches = set()
     for topic, aliases, row in library():
-        candidates.setdefault(row["chunk_id"], (topic, aliases, row, None))
+        tags, *phrases = aliases.splitlines()
+        if any(phrase.rstrip(".") in question for phrase in phrases):
+            phrase_matches.add(row["chunk_id"])
+        candidates.setdefault(row["chunk_id"], (topic, tags, row, None))
     items = list(candidates.values())
     texts = tuple(f"{s['title']} {tags} {s['excerpt']}" for _, tags, s, _ in items)
     lexical, semantic = fitted(texts).scores(question)
@@ -190,6 +196,8 @@ async def rank(question, groups, usage):
         hits = sum(
             len(term) / 2 for term in tags.split() if len(term) > 1 and term in question
         )
+        if source["chunk_id"] in phrase_matches:
+            hits += 3
         if position is None and not hits and word < 0.09:
             continue
         prior = 0.0 if position is None else 0.12 / (1 + position)

@@ -278,7 +278,7 @@ struct MarketView: View {
     case .notDetermined: break
     default:
       cancel()
-      info = "위치 권한이 없어요. 출발 장소를 입력해 주세요."
+      info = "위치 권한이 없어요. 지역을 입력해 주세요."
     }
   }
   func cancel() {
@@ -298,171 +298,14 @@ struct MarketView: View {
       guard self.pending else { return }
       self.pending = false
       self.point = p
-      self.info = "현재 위치를 출발지로 선택했어요."
+      self.info = "현재 위치를 선택했어요."
     }
   }
   nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
     Task { @MainActor in
       guard self.pending else { return }
       self.cancel()
-      self.info = "위치를 찾지 못했어요. 출발 장소를 입력해 주세요."
+      self.info = "위치를 찾지 못했어요. 지역을 입력해 주세요."
     }
-  }
-}
-
-struct WalkingView: View {
-  struct Trip: Decodable, Sendable {
-    let name, origin: String
-    let minutes, meters: Int
-    let outbound, inbound: [String]?
-    let outMeters, backMeters, seconds: Int?
-    let turnLat, turnLon: Double?
-    let outLines, backLines: [[[Double]]]?
-  }
-  let onSelect: (String, Int, String) -> Void
-  init(
-    model: ChatModel, origin: String = "", minutes: Int = 30,
-    onSelect: @escaping (String, Int, String) -> Void = { _, _, _ in }
-  ) {
-    self.model = model
-    _origin = State(initialValue: origin)
-    _minutes = State(initialValue: minutes)
-    self.onSelect = onSelect
-  }
-  @State private var expanded: Int?
-  @ViewBuilder private func directions(_ label: String, _ meters: Int?, _ steps: [String]?)
-    -> some View
-  {
-    Text(label + (meters.map { " · " + $0.formatted() + "m" } ?? "")).font(.headline)
-    if let steps, !steps.isEmpty {
-      ForEach(steps.indices, id: \.self) { j in Text("\(j+1). " + steps[j]) }
-    } else {
-      Text("이 구간의 상세 안내가 제공되지 않았어요.")
-    }
-  }
-  struct Query: Encodable {
-    let origin: String
-    let minutes: Int
-    let lat, lon: Double?
-    let heading: Int
-    let waypoint: [String: Double]?
-  }
-  let model: ChatModel
-  @StateObject private var location = StartLocation()
-  @State private var origin = ""
-  @State private var minutes = 30
-  @State private var trips = [Trip]()
-  @State private var heading = Int.random(in: 0..<8)
-  @State private var routeID = UUID()
-  @State private var custom = false
-  @State private var chosen: Int?
-  @State private var info = ""
-  @State private var busy = false
-  var body: some View {
-    Form {
-      Section {
-        Label("왕복 \(minutes)분 이내", systemImage: "figure.walk").font(.title2.bold())
-        Text("출발지로 돌아오는 시간까지 계산해요. 실제 시간은 걷는 속도와 신호에 따라 달라져요.").font(.footnote).foregroundStyle(
-          .secondary)
-        Stepper("목표 시간 \(minutes)분", value: $minutes, in: 5...240, step: 5).onChange(of: minutes) {
-          clear()
-        }
-      }
-      Section("출발지") {
-        TextField("지역과 장소명 또는 역 이름", text: $origin).onChange(of: origin) {
-          if !origin.isEmpty { location.cancel() }
-          clear()
-        }
-        Button("현재 위치 선택") {
-          origin = ""
-          clear()
-          location.request()
-        }
-        if !location.info.isEmpty { Text(location.info) }
-        Text("조회할 때 출발지와 직접 고른 반환점을 서버와 TMAP에 전달해요. 장소명은 첫 검색 결과가 출발지이므로 결과에서 확인해 주세요.").font(
-          .footnote)
-      }
-      Button {
-        Task { await load() }
-      } label: {
-        Text(trips.isEmpty ? "왕복 코스 조회" : "다른 방향으로 다시 찾기").houseAction()
-      }.buttonStyle(.plain).listRowInsets(EdgeInsets()).listRowBackground(Color.clear).disabled(
-        origin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && location.point == nil)
-      if busy { ProgressView("왕복 시간을 계산하고 있어요") }
-      if !info.isEmpty { Text(info) }
-      ForEach(trips.indices, id: \.self) { i in
-        let x = trips[i]
-        Section(custom ? "직접 고른 반환점" : i == 0 ? "목표 시간에 가장 가까운 코스" : "다른 코스") {
-          Text(x.origin + " → " + x.name).font(.headline)
-          Text("왕복 약 \(x.minutes)분 · \(x.meters.formatted())m").bold()
-          if custom && x.minutes > minutes {
-            Text("목표보다 약 \(x.minutes-minutes)분 더 걸려요.").foregroundStyle(.red)
-          }
-          WalkMap(trip: x) { pin in Task { await load(pin) } }.id("\(routeID)-\(i)")
-          Button(chosen == i ? "선택한 코스" : "이 코스 선택") {
-            chosen = i
-            onSelect("\(x.name) 왕복 약 \(x.minutes)분 · \(x.meters)m", minutes, origin)
-            expanded = i
-          }
-
-          DisclosureGroup(
-            isExpanded: Binding(
-              get: { expanded == i },
-              set: { open in
-                expanded = open ? i : nil
-
-              })
-          ) {
-            if let lat = x.turnLat, let lon = x.turnLon,
-              let url = URL(string: "https://maps.apple.com/?ll=\(lat),\(lon)&q=반환점")
-            {
-              Link("지도에서 반환점 보기", destination: url).foregroundStyle(Color.pineInk)
-            }
-            directions("가는 길", x.outMeters, x.outbound)
-            directions("돌아오는 길", x.backMeters, x.inbound)
-          } label: {
-            Text("구간별 길 안내")
-          }
-        }
-      }
-    }.houseSurface().navigationTitle("동네 산책").navigationBarTitleDisplayMode(.inline).disabled(busy)
-      .onDisappear { location.cancel() }
-  }
-  private func clear() {
-    expanded = nil
-    info = ""
-    chosen = nil
-    custom = false
-    trips = []
-  }
-  private func load(_ pin: CLLocationCoordinate2D? = nil) async {
-    guard !busy else { return }
-    busy = true
-    info = ""
-    expanded = nil
-    defer { busy = false }
-    let q = Query(
-      origin: origin, minutes: minutes, lat: location.point?.latitude,
-      lon: location.point?.longitude, heading: heading,
-      waypoint: pin.map { ["lat": $0.latitude, "lon": $0.longitude] })
-    if pin == nil { heading = (heading + 3) % 8 }
-    do {
-      let r: Lookup<Trip> = try await model.food("external/walk", JSONEncoder().encode(q))
-      let matches = r.items.filter { trip in
-        if pin != nil { return trip.name.hasPrefix("직접 선택한 반환점") }
-        let seconds = trip.seconds ?? trip.minutes * 60
-        return (q.minutes * 48...q.minutes * 60).contains(seconds)
-      }
-      guard !matches.isEmpty else {
-        info =
-          ["ok", "empty"].contains(r.status)
-          ? (pin == nil ? "시간에 맞는 새 길이 없어요. 다른 방향을 찾아보세요." : "선택한 곳까지 걸어갈 길을 찾지 못했어요.") : r.notice
-        return
-      }
-      chosen = nil
-      trips = matches
-      custom = pin != nil
-      routeID = UUID()
-    } catch { info = error.localizedDescription }
   }
 }

@@ -8,7 +8,6 @@ struct ChatView: View {
   @State private var panel: FoodPanel?
   let settingsOpen: Bool
   @State private var recording = false
-  @State private var walk: ChatModel.Turn?
   let listen: Bool
   let startTyping: Bool
   @State private var started = false
@@ -34,7 +33,7 @@ struct ChatView: View {
       return turn.selected == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
     }
     let ids = Set(model.conversation.last?.reply.actions.map(\.id) ?? [])
-    return ids == ["cook", "delivery"] ? ChatChoice.meals : []
+    return ids == ["cook", "clear_fridge"] ? ChatChoice.meals : []
   }
 
   var body: some View {
@@ -101,14 +100,6 @@ struct ChatView: View {
                   }
                   if turn.reply.type == "guide" { IssueFollowup(model: model, turn: turn) }
                 }
-                if turn.reply.type == "walk" {
-                  if let summary = turn.walkSummary { Text(summary).font(.headline) }
-                  Button {
-                    walk = turn
-                  } label: {
-                    Label("실제 산책 경로 보기", systemImage: "figure.walk").houseAction()
-                  }
-                }
                 if let sources = turn.reply.sources, !sources.isEmpty {
                   GuideSources(sources: sources)
                 }
@@ -163,7 +154,6 @@ struct ChatView: View {
               if model.outgoing != nil { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: model.conversation.count) {
-              if let last = model.conversation.last, last.reply.type == "walk" { walk = last }
               if let last = model.conversation.last, last.reply.data?.recipe != nil {
                 proxy.scrollTo(last.id, anchor: .top)
               } else {
@@ -225,16 +215,6 @@ struct ChatView: View {
         if text.count > 400 { Text("400자 이하로 입력해 주세요.").font(.caption) }
       }
     }
-    .sheet(item: $walk) { turn in
-      NavigationStack {
-        WalkingView(
-          model: model, origin: turn.id == model.conversation.last?.id ? model.lastOrigin : "",
-          minutes: turn.walkMinutes ?? turn.reply.data?.minutes ?? 30
-        ) { summary, minutes, origin in
-          model.recordWalk(summary, minutes: minutes, origin: origin, id: turn.id)
-        }.toolbar { Button("닫기") { walk = nil } }
-      }.presentationDetents([.large])
-    }
     .sheet(item: $receiptTurn) { turn in
       FoodView(model: model, initial: .receipt, expense: turn.reply.data?.expense, request: turn.id)
     }
@@ -285,8 +265,8 @@ struct ChatView: View {
         turn.reply.options.indices.contains(index)
       else { return }
       model.select(index, for: id)
-    case .cook, .delivery:
-      model.send(choice.label, action: choice == .cook ? "cook" : "delivery")
+    case .cook, .clearFridge:
+      model.send(choice.label, action: choice == .cook ? "cook" : "clear_fridge")
     }
   }
 

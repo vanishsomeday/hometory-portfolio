@@ -1,5 +1,4 @@
 import asyncio
-import json
 from datetime import date
 
 import httpx
@@ -143,44 +142,8 @@ def test_refs(monkeypatch):
     assert asyncio.run(chat.with_recipes(True, "질문", stock)) == "질문"
 
 
-def test_walk():
-    legs = []
-
-    times = iter([2300, 2200, 900, 901, 830, 870])
-
-    def handler(r):
-        assert r.method == "POST"
-        q = json.loads(r.content)
-        a, b = (q["startX"], q["startY"]), (q["endX"], q["endY"])
-        legs.append((a, b))
-        seconds = next(times, 2250)
-        return httpx.Response(
-            200,
-            json={
-                "features": [
-                    {
-                        "properties": {
-                            "totalTime": seconds,
-                            "totalDistance": 400,
-                            "description": f"{a}에서 {b} 방향으로 직진",
-                        }
-                    }
-                ]
-            },
-        )
-
-    request = e.Walk(minutes=30, lon=129, lat=37)
-    trips = run(handler, e.walking, request)
-    assert len(legs) == 6 and all((b, a) in legs for a, b in legs)
-    assert [t["minutes"] for t in trips] == [29] and trips[0]["meters"] == 800
-    assert trips[0]["seconds"] == 1700
-    assert trips[0]["outbound"] and trips[0]["inbound"]
-    assert run(handler, e.walking, request) == []
-    assert not e.cache
-
-
 def test_disabled():
-    for kind in ("KAMIS", "NONGSARO", "TMAP", "FOODSAFETY"):
+    for kind in ("KAMIS", "NONGSARO", "FOODSAFETY"):
         assert asyncio.run(e.lookup(kind, {})) == {
             "status": "unconfigured",
             "items": [],
@@ -198,44 +161,3 @@ def test_seasonal_fallback(monkeypatch):
         r["status"] == "snapshot" and r["items"] and r["as_of"] and not r["confirmed"]
     )
     assert not e.cache
-
-
-def test_walk_map_and_custom_turn():
-    calls = []
-
-    def handler(r):
-        q = json.loads(r.content)
-        a = [q["startX"], q["startY"]]
-        b = [q["endX"], q["endY"]]
-        calls.append((a, b))
-        mid = [a[0], b[1]]
-        return httpx.Response(
-            200,
-            json={
-                "features": [
-                    {"properties": {"totalTime": 800, "totalDistance": 920}},
-                    {"geometry": {"type": "LineString", "coordinates": [a, mid]}},
-                    {"geometry": {"type": "LineString", "coordinates": [mid, b]}},
-                ]
-            },
-        )
-
-    params = dict(lat=37, lon=127, minutes=30)
-    first = run(handler, e.walking, e.Walk(**params, heading=0))
-    second = run(handler, e.walking, e.Walk(**params, heading=3))
-    assert len(calls) == 8
-    assert {t["name"] for t in first}.isdisjoint(t["name"] for t in second)
-    calls.clear()
-    (trip,) = run(
-        handler, e.walking, e.Walk(**params, waypoint={"lat": 37.01, "lon": 127.02})
-    )
-    start, turn = [127, 37], [127.02, 37.01]
-    assert calls == [(start, turn), (turn, start)]
-    assert len(trip["outLines"]) == 2
-    assert trip["outLines"][0][0] == trip["backLines"][-1][-1] == tuple(start)
-    assert trip["outLines"][-1][-1] == trip["backLines"][0][0] == tuple(turn)
-    assert not e.cache
-    with pytest.raises(ValueError):
-        e.Walk(**params, waypoint={"lat": 37})
-    with pytest.raises(ValueError):
-        e.Walk(**params, heading=8)

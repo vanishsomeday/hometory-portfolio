@@ -109,17 +109,6 @@ async def resolve(message, ctx):
             "chat",
             "저장 결과를 확인하지 못한 기록은 저장됐다고 말씀드릴 수 없어요. 실제 내역을 함께 확인해 볼까요?",
         )
-    if (
-        re.search("동네|근처|주변|이사", q)
-        and re.search("걸을만|걷기좋|산책할만|산책길추천", q)
-        and not re.search("에서|분|시간|출발|말고|싫|걸으면안|걷기힘", q)
-    ):
-        return Card(
-            type="walk",
-            state="needs_input",
-            message="어디서 출발하고 몇 분 정도 걷고 싶으세요? 가까운 역이나 공원을 입력하고 왕복 시간을 골라 주세요.",
-            data={"origin": "", "minutes": 30},
-        )
     amounts = stock_proposals.quantities(message)
     if amounts:
         return amounts
@@ -150,20 +139,17 @@ async def resolve(message, ctx):
             "https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety",
             "상하기 쉬운 식품은 신속하게 냉장 보관합니다.",
         )
-    if re.search("이불|침구", q) and re.search("마지막|언제|기록", q):
-        return Card(
-            type="checklist",
-            message="이불 세탁 완료 기록을 확인할 수 없어요. 세탁한 날을 남겨 두면 다음 일정을 잡을 수 있어요.",
-            data={"lookup": "bedding"},
-        )
-    if "이번주" in q and re.search("까먹|잊|일정|할일|놓친|미완료", q):
+    if "이번주" in q and re.search(
+        "까먹|잊|일정|할일|놓친|미완료|소비기한|확인일|기한|먼저먹", q
+    ):
         day = rotation.today()
         end = day + timedelta(days=6 - day.weekday())
         stock = (await food.home(ctx))["stock"]
         due = [
             f"{r['name']} {r['check_date']}"
             for r in stock
-            if r.get("check_date")
+            if r.get("quantity", 0) > 0
+            and r.get("check_date")
             and day.isoformat() <= r["check_date"] <= end.isoformat()
         ]
         return Card(

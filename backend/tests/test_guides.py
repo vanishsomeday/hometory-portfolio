@@ -173,8 +173,8 @@ def test_stdio_isolation(monkeypatch):
                     monkeypatch.delenv(key, raising=False)
                 external = await b.call(
                     ctx("first"),
-                    "get_walk_routes",
-                    params={"origin": "서울역", "minutes": 30},
+                    "find_recipes",
+                    params={"ingredient": "감자"},
                 )
                 assert external["status"] == "unconfigured"
                 original = b.household.session
@@ -218,7 +218,7 @@ def test_transport_isolation(monkeypatch):
 
         monkeypatch.setattr(router, "start", lambda worker: None)
         monkeypatch.setattr(router.external, "call", fake)
-        assert await router.call(None, "get_walk_routes") == "get_walk_routes"
+        assert await router.call(None, "find_recipes") == "find_recipes"
         assert not router.household.reset.is_set()
         assert router.external.allowed.isdisjoint(router.household.allowed)
 

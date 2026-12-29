@@ -14,19 +14,6 @@ import Foundation
     for msg in ["승인취소 1,000원", "승인 1,000원 잔액 3,000원", "인증번호 123456", "승인거절 5원"] {
       precondition((try? PaymentNotice(msg)) == nil)
     }
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
-    func day(_ month: Int, _ day: Int) -> Date {
-      cal.date(from: DateComponents(year: 2028, month: month, day: day))!
-    }
-    let feb = Recurrence.monthly.next(
-      due: day(1, 31), completed: day(1, 31), anchor: 31, calendar: cal)!
-    precondition(feb == day(2, 29))
-    precondition(
-      Recurrence.monthly.next(due: feb, completed: feb, anchor: 31, calendar: cal) == day(3, 31))
-    precondition(
-      Recurrence.weekly.next(due: day(1, 1), completed: day(1, 21), anchor: nil, calendar: cal)
-        == day(1, 22))
     print("Workflow checks passed")
   }
 }

@@ -109,7 +109,6 @@ struct FoodView: View {
                 }
                 Section("생활 정보") {
                   NavigationLink("이달의 식재료") { MonthlyView(model: model, home: home) }
-                  NavigationLink("시간별 산책 코스") { WalkingView(model: model) }
                 }
                 Section("보유 재료 · 눌러서 사용 기록") {
                   if home.stock.isEmpty { Text("등록한 재료가 없어요.") }

@@ -84,12 +84,8 @@ import Foundation
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     let encoder = JSONEncoder()
     for n in dirty {
-      let batch = turns[n * size..<min(turns.count, (n + 1) * size)].map { turn in
-        var safe = turn
-        safe.walkSummary = nil
-        return safe
-      }
-      try publish(encoder.encode(batch), to: page(n))
+      let batch = turns[n * size..<min(turns.count, (n + 1) * size)]
+      try publish(encoder.encode(Array(batch)), to: page(n))
     }
     try publish(
       encoder.encode(Index(count: turns.count, firstTurn: firstTurn, reminders: reminders)),

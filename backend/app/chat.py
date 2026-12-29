@@ -134,7 +134,7 @@ async def respond(body, ctx, q, usage):
         count_usage(usage, tokens)
         return proposal
     if isinstance(action, dialogue.ChooseMethod):
-        return harness.card("meal_selection", "오늘은 어떻게 먹을까요?")
+        return harness.card("meal_selection", "어떤 요리를 찾아볼까요?")
     if isinstance(action, dialogue.Reply):
         return action.response.render()
     if isinstance(action, dialogue.Read):
@@ -153,20 +153,6 @@ async def respond(body, ctx, q, usage):
             )
         return food.direct(
             "식비" if action.tool == "get_budget" else "재고", await read(action.tool)
-        )
-    if isinstance(action, dialogue.Walk):
-        if not 5 <= action.minutes <= 240:
-            return harness.card(
-                "chat", "산책 시간은 왕복 5분에서 240분 사이로 정해 주세요."
-            )
-        origin = action.origin.strip()
-        if origin not in body.message or len(origin) > 100:
-            origin = ""
-        return harness.Card(
-            type="walk",
-            state="needs_input",
-            data=dict(minutes=action.minutes, origin=origin),
-            message=f"왕복 {action.minutes}분 안에 돌아올 수 있는 동네 산책길을 찾아볼게요. 출발지를 확인해 주세요.",
         )
     if isinstance(action, dialogue.Guide):
         sources = await guides.evidence(ctx, action.topics, action.question, usage)
@@ -193,45 +179,38 @@ async def respond(body, ctx, q, usage):
             dialogue.plan_context(body, action), slots
         )
     elif isinstance(action, dialogue.Meal):
-        delivery = action.tool == "delivery"
-        data = await read("get_budget" if delivery else "get_inventory")
+        data = await read("get_inventory")
         clearing = action.tool == "clear_fridge"
         priority = []
-        if not delivery:
-            data = data | {"stock": rotation.ranked(data["stock"])}
-            if clearing:
-                if not data["stock"]:
-                    return harness.card(
-                        "chat",
-                        "지금 추천에 사용할 재료가 없어요. 냉장노트에서 재료와 날짜를 확인해 주세요.",
-                    )
-                priority = rotation.priority(data["stock"])
-        context, excluded = dialogue.meal_context(body, action)
+        data = data | {"stock": rotation.ranked(data["stock"])}
+        if clearing:
+            if not data["stock"]:
+                return harness.card(
+                    "chat",
+                    "지금 추천에 사용할 재료가 없어요. 냉장노트에서 재료와 날짜를 확인해 주세요.",
+                )
+            priority = rotation.priority(data["stock"])
+        context, _ = dialogue.meal_context(body, action)
         if clearing:
             context += (
                 "\n냉장고 털기 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
                 + json.dumps(priority, ensure_ascii=False)
             )
 
-        message = food.prompt(context, data, delivery=delivery)
-        if not delivery:
-            if action.use_recipe_sources:
-                message = await with_recipes(
-                    ctx, message, data["stock"], body.seasonal_ingredient
-                )
-            card, tokens = await harness.cook_recipe(message)
-            if clearing:
-                card = rotation_card(card, priority)
-                if card.type == "recipe":
-                    card.data["priority"] = [
-                        f"{item['name']} · D-{item['days_left']}"
-                        for item in data["stock"]
-                        if "days_left" in item
-                    ][:4]
-        elif action.related_turns or action.exclude_previous:
-            card, tokens = await harness.refine_menu(message, excluded)
-        else:
-            card, tokens = await harness.alternatives(message, "delivery")
+        message = food.prompt(context, data)
+        if action.use_recipe_sources:
+            message = await with_recipes(
+                ctx, message, data["stock"], body.seasonal_ingredient
+            )
+        card, tokens = await harness.cook_recipe(message)
+        if clearing:
+            card = rotation_card(card, priority)
+            if card.type == "recipe":
+                card.data["priority"] = [
+                    f"{item['name']} · D-{item['days_left']}"
+                    for item in data["stock"]
+                    if "days_left" in item
+                ][:4]
     else:
         raise harness.ProviderError("invalid_plan")
     count_usage(usage, tokens)
@@ -269,9 +248,7 @@ async def work(uid, token, body, q):
                 },
                 headers={"Prefer": "return=representation"},
                 json={
-                    "result": result | {"data": result["data"] | {"origin": ""}}
-                    if result and result["type"] == "walk"
-                    else result,
+                    "result": result,
                     "status": state,
                     "completed_at": "now",
                     "error_code": None if result else reason,

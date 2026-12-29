@@ -11,7 +11,6 @@
     <script src="/static/stock.js" defer></script>
     <script src="/static/receipts.js" defer></script>
     <script src="/static/house.js" defer></script>
-    <script src="/static/walk.js" defer></script>
   </head>
   <body>
     <p id="boot" role="status">로그인 확인 중…</p>
@@ -105,34 +104,6 @@
         <p>냉장노트에 없는 제철 재료를 찾아보세요.</p>
         <button id="monthly">제철 재료 조회</button>
         <div id="foods" aria-live="polite"></div>
-      </section>
-      <section id="walk" hidden>
-        <h2>동네 산책</h2>
-        <p>
-          출발지로 돌아오는 시간까지 포함합니다. 조회 시 장소명을 TMAP에
-          전달합니다.
-        </p>
-        <form id="route">
-          <label
-            >출발지<input
-              id="origin"
-              placeholder="예시 · 서울시청"
-              required
-              maxlength="100"
-          /></label>
-          <label
-            >왕복 시간(분)<input
-              type="number"
-              id="minutes"
-              min="5"
-              max="240"
-              value="30"
-              required
-          /></label>
-          <button>산책길 찾기</button>
-        </form>
-        <p id="walkStatus" role="status"></p>
-        <div id="trips" aria-live="polite"></div>
       </section>
     </main>
     <dialog aria-labelledby="signTitle">
@@ -297,11 +268,7 @@
       </button>
       <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
       <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
-      <button id="moveOpen">
-        <img src="/static/MenuCalendar.svg" alt="" />입주 체크리스트 · 생활 일정
-      </button>
       <a href="#season">제철 재료</a>
-      <a href="#walk">동네 산책</a>
       <button id="introOpen">
         <img src="/static/MenuSettings.svg" alt="" />처음 안내와 설정
       </button>
