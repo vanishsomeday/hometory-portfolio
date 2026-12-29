@@ -1228,3 +1228,29 @@ body:has(#drawer[open]) #reset { display: none; }
   #stock h2, .budget-heading h2 { font-size: 16px; }
   #clearFridge, .budget-heading button { font-size: 13px; padding: 12px 9px; }
 }
+
+#restock {
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+#restock h2 { margin: 0 0 10px; }
+#restock h3, #restock summary {
+  color: var(--accent);
+  font-size: 15px;
+  margin: 10px 0 4px;
+}
+#restock summary { cursor: pointer; }
+#restock small { display: block; color: var(--muted); line-height: 1.55; }
+#restock .suggestion, #restock .saved-item, #restock .suggestion > div:last-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#restock .suggestion, #restock .saved-item { justify-content: space-between; padding: 6px 0; }
+#restock .suggestion + .suggestion { border-top: 1px solid var(--rule); }
+#restock button { font-size: 13px; padding: 10px 9px; min-height: 40px; }
+#restock .plain-action { background: transparent; color: var(--click); font-weight: 500; }
+#restock .plain-action:hover { background: var(--paper); }

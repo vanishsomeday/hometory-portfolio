@@ -4,7 +4,8 @@ import re
 from datetime import timedelta
 from uuid import NAMESPACE_URL, uuid5
 
-from . import food, rotation, spending, stock_proposals
+from . import food, restock, rotation, spending, stock_proposals
+from .bridge import bridge
 from .harness import Card, card
 
 
@@ -182,9 +183,14 @@ async def resolve(message, ctx):
                 "end": end.isoformat(),
             },
         )
-    if re.search("장봐|장보|장볼|장보기", q) and re.search(
-        "뭐있|뭐가있|뭐남|재고|뭐사야", q
+    if re.search(
+        "장보기목록|장보기예보|장보기추천|재구매추천|다시살재료|떨어져가는재료"
+        "|(?:장봐|장보|장볼|장보기|마트|냉장고|재료).*(?:뭐|뭘)(?:를|가)?(?:사|살)"
+        "|^(?:오늘|지금)?(?:뭐|뭘)(?:를|가)?사야(?:해|돼|할까|하지|하나)?[?？!]*$",
+        q,
     ):
+        return card("chat", restock.answer(await bridge.call(ctx, "get_restock")))
+    if re.search("장봐|장보|장볼|장보기", q) and re.search("뭐있|뭐가있|뭐남|재고", q):
         from .household import snapshot
 
         data = snapshot(await food.home(ctx), True)

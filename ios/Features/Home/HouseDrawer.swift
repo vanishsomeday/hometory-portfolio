@@ -12,11 +12,53 @@ struct MenuButton: View {
 
 enum DrawerAction {
   case page(HousePage)
-  case help, settings, logout
+  case resume(UUID)
+  case newChat, help, settings, logout
 }
 
 struct HouseDrawer: View {
+  @ObservedObject var model: ChatModel
   let name: String
+  @GestureState private var drag: Drag?
+  private struct Drag {
+    let page: HousePage
+    let dy: CGFloat
+  }
+  private func target(_ page: HousePage, _ dy: CGFloat) -> Int {
+    let index = model.menuOrder.firstIndex(of: page) ?? 0
+    return min(model.menuOrder.count - 1, max(0, index + Int((dy / 54).rounded())))
+  }
+  private func offset(_ page: HousePage) -> CGFloat {
+    guard let drag, let from = model.menuOrder.firstIndex(of: drag.page),
+      let index = model.menuOrder.firstIndex(of: page)
+    else { return 0 }
+    let to = target(drag.page, drag.dy)
+    if page == drag.page {
+      return min(CGFloat(model.menuOrder.count - 1 - from) * 54, max(-CGFloat(from) * 54, drag.dy))
+    }
+    if index > from && index <= to { return -54 }
+    if index < from && index >= to { return 54 }
+    return 0
+  }
+  private func reorder(_ page: HousePage) -> some Gesture {
+    LongPressGesture(minimumDuration: 0.32).sequenced(
+      before: DragGesture(minimumDistance: 0, coordinateSpace: .global)
+    )
+    .updating($drag) { value, state, _ in
+      if case .second(true, let move) = value {
+        state = Drag(page: page, dy: move?.translation.height ?? 0)
+      }
+    }.onEnded { value in
+      guard case .second(true, let move?) = value,
+        let from = model.menuOrder.firstIndex(of: page)
+      else { return }
+      let to = target(page, move.translation.height)
+      var order = model.menuOrder
+      order.remove(at: from)
+      order.insert(page, at: to)
+      model.saveMenu(order)
+    }
+  }
   let busy: Bool
   let close: () -> Void
   let select: (DrawerAction) -> Void
@@ -58,11 +100,38 @@ struct HouseDrawer: View {
           Divider().padding(.leading, 25).padding(.trailing, 19).padding(.top, 13).padding(
             .bottom, 10)
           Group {
-            row("홈화면", "MenuHome", 16, .page(.home))
-            row("토리로그", "DiaryChat", 19, .page(.log))
-            row("냉장노트", "DiaryFridge", 19, .page(.stock))
-            row("살림지갑", "DiaryAcorn", 24.5, .page(.wallet))
-            row("식재료 캘린더", "MenuCalendar", 17, .page(.calendar))
+            Button {
+              select(.newChat)
+            } label: {
+              Label("새 채팅", systemImage: "square.and.pencil").font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 48)
+                .background(Color.softApricot, in: RoundedRectangle(cornerRadius: 12))
+            }.disabled(busy || model.pending != nil).padding(.bottom, 6)
+            ForEach(model.menuOrder) { tab in
+              row(tab.menuTitle, tab.menuIcon, tab == .wallet ? 24.5 : 18, .page(tab))
+                .frame(height: 54)
+                .background(
+                  drag?.page == tab ? Color.softApricot : .clear,
+                  in: RoundedRectangle(cornerRadius: 9)
+                )
+                .offset(y: offset(tab)).zIndex(drag?.page == tab ? 1 : 0)
+                .animation(.easeOut(duration: 0.15), value: drag?.page == tab ? 0 : offset(tab))
+                .highPriorityGesture(reorder(tab))
+            }
+            if !model.recentChats.isEmpty {
+              Text("최근 대화").font(.caption).foregroundStyle(.secondary).padding(.top, 18)
+              ForEach(model.recentChats) { first in
+                if let thread = first.threadID {
+                  Button {
+                    select(.resume(thread))
+                  } label: {
+                    Text(first.question).font(.subheadline).lineLimit(1)
+                      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                      .contentShape(Rectangle())
+                  }.disabled(busy || model.pending != nil)
+                }
+              }
+            }
             Spacer(minLength: 24)
             row("고객센터", "MenuInfo", 18, .help, bottom: true)
             row("설정", "MenuSettings", 20, .settings, bottom: true)
@@ -104,5 +173,34 @@ struct HouseHelp: View {
       }.navigationTitle("고객센터").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("닫기") { dismiss() } }
     }
+  }
+}
+
+extension HousePage {
+  static let defaultMenu: [HousePage] = [.home, .stock, .wallet, .calendar, .log]
+  var menuTitle: String { self == .home ? "홈화면" : rawValue }
+  var menuIcon: String { self == .home ? "MenuHome" : self == .calendar ? "MenuCalendar" : icon }
+}
+
+struct MenuEditor: View {
+  @ObservedObject var model: ChatModel
+  @State private var order: [HousePage] = []
+  @Environment(\.dismiss) private var dismiss
+  var body: some View {
+    List {
+      ForEach(order) { page in
+        Label {
+          Text(page.menuTitle)
+        } icon: {
+          Image(page.menuIcon).resizable().scaledToFit().frame(width: 22, height: 22)
+        }
+      }.onMove { source, target in order.move(fromOffsets: source, toOffset: target) }
+      Button("기본 순서로 되돌리기") { order = HousePage.defaultMenu }
+      Button("순서 저장") {
+        model.saveMenu(order)
+        dismiss()
+      }.bold()
+    }.environment(\.editMode, .constant(.active))
+      .navigationTitle("메뉴 순서 변경").onAppear { order = model.menuOrder }
   }
 }

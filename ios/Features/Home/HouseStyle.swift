@@ -18,7 +18,7 @@ enum HousePage: String, CaseIterable, Identifiable {
   case log = "토리로그"
   case stock = "냉장노트"
   case wallet = "살림지갑"
-  case calendar = "식재료 캘린더"
+  case calendar = "캘린더"
   var id: Self { self }
   var icon: String {
     switch self {

@@ -10,6 +10,8 @@ struct HouseholdView: View {
   }
   @State private var page = HousePage.home
   @State private var snapshot: FoodHome?
+  @State private var stockQuery = ""
+  @State private var reportRevision = 0
   @State private var issue = ""
   @State private var panel: FoodPanel?
   @State private var purchases: StockGroup?
@@ -80,6 +82,7 @@ struct HouseholdView: View {
     defer { loading = false }
     do {
       snapshot = try await model.stockSnapshot()
+      reportRevision += 1
       if model.signedIn { await LocalAlerts.shared.reconcile(snapshot?.stock ?? []) }
       issue = ""
     } catch { issue = error.localizedDescription }
@@ -249,7 +252,7 @@ struct HouseholdView: View {
               typing = false
             } label: {
               Image(systemName: "square.and.pencil").frame(width: 40, height: 44)
-            }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 대화")
+            }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 채팅")
             MenuButton(action: openMenu).foregroundStyle(Color.apricot)
           }.padding(.trailing, 20)
           ChatView(
@@ -274,6 +277,12 @@ struct HouseholdView: View {
         introduced = true
         page = tab
       }
+    case .resume(let thread):
+      model.resumeConversation(thread)
+      open()
+    case .newChat:
+      model.startConversation()
+      open(keyboard: true)
     case .settings: settings = true
     case .help: help = true
     case .logout: logout()
@@ -285,14 +294,18 @@ struct HouseholdView: View {
         .contentShape(Rectangle()).onTapGesture { withAnimation { menu = false } }
         .accessibilityHidden(true).transition(.opacity)
       HouseDrawer(
-        name: model.displayName, busy: model.busy, close: { withAnimation { menu = false } }
+        model: model, name: model.displayName, busy: model.busy, close: { withAnimation { menu = false } }
       ) { action in
         menu = false
-        if chat {
-          afterChat = action
-          chat = false
-        } else {
-          navigate(action)
+        switch action {
+        case .newChat, .resume: navigate(action)
+        default:
+          if chat {
+            afterChat = action
+            chat = false
+          } else {
+            navigate(action)
+          }
         }
       }.transition(.move(edge: .trailing))
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -362,7 +375,12 @@ struct HouseholdView: View {
   }
   @ViewBuilder private var cards: some View {
     if let home = snapshot, !home.stock.isEmpty {
-      let sorted = StockGroup.list(home.stock)
+      let term = stockQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+      let sorted = StockGroup.list(home.stock).filter { group in
+        term.isEmpty || group.id.name.localizedCaseInsensitiveContains(term)
+          || group.lots.contains { $0.name.localizedCaseInsensitiveContains(term) }
+      }
+      if sorted.isEmpty { Text("표시할 재료가 없어요.").foregroundStyle(.secondary) }
       LazyVGrid(
         columns: Array(
           repeating: GridItem(.flexible(), spacing: 10), count: type.isAccessibilitySize ? 1 : 2),
@@ -420,6 +438,7 @@ struct HouseholdView: View {
             .white
           ).background(Color.apricot, in: RoundedRectangle(cornerRadius: 9))
       }
+      ShoppingView(model: model, revision: reportRevision)
       HStack {
         Text("보관 중 \(StockGroup.list(home.stock).count)건").font(.headline)
         Spacer()
@@ -431,6 +450,8 @@ struct HouseholdView: View {
       }
       Text(home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿔요.")
         .font(.caption).foregroundStyle(.secondary)
+      TextField("보관 중인 재료 검색", text: $stockQuery).textFieldStyle(.roundedBorder)
+        .submitLabel(.search)
       cards
       Button {
         if model.send("냉장고 털기", action: "clear_fridge") { open() }
@@ -450,11 +471,12 @@ struct HouseholdView: View {
   }
   @ViewBuilder private var wallet: some View {
     if let home = snapshot {
+      WalletSummary(model: model, revision: reportRevision)
       VStack(alignment: .leading, spacing: 12) {
         Text("이번 주 남은 식비").font(.subheadline)
         Text(remaining.map { "\($0.formatted())원" } ?? "미설정").font(.largeTitle.bold())
         Text("식비 지출 \(home.spent.formatted())원").font(.footnote)
-        Button("주간 예산 설정") { panel = .taste }.foregroundStyle(Color.apricot)
+        Button("주간 식비 설정") { panel = .taste }.foregroundStyle(Color.apricot)
       }.frame(maxWidth: .infinity, alignment: .leading).padding().raised()
       Button {
         page = .stock
@@ -466,7 +488,7 @@ struct HouseholdView: View {
     }
   }
   @ViewBuilder private var calendar: some View {
-    FoodCalendar(stock: snapshot?.stock ?? [], photos: photos, edit: { lot = $0 }) { question in
+    FoodCalendar(model: model, revision: reportRevision, stock: snapshot?.stock ?? [], photos: photos, edit: { lot = $0 }) { question in
       open(question, keyboard: true)
     }
     Divider()

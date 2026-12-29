@@ -8,6 +8,7 @@ from . import memory
 
 FIELD = "_chat_v1"
 WALLET = "_wallet_v1"
+SHOPPING = "_shopping_v1"
 # One Uvicorn process on the existing service. Keep related preference and
 # chat writes in one critical section until the DB can do its own CAS.
 _locks = [asyncio.Lock() for _ in range(64)]
@@ -22,7 +23,7 @@ def missing(response):
 
 
 def public_preferences(data):
-    return {k: v for k, v in data.items() if k not in (FIELD, WALLET)}
+    return {k: v for k, v in data.items() if k not in (FIELD, WALLET, SHOPPING)}
 
 
 async def existing(client):
@@ -31,10 +32,12 @@ async def existing(client):
     return r.json()["preferences"]
 
 
-async def read(client):
+async def read(client, *, preferences=None):
     r = await client.post("/rest/v1/rpc/chat_profile", json={})
     if missing(r):
-        return memory.project((await existing(client)).get(FIELD, {}))
+        if preferences is None:
+            preferences = await existing(client)
+        return memory.project(preferences.get(FIELD, {}))
     r.raise_for_status()
     return memory.project(r.json())
 
@@ -69,7 +72,7 @@ async def save_preferences(ctx, preferences, rpc):
     uid, client = ctx
     async with lock(uid):
         old = await existing(client)
-        for key in (FIELD, WALLET):
+        for key in (FIELD, WALLET, SHOPPING):
             if key in old:
                 preferences[key] = old[key]
         await rpc(client, "meal_memory", {"p": preferences})

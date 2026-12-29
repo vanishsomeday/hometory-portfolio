@@ -1,6 +1,6 @@
 """Shared allowlisted projections for stdio and authenticated startup reads."""
 
-from . import food_units, profile_store, rotation
+from . import food_units, profile_store, restock, rotation
 
 
 def snapshot(data, inventory):
@@ -38,6 +38,8 @@ def search_params(terms, features):
 
 
 async def direct_read(client, name, args):
+    if name == "get_restock":
+        return await restock.read(client)
     if name == "get_chat_profile":
         return await profile_store.read(client)
     if name == "search_guides":

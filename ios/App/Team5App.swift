@@ -119,6 +119,9 @@ struct RootView: View {
       NavigationStack {
         Form {
           if chat.signedIn {
+            Section("메뉴") {
+              NavigationLink("메뉴 순서 변경") { MenuEditor(model: chat) }
+            }
             Section("첫 살림 설정") {
               Button("처음 안내 다시 보기") {
                 chat.setIntroComplete(false)

@@ -13,6 +13,7 @@ from . import (
     food,
     ingredient_photos,
     photo_inspection,
+    restock,
     session,
     spending,
     web_session,
@@ -40,6 +41,16 @@ async def dashboard(
 ):
     home = await food.home(ctx)
     return food.Dashboard(home).view(q, short)
+
+
+@app.get("/food/restock")
+async def shopping(ctx=Depends(session.current)):
+    return await bridge.call(ctx, "get_restock")
+
+
+@app.post("/food/restock")
+async def shopping_feedback(body: restock.Feedback, ctx=Depends(session.current)):
+    return await restock.update(ctx, body)
 
 
 @app.get("/web/expenses/month")
