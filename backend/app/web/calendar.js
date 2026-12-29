@@ -1,12 +1,25 @@
 "use strict";
+function calendarTiming(item, today) {
+  // Both keys are Korean calendar dates. Ignore the device's time zone and DST.
+  const days = (Date.parse(item.check_date) - Date.parse(today)) / 86400000;
+  const check = item.expiry_type === "check";
+  const level = check ? "check" : days < 0 ? "past" : days <= 3 ? "soon" : "later";
+  const kind = check ? "확인일" : item.estimated || item.expiry_type === "estimate"
+    ? "추정 소비기한" : "소비기한";
+  const when = days < 0 ? `${-days}일 경과`
+    : days === 0 ? (check ? "오늘 확인" : "오늘까지")
+    : days === 1 ? (check ? "내일 확인" : "내일까지")
+    : check ? `${days}일 후 확인` : `${days}일 남음`;
+  return { kind, level, when };
+}
+
 const foodCalendar = (() => {
   const root = $("#calendar");
   let selected = koreaDay();
   let request = 0;
   const iso = (date) => date.toISOString().slice(0, 10);
   const pad = (n) => String(n).padStart(2, "0");
-  const kind = (item) => item.expiry_type === "check" ? "확인일"
-    : item.estimated ? "추정 소비기한" : "소비기한";
+  let midnight;
 
   async function load(stock) {
     const id = ++request;
@@ -39,6 +52,11 @@ const foodCalendar = (() => {
 
   function draw(stock, totals, status) {
     const today = koreaDay();
+    clearTimeout(midnight);
+    const tomorrow = Date.parse(today + "T00:00:00+09:00") + 86400000;
+    midnight = setTimeout(() => {
+      if (current === "calendar") void load(stock);
+    }, tomorrow - Date.now() + 100);
     const [year, month, day] = selected.split("-").map(Number);
     const byDate = new Map();
     for (const item of stock) {
@@ -63,7 +81,7 @@ const foodCalendar = (() => {
     prev.setAttribute("aria-label", "이전 달");
     next.setAttribute("aria-label", "다음 달");
     toolbar.append(prev, el("h2", year + "년 " + month + "월"), next,
-      action("오늘", () => choose(today)));
+      action("오늘", () => choose(koreaDay())));
     const grid = el("div");
     grid.className = "month-grid";
     for (const label of "일월화수목금토") grid.append(el("small", label));
@@ -87,10 +105,9 @@ const foodCalendar = (() => {
         const badge = el("div");
         badge.className = "lot-badge";
         const thumb = row(item.name, "", "", true).firstElementChild;
-        const level = item.expiry_type === "check" ? "check"
-          : key < today ? "past" : key <= koreaDay(3) ? "soon" : "later";
+        const { level, kind } = calendarTiming(item, today);
         badge.dataset.level = level;
-        badge.classList.toggle("estimate", kind(item) === "추정 소비기한");
+        badge.classList.toggle("estimate", kind === "추정 소비기한");
         badge.append(thumb);
         if (entries.length > 1) badge.append(el("small", "+" + (entries.length - 1)));
         cell.append(badge);
@@ -133,9 +150,17 @@ const foodCalendar = (() => {
     details.append(title);
     if (!items.length) details.append(el("p", "이날 확인할 재료가 없어요."));
     for (const x of items) {
-      const label = kind(x) + (selected < today ? " 경과 · 상태 확인" : "");
-      const line = row(x.name, [label, x.location].filter(Boolean).join(" · "),
+      const { kind, level, when } = calendarTiming(x, today);
+      const line = row(x.name, "",
         x.unit === "보유분" ? "보유" : x.quantity + displayUnit(x), true);
+      const info = line.querySelector("small");
+      const timing = el("strong", when);
+      timing.className = "lot-timing";
+      timing.dataset.level = level;
+      if (level !== "check" || selected < today) info.append(kind + " ");
+      info.append(timing);
+      if (selected < today) info.append(" ·\u00a0상태 확인");
+      if (x.location) info.append(" ·\u00a0" + x.location);
       if (auth && x.id && x.revision) bindStock(line, x);
       if (auth && line.querySelector(".placeholder")) {
         if (!photos.has(x.name)) photos.set(x.name, []);
@@ -174,6 +199,6 @@ const foodCalendar = (() => {
         expiry_type: i === 3 ? "check" : "label",
       })));
     },
-    reset() { request++; selected = koreaDay(); root.replaceChildren(); },
+    reset() { clearTimeout(midnight); request++; selected = koreaDay(); root.replaceChildren(); },
   };
 })();

@@ -1,0 +1,42 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const api = { $: () => ({}), koreaDay: () => "2026-12-29" };
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../app/web/calendar.js"), "utf8"), api);
+
+test("expiry wording and calendar colour agree across the new year", () => {
+  for (const [date, when, level] of [
+    ["2026-12-28", "1일 경과", "past"],
+    ["2026-12-29", "오늘까지", "soon"],
+    ["2026-12-30", "내일까지", "soon"],
+    ["2026-12-31", "2일 남음", "soon"],
+    ["2027-01-01", "3일 남음", "soon"],
+    ["2027-01-02", "4일 남음", "later"],
+  ]) {
+    const status = api.calendarTiming({ check_date: date, days_left: 99 }, api.koreaDay());
+    assert.deepEqual({ ...status }, { when, level, kind: "소비기한" });
+  }
+});
+
+test("distinguish printed and estimated dates on the same day", () => {
+  for (const props of [{ estimated: true }, { expiry_type: "estimate" }]) {
+    const status = api.calendarTiming({ ...props, check_date: api.koreaDay() }, api.koreaDay());
+    assert.equal(status.kind, "추정 소비기한");
+    assert.equal(status.when, "오늘까지");
+  }
+});
+
+test("inspection reminders never imply expiry, even across leap day", () => {
+  const item = { check_date: "2028-03-01", estimated: true, expiry_type: "check" };
+  for (const [today, when] of [
+    ["2028-02-28", "2일 후 확인"],
+    ["2028-02-29", "내일 확인"],
+    ["2028-03-01", "오늘 확인"],
+    ["2028-03-03", "2일 경과"],
+  ]) {
+    const status = api.calendarTiming(item, today);
+    assert.deepEqual({ ...status }, { when, level: "check", kind: "확인일" });
+  }
+});
