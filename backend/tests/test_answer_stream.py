@@ -26,6 +26,7 @@ def test_progress_before_final_and_usage(monkeypatch):
         obj = dict(
             request="internal",
             facts=[],
+            dish=None,
             cooking_quote="",
             method_change_quote="",
             tool="none",
@@ -83,6 +84,7 @@ def test_out_of_scope_never_streams_or_saves_model_content(monkeypatch):
             dict(
                 request=body.message,
                 tool="out_of_scope",
+                dish=None,
                 cooking_quote="",
                 method_change_quote="",
                 facts=[dict(name="오븐", state="없음", quote="오븐 없어")],

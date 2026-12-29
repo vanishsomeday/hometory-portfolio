@@ -15,7 +15,11 @@ def visible_prefix(raw):
         obj = from_json(raw, allow_partial="trailing-strings")
     except ValueError:
         return ""
-    if not isinstance(obj, dict) or obj.get("tool") != "none":
+    if (
+        not isinstance(obj, dict)
+        or obj.get("tool") != "none"
+        or obj.get("dish") is not None
+    ):
         return ""
     answer = obj.get("answer")
     return answer if isinstance(answer, str) and len(answer) <= 2000 else ""

@@ -20,6 +20,7 @@ from . import (
     memory,
     profile_store,
     recipe_stock,
+    restock,
     rotation,
 )
 from .bridge import bridge
@@ -194,6 +195,17 @@ async def render(body, ctx, q, usage, action, profile):
     if isinstance(action, dialogue.Reply):
         return action.response.render()
     if isinstance(action, dialogue.Read):
+        if action.tool == "weekly_expiry":
+            return house_answers.weekly_expiry((await read("get_inventory"))["stock"])
+        if action.tool == "shopping_inventory":
+            result = food.direct("재고", await read("get_inventory"))
+            suggestions = restock.answer(await read("get_restock"))
+            result.message = (
+                result.message[:1500] + "\n\n장보기 후보 · " + suggestions[:460]
+            )
+            return result
+        if action.tool == "get_restock":
+            return harness.card("chat", restock.answer(await read(action.tool)))
         if action.tool == "get_monthly_foods":
             result = await bridge.call(ctx, action.tool, params={})
             q.put_nowait(event("tool", {"name": action.tool}))
@@ -256,18 +268,38 @@ async def render(body, ctx, q, usage, action, profile):
                 )
             priority = rotation.priority(data["stock"])
         context, _ = dialogue.meal_context(body, action)
-        reference = recipe_stock.lookup(action.dish, data, profile)
         if action.dish:
-            context += (
-                "\n요청한 메뉴를 첫 후보로 제시하고 부족한 재료는 extra에 넣는다."
+            if not recipe_stock.valid_core(action.dish):
+                return recipe_stock.unavailable()
+            # Never let a long or unrelated inventory dictate a requested dish.
+            request = dict(
+                dish=action.dish.model_dump(),
+                context=json.loads(context),
+                preferences=food.Preferences.model_validate(
+                    data["preferences"]
+                ).model_dump(exclude={"weekly"}),
+                profile=memory.cooking(profile),
             )
-        if action.dish == "모츠나베":
-            context += "\n모츠나베의 기본 재료는 소곱창 또는 소대창, 양배추, 부추, 마늘, 육수다. 고기 없는 대안은 별도 메뉴로 구분한다."
-            if reference:
-                context += (
-                    "\n첫 후보는 다음 1인분 기준이다. 두 번째는 별개의 음식으로 제안한다. "
-                    + reference.model_dump_json()
-                )
+            if os.getenv("FOODSAFETY_KEY"):
+                try:
+                    async with asyncio.timeout(6):
+                        refs = await bridge.call(
+                            ctx, "find_recipes", params={"dish": action.dish.name}
+                        )
+                    request["references"] = refs["items"]
+                except (HTTPException, TimeoutError):
+                    pass
+            result, tokens = await harness.structured(
+                json.dumps(request, ensure_ascii=False),
+                recipe_stock.DISH_SYSTEM,
+                recipe_stock.DishResult,
+            )
+            count_usage(usage, tokens)
+            if not result.recipe:
+                return recipe_stock.unavailable()
+            return recipe_stock.checked(
+                result.recipe, data["stock"], action.dish, data["preferences"], profile
+            )
         if clearing:
             context += (
                 "\n냉장고 털기 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
@@ -279,20 +311,14 @@ async def render(body, ctx, q, usage, action, profile):
             message = await with_recipes(
                 ctx, message, data["stock"], body.seasonal_ingredient
             )
-        card, tokens = await harness.cook_recipe(
-            message, stock=data["stock"], dish=action.dish, reference=reference
-        )
-        if card.type == "recipe" and "options" in card.data:
+        card, tokens = await harness.cook_recipe(message, stock=data["stock"])
+        if card.type == "recipe":
             matches = [
                 opt
                 for opt in card.data["options"]
                 if memory.compatible(opt["recipe"], profile)
             ]
-            if action.dish and matches == card.data["options"][:1]:
-                card.data = {"recipe": matches[0]["recipe"]}
-            elif len(matches) < 2 or (
-                action.dish and matches[0] != card.data["options"][0]
-            ):
+            if len(matches) < 2:
                 card = harness.card(
                     "chat",
                     "저장된 취향과 조리도구에 맞는 요리를 두 가지 찾지 못했어요. 다른 재료로 다시 찾아볼까요?",
@@ -394,14 +420,6 @@ async def chat(
     local = None
     if not command:
         local = harness.local(body) or await house_answers.resolve(body.message, ctx)
-        if (
-            local
-            and local.sources
-            and local.sources[0]["title"] == house_answers.LAUNDRY_TITLE
-        ):
-            profile = await bridge.call(ctx, "get_chat_profile")
-            if profile.get("건조기") == "없음" or profile.get("건조방식") == "실내건조":
-                local = house_answers.laundry_guide(indoor=True)
     if command == "list":
         profile = await bridge.call(ctx, "get_chat_profile")
         local = harness.card(

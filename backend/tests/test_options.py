@@ -19,6 +19,7 @@ def decision_args(**overrides):
             use_recipe_sources=False,
             total_minutes=None,
             facts=[],
+            dish=None,
             cooking_quote="",
             method_change_quote="",
             interval_minutes=None,

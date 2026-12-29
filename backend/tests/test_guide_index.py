@@ -31,7 +31,7 @@ def test_sections_and_source_identity():
     rows = library()
     assert len({UUID(r["chunk_id"]) for _, _, r in rows}) == len(rows) >= 17
     for topic, _, source in rows:
-        assert topic in get_args(guides.Topic)
+        assert topic in get_args(guides.GuideTopic)
         assert urlparse(source["url"]).hostname in guides.HOSTS
         assert 0 < len(source["excerpt"]) <= 140
     assert list(split_text("첫째. 둘째! 셋째?\n새 문단.", 8)) == [
@@ -167,3 +167,21 @@ def test_compound_question_preserves_specific_intents():
         rank("달걀 보관과 욕실 환풍기를 알려줘", {"egg": [], "air": []}, {})
     )
     assert "냉장 위치" in rows[0]["title"] and "환풍기" in rows[1]["title"]
+
+
+@pytest.mark.parametrize(
+    "topic,question,word",
+    [
+        ("laundry", "실내 건조할 때 빨래 쉰내가 나요", "세탁조"),
+        ("defrost", "냉동실에 얼음이 생겨요", "성에"),
+        ("moving", "이사 후 전입신고 말고 뭐가 필요해요?", "확정일자"),
+        ("housing", "월세 지원을 받고 싶어요", "주거급여"),
+    ],
+)
+def test_corpus_only_topics_use_retrieval_without_changing_db_vectors(
+    topic, question, word
+):
+    assert guides.query([topic]) == ((), ())
+    rows = asyncio.run(guides.evidence(None, [topic], question, {}))
+    assert word in rows[0]["excerpt"]
+    assert len(guides.query(["storage"])[1]) == 8

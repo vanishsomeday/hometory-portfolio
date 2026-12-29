@@ -417,7 +417,7 @@ MENU_SYSTEM = (
 RECIPE_SYSTEM = (
     MENU_SYSTEM
     + """
-특정 요리를 요청하거나 보유 재료로 그 요리가 가능한지 물으면 first에 요청한 요리의 기본 레시피를 넣는다. 먼저 그 음식에 필요한 재료와 분량을 정하고, 없는 핵심 재료는 반드시 extra에 넣어 조리 단계에도 사용한다. 냉장고 목록은 사용할 재료 지시가 아니다. 관련 없는 재고나 '필요량'으로 채우지 않는다. second는 보유 재료로 만들 수 있는 별도 음식으로, 원래 요리 이름이나 '스타일'을 붙이지 않는다.
+각 메뉴의 핵심 재료가 빠지지 않도록 재료와 조리 단계를 함께 작성한다. 관련 없는 재고나 막연한 분량으로 채우지 않는다.
 사용자가 활용할 재료를 지정하면 모든 후보에서 그 재료를 실제로 사용하고 재료 목록과 조리 단계에 반영한다. 조리법을 다양하게 구성한다. 조건을 만족하는 범위에서 재고만으로 가능한 요리를 우선한다. available에는 재고에 있는 재료만, extra에는 부족한 재료와 양념을 적는다. 재고가 없으면 필요한 재료를 전부 extra에 표시한다.
 title은 한국 식당 메뉴판에서 통용되는 자연스러운 음식명이다. 재고명이나 시판 제품명을 이어 붙이지 않는다. 포장 형태, 보관 상태, 브랜드, 즉석밥 사용 여부는 제목에서 빼고 재료와 조리법에만 쓴다. 예를 들어 즉석밥에 두부를 올리는 덮밥의 이름은 두부덮밥이다.
 minutes는 예상 총 시간이다. 재료의 name은 재료명만, amount는 1인분 기준 사용량과 단위만 적는다. 보유 수량을 레시피 분량으로 착각하지 않는다. steps에는 요리에 필요한 실제 순서를 2~8개로 작성한다. 손질, 불 세기, 조리 시간, 익은 상태 등 필요한 기준을 간결하게 제시한다. 의미 없는 마무리 단계나 없는 재료를 만들지 않는다. 재료명은 stock의 표기를 따른다. 결과를 좌우하는 손질, 불 조절, 뒤집는 타이밍과 실패를 줄이는 팁을 단계에 녹인다. 번호, 인사말과 마크다운은 쓰지 않는다."""
@@ -431,7 +431,7 @@ async def structured(message, system, schema):
         "store": False,
         **model_params(
             1500
-            if schema is RecipeMenu
+            if schema is RecipeMenu or schema.__name__ == "DishResult"
             else 700
             if schema.__name__ in ("TimedPlan", "Decision")
             else 300
@@ -439,9 +439,7 @@ async def structured(message, system, schema):
         "messages": [
             {
                 "role": "system",
-                "content": system
-                if schema.__name__ == "Conversation"
-                else system + CONTINUITY,
+                "content": system + CONTINUITY,
             },
             {"role": "user", "content": message},
         ],
@@ -455,11 +453,7 @@ async def structured(message, system, schema):
         },
     }
     async with httpx.AsyncClient(timeout=35) as client:
-        emit = (
-            answer_stream.sink.get()
-            if schema.__name__ in ("Decision", "Conversation")
-            else None
-        )
+        emit = answer_stream.sink.get() if schema.__name__ == "Decision" else None
         if emit:
             payload.update(stream=True, stream_options={"include_usage": True})
         async with completion(
@@ -476,13 +470,17 @@ async def structured(message, system, schema):
         return result, obj.get("usage") or {}
 
 
-async def cook_recipe(message, *, stock=None, dish=None, reference=None):
+async def cook_recipe(message, *, stock=None):
     menu, usage = await structured(message, RECIPE_SYSTEM, RecipeMenu)
-    if stock is None:
-        return menu.as_card(), usage
-    from .recipe_stock import checked
+    if stock is not None:
+        from .recipe_stock import classify, stock_names
 
-    return checked(menu, stock, dish, reference), usage
+        names = stock_names(stock)
+        for pair in (menu, menu.more):
+            if pair:
+                pair.first = classify(pair.first, names)
+                pair.second = classify(pair.second, names)
+    return menu.as_card(), usage
 
 
 async def alternatives(message, mode):
