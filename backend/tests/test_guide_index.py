@@ -95,7 +95,7 @@ def test_all_pairs_and_cache_privacy(monkeypatch):
 
     async def evaluate():
         for a, b in combinations(names, 2):
-            rows = await guides.evidence(None, [a, b, a], "개인질문", {})
+            rows = await guides.evidence(None, [a, b, a], f"개인질문 {a} {b}", {})
             assert [x["title"] for x in rows] == [a, b]
         assert not await guides.evidence(None, [], "근거 없음", {})
 
@@ -185,3 +185,38 @@ def test_corpus_only_topics_use_retrieval_without_changing_db_vectors(
     rows = asyncio.run(guides.evidence(None, [topic], question, {}))
     assert word in rows[0]["excerpt"]
     assert len(guides.query(["storage"])[1]) == 8
+
+
+@pytest.mark.parametrize(
+    "question,topic,title",
+    [
+        ("계란 물로 씻어야 해?", "egg", "달걀 세척"),
+        ("달걀은 물세척해도 되나요?", "egg", "달걀 세척"),
+        ("창문 결로 어떻게 해?", "window", "창문 결로"),
+        ("유리창 물방울 원인", "window", "창문 결로"),
+    ],
+)
+def test_discard_unrelated_shortlist(question, topic, title):
+    bad = dict(
+        title="누수 뒤 냉장고 보관",
+        excerpt="침수된 곳을 말려요.",
+        chunk_id="other",
+        url="other",
+    )
+    source = dict(
+        title=title, excerpt="유리창 물방울", chunk_id="correct", url="verified"
+    )
+    rows = asyncio.run(
+        rank(question, {topic: [bad, source] if topic == "window" else [bad]}, {})
+    )
+    assert [s["title"] for s in rows] == [title]
+
+
+def test_do_not_attach_a_sentence_to_another_document():
+    sources = [
+        dict(excerpt="작업대와 도구를 씻어요."),
+        dict(excerpt="젖은 곳을 말려요."),
+    ]
+    assert guides.checked_answer(
+        "[1] 젖은 곳을 말려요.\n[2] 작업대와 도구를 씻어요.", sources
+    ) == guides.guide_card(sources)

@@ -120,6 +120,7 @@ def test_unusable_common_name_keeps_plain_title(name):
             "두부",
         ),
         ("모츠나베 레시피를 달라니까", "모츠나베", "소대창", "부추"),
+        ("두부조림 2인분 레시피 알려줘", "두부조림", "두부", "간장"),
         ("집에 있는 걸로 김치찌개 끓일 수 있어?", "김치찌개", "김치", "두부"),
         ("Carbonara 만들려면 뭘 더 사야 돼?", "Carbonara", "파스타", "달걀"),
         ("새우 볶음밥 두 명 먹을 건데 뭐가 모자라?", "새우 볶음밥", "새우", "밥"),
@@ -351,3 +352,17 @@ def test_unlisted_name_uses_provider_schema_and_does_not_stream_recipe_plan(
         assert "text_delta" not in queue.get_nowait()
     assert card.data["recipe"]["title"] == title and "소금" in card.message
     assert card.data["recipe"]["available"] == ["토마토 2개"]
+
+
+def test_exclusion_only_for_missing_ingredients_without_a_usable_lot():
+    recipe = sample("무조림", [], ["무", "양파"])
+    stock = [
+        lot("무", days=-2),
+        lot("양파", days=-1),
+        lot("양파", days=2),
+        lot("대파", days=-1),
+    ]
+    result = recipe_stock.classify(recipe, recipe_stock.stock_names(stock))
+    note = recipe_stock.for_client(result, stock)["stock_note"]
+    assert "무" in note and "양파" not in note and "대파" not in note
+    assert recipe_stock.used_in_steps("두부", ["두부 위에 양념을 얹어요."])

@@ -347,13 +347,17 @@ def distinct(titles):
         raise ProviderError("invalid_options")
 
 
-def recipe_choices(recipes):
+def recipe_choices(recipes, stock=()):
+    from .recipe_stock import for_client
+
     distinct([r.title for r in recipes])
     return Card(
         type="recipe",
         message="어떤 요리를 해 볼까요?",
         data={
-            "options": [{"label": r.title, "recipe": r.for_client()} for r in recipes]
+            "options": [
+                {"label": r.title, "recipe": for_client(r, stock)} for r in recipes
+            ]
         },
     )
 
@@ -421,7 +425,7 @@ class RecipeMenu(RecipePair):
         distinct([r.title for r in recipes])
         for draft, recipe in zip(drafts, recipes, strict=True):
             recipe.title = draft.display_title(recipe.title)
-        return recipe_choices(recipes)
+        return recipe_choices(recipes, stock)
 
 
 class Alternative(BaseModel):

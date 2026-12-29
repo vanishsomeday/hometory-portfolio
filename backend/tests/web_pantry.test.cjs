@@ -47,3 +47,15 @@ test("allocate fractional usage without rounding away the last portion", () => {
   })))[0];
   assert.deepEqual(Array.from(allocateUsage(group, 0.3), x => x.quantity), [0.1, 0.2]);
 });
+
+test("collapse display names while preserving units, package sizes and purchase order", () => {
+  const stock = [
+    { name: "우유 900ml", unit: "병", quantity: 1, purchased_at: "2026-12-30" },
+    { name: "우유", unit: "팩", quantity: 2, purchased_at: "2026-12-22" },
+    { name: "우유", unit: "팩", quantity: 1, purchased_at: "2026-12-23" },
+  ];
+  const [row] = api.pantryDisplay(stock);
+  assert.deepEqual(Array.from(row.values), ["900ml 1병", "3팩"]);
+  assert.equal(row.lots[0], stock[1]);
+  assert.equal(pantryGroups(stock).length, 2);
+});

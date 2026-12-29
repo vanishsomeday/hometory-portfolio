@@ -372,3 +372,30 @@ def test_no_profile_fallback_on_unrelated_error(code):
                 await profile_store.read(client)
 
     asyncio.run(run())
+
+
+def test_settings_memory_requires_account_and_does_not_cache(monkeypatch):
+    async def read(ctx, name):
+        assert name == "get_chat_profile"
+        return {"오븐": "있음" if ctx[0] == "one" else "없음"}
+
+    monkeypatch.setattr(bridge, "call", read)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            assert (await client.get("/web/memory")).status_code == 401
+            try:
+                for uid, state in [("one", "있음"), ("two", "없음")]:
+                    app.dependency_overrides[session.current] = lambda uid=uid: (
+                        uid,
+                        None,
+                    )
+                    response = await client.get("/web/memory")
+                    assert response.json() == {"오븐": state}
+                    assert response.headers["cache-control"] == "no-store"
+            finally:
+                app.dependency_overrides.pop(session.current, None)
+
+    asyncio.run(run())

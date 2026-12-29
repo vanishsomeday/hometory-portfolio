@@ -812,3 +812,36 @@ def test_compare_food_to_previous_week_through_same_weekday(monkeypatch):
     assert ranges == [("2026-12-28", "2026-12-29"), ("2026-12-21", "2026-12-22")]
     assert "식비는 총 0원" in reply and "-4,000원" in reply
     assert "택시" not in reply and "10,000" not in reply
+
+
+def test_long_inventory_does_not_split_a_date():
+    stock = [
+        dict(
+            name=f"재료{i}", quantity=1, unit="개", days_left=0, check_date="2026-11-02"
+        )
+        for i in range(100)
+    ]
+    message = food.direct("재고", {"stock": stock}).message
+    assert len(message) <= 1900 and "냉장노트" in message
+    assert all(line.endswith("(오늘)") for line in message.splitlines()[:-1])
+
+
+def test_inventory_sorts_upcoming_then_past_and_unknown_without_mixing_dates():
+    from app import household
+
+    stock = [
+        dict(name="재료", unit="개", quantity=q, expiry_date=day, expiry_type=kind)
+        for q, day, kind in [
+            (3, None, None),
+            (2, "2026-12-20", "label"),
+            (1, "2026-12-12", "estimate"),
+            (6, "2026-12-01", "label"),
+        ]
+    ]
+    from unittest.mock import patch
+
+    with patch.object(rotation, "today", return_value=date(2026, 12, 10)):
+        snapshot = household.snapshot(dict(stock=stock, preferences={}, spent=0), True)
+    lines = food.direct("재고", snapshot).message.splitlines()
+    assert "1개 · 추정 소비기한" in lines[0] and "2일 남음" in lines[0]
+    assert "2개 · 소비기한" in lines[1] and "9일 경과" in lines[2] and "3개" in lines[3]

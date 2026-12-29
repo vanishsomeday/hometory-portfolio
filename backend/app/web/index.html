@@ -74,6 +74,10 @@
           />
           <button id="resume" hidden>분석한 영수증 이어서 확인 →</button>
           <div id="items"></div>
+          <details id="photoCredits" hidden>
+            <summary>사진 출처 및 이용 조건</summary>
+            <div></div>
+          </details>
         </section>
         <section id="wallet">
           <div id="monthReport" aria-live="polite"></div>
@@ -90,7 +94,7 @@
       <section id="season" hidden>
         <a href="#fridge">← 냉장노트</a>
         <p>냉장노트에 없는 제철 재료를 찾아보세요.</p>
-        <button id="monthly">제철 재료 조회</button>
+        <button id="monthly" hidden>다시 조회</button>
         <div id="foods" aria-live="polite"></div>
       </section>
     </main>

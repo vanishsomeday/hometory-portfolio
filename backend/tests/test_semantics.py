@@ -196,3 +196,45 @@ def test_live_expense_scope(message, prior, unit, offset, food):
     assert action.request.operation == "total"
     assert action.request.period.model_dump() == dict(unit=unit, offset=offset)
     assert action.request.food is food and not action.request.delivery
+
+
+@pytest.mark.parametrize(
+    "message,tool",
+    [
+        ("안 맵고 국물 없는 배달 추천해줘", "suggest_takeout"),
+        ("맵지 않고 건더기만 있는 걸 시켜 먹고 싶어", "suggest_takeout"),
+        ("아까 내가 뭐 골랐지?", "recall_selection"),
+        ("1인분으로", "cook"),
+    ],
+)
+def test_live_ut_followup(message, tool):
+    history = []
+    if tool == "recall_selection":
+        history = [
+            dict(
+                kind="recipe",
+                question="집에서 요리",
+                answer="메뉴 선택",
+                choices=["가지구이", "달걀밥"],
+            )
+        ]
+    if tool == "cook":
+        history = [
+            dict(
+                kind="recipe",
+                question="두부조림 2인분 레시피 알려줘",
+                answer="재료를 확인하지 못했어요.",
+            )
+        ]
+    body = harness.Input(request_id=uuid4(), message=message, history=history)
+    decision, _ = asyncio.run(dialogue.plan(body))
+    assert decision.tool == tool
+    if tool == "suggest_takeout":
+        assert isinstance(decision.choices, dialogue.DeliveryOptions)
+        assert len(decision.choices.conditions) >= 2
+        assert any(
+            all(c.matches) and len(c.matches) == len(decision.choices.conditions)
+            for c in decision.choices.candidates
+        )
+    if tool == "cook":
+        assert decision.resolve(body).dish.name == "두부조림"

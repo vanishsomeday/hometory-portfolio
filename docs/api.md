@@ -59,7 +59,11 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 POST /chat에서 자연어 질문을 모델이 살림과 무관하다고 분류하면 내부 작업 out_of_scope를 사용한다. 이때 생성문과 선택지, 기억 후보는 버리고 text_delta 없이 고정된 지원 범위 안내를 type=chat으로 보낸다. 일반 생활 답변은 기존처럼 스트리밍한다.
 
-POST /chat은 생활 안내에 type=guide를 사용한다. laundry, moving, housing, defrost는 서버 코퍼스에서만 검색해 기존 DB 주제와 인덱스 규격을 유지한다. sources는 단일 주제에서 최대 2개, 복합 질문에서 주제당 최대 1개씩 총 8개까지 반환한다. 답변의 [n]은 배열의 n번째 근거다. 생성문은 전송 전에 인용 번호와 수치, 출처 누락 등을 검사하고 실패하면 번호를 붙인 근거 요약으로 대체한다. 문장의 의미 일치까지 보장하지 않는다.
+GET /web/memory는 로그인한 웹 세션의 get_chat_profile 결과를 이름과 상태의 객체로 반환한다. 비로그인 요청은 401이며 응답을 캐시하지 않는다.
+
+POST /chat의 내부 계획에서 recall_selection은 최근 대화의 선택 기록을 확인한다. suggest_takeout은 조건 배열과 길이가 일치하고 모든 값이 참인 후보만 남겨 두 개면 comparison, 하나 이하면 일반 답변으로 전달한다. 후보가 많으면 앞의 두 개를 쓴다. 요리 생성이 실패해도 지정 요리는 type=recipe, state=needs_input으로 남겨 다음 분량 요청에서 참조한다. 웹은 recipe.stock_note가 있으면 기한 경과로 제외된 재료를 표시한다. 전체 재고 응답은 check_date, expiry_type, estimated가 있을 때 기한의 종류와 남은 기간을 함께 표시한다.
+
+POST /chat은 생활 안내에 type=guide를 사용한다. laundry, moving, housing, defrost는 서버 코퍼스에서만 검색해 기존 DB 주제와 인덱스 규격을 유지한다. sources는 질문과 연관된 주제당 최대 1개씩 총 8개까지 반환한다. 여러 근거는 번호를 붙여 직접 표시한다. 단일 근거의 설명 생성이 실패하거나 제한 시간을 넘기면 해당 근거를 그대로 사용한다. 답변의 [n]은 배열의 n번째 근거다. 생성문은 전송 전에 인용 번호와 수치, 출처 누락 등을 검사하고 실패하면 번호를 붙인 근거 요약으로 대체한다. 문장의 의미 일치까지 보장하지 않는다.
 
 서버는 기본적으로 로컬 TF-IDF와 LSA를 사용한다. GUIDE_EMBEDDING_MODEL=text-embedding-3-small 설정과 OPENAI_API_KEY가 함께 있을 때만 별도 과금될 수 있는 임베딩 요청을 사용한다. 오류 시 로컬 검색으로 복귀한다.
 

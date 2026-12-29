@@ -9,3 +9,5 @@
 !app/web/*
 
 !app/guide_corpus.json
+
+!app/ingredient_photos.txt

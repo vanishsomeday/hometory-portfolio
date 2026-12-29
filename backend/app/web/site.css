@@ -807,9 +807,14 @@ dialog::backdrop {
 body:has(dialog:modal) {
   overflow: hidden;
 }
-#items .row small a {
+#photoCredits small {
+  display: block;
+  margin-top: 8px;
+}
+#photoCredits a, #items .row > b {
   overflow-wrap: anywhere;
 }
+#items .row > b { max-width: 42%; }
 
 :focus-visible {
   outline: 3px solid var(--sub);

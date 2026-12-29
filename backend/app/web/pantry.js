@@ -28,9 +28,32 @@ function lotLabel(item) {
     : "";
   return [item.location, hint].filter(Boolean).join(" · ");
 }
-function pantryRow({ name, lots, amount }) {
+function displayUnit(item) {
+  if (item.unit_hint == null) return item.unit;
+  return item.unit_hint ? item.unit_hint + " (추정)" : " (단위 미확인)";
+}
+// Combine display rows only. Consumption and edits still use the original units and lots.
+function pantryDisplay(stock) {
+  const rows = new Map();
+  for (const group of pantryGroups(stock)) {
+    const name = group.name.replace(/\s*\d+(?:\.\d+)?\s*(?:kg|g|ml|l|그램|리터)$/i, "").trim() || group.name;
+    const key = name.replace(/\s/g, "").toLowerCase();
+    if (!rows.has(key)) rows.set(key, { name, lots: [], values: [] });
+    const display = rows.get(key);
+    const item = group.lots[0];
+    const amount = item.unit === "보유분" ? "보유" : (group.amount / 1000).toLocaleString("ko-KR") + displayUnit(item);
+    const size = group.name.slice(name.length).trim();
+    display.values.push([size, amount].filter(Boolean).join(" "));
+    display.lots.push(...group.lots);
+  }
+  const order = new Map(stock.map((lot, i) => [lot, i]));
+  for (const display of rows.values())
+    display.lots.sort((a, b) => (a.purchased_at || "9999").localeCompare(b.purchased_at || "9999") || order.get(b) - order.get(a));
+  return [...rows.values()];
+}
+function pantryRow({ name, lots, values }) {
   const first = lots[0];
-  const value = first.unit === "보유분" ? "보유" : (amount / 1000).toLocaleString("ko-KR") + displayUnit(first);
+  const value = values.join(" · ");
   const locations = new Set(lots.map((lot) => lot.location));
   const info = locations.size > 1
     ? [locations.size + "곳에 보관", lotLabel({ ...first, location: "" })].filter(Boolean).join(" · ")
@@ -45,7 +68,8 @@ function pantryRow({ name, lots, amount }) {
   parts.hidden = true;
   for (const lot of lots) {
     const line = row(lot.purchased_at ? lot.purchased_at + " 구매" : "구매일 미입력",
-      lotLabel(lot), lot.unit === "보유분" ? "보유" : lot.quantity + displayUnit(lot));
+      [lot.name !== name ? lot.name : "", lotLabel(lot)].filter(Boolean).join(" · "),
+      lot.unit === "보유분" ? "보유" : lot.quantity + displayUnit(lot));
     if (auth && lot.id && lot.revision) bindStock(line, lot);
     parts.append(line);
   }
