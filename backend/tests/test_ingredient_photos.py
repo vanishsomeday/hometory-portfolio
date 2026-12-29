@@ -66,3 +66,37 @@ def test_photos(monkeypatch):
         assert calls == ["en.wikipedia.org", "commons.wikimedia.org"]
 
     asyncio.run(run())
+
+
+def test_catalog_files_use_verified_commons_thumbnails(monkeypatch):
+    title = art.title_for("깻잎")
+    assert title.startswith("File:")
+
+    async def query(client, host, titles, **kwargs):
+        assert host == "commons.wikimedia.org" and titles == [title]
+        return [
+            dict(
+                title=title,
+                imageinfo=[
+                    dict(
+                        thumburl=client,
+                        extmetadata={
+                            "Artist": {"value": "Author"},
+                            "LicenseShortName": {"value": "CC BY 2.0"},
+                        },
+                    )
+                ],
+            )
+        ]
+
+    monkeypatch.setattr(art, "query", query)
+    url = "https://upload.wikimedia.org/wikipedia/commons/thumb/leaves.jpg"
+    result = asyncio.run(art.lookup(url, [title]))
+    assert (
+        result[title]["url"] == url and result[title]["credit"] == "Author · CC BY 2.0"
+    )
+    assert not asyncio.run(
+        art.lookup(
+            "https://unknown.invalid/wikipedia/commons/thumb/leaves.jpg", [title]
+        )
+    )

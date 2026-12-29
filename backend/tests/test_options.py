@@ -630,3 +630,77 @@ def test_weekly_balance_does_not_override_history(offset, tool):
         )
     ).resolve()
     assert action.tool == tool
+
+
+@pytest.mark.parametrize(
+    "question_text", ["아까 내가 뭐 골랐지?", "방금 한 선택을 다시 말해 줘"]
+)
+def test_recall_uses_method_until_candidate_selected(question_text):
+    body = question(question_text)
+    body.history = [
+        harness.PriorTurn(kind="meal_selection", question="배고파", answer="방식 선택"),
+        harness.PriorTurn(
+            kind="recipe",
+            question="집에서 요리",
+            answer="메뉴 선택",
+            choices=["달걀밥", "가지구이"],
+        ),
+    ]
+    action = dialogue.Decision(
+        **decision_args(tool="recall_selection", answer="달걀밥")
+    )
+    text = action.resolve(body).response.answer
+    assert "집에서 요리" in text and "달걀밥" not in text
+    body.history[-1].selected = "가지구이 · 가지 1개"
+    assert "가지구이" in action.resolve(body).response.answer
+    body.history[-1].selected = "다른 요리"
+    assert "다른 요리" not in action.resolve(body).response.answer
+
+
+@pytest.mark.parametrize(
+    "prompt,conditions",
+    [
+        ("안 맵고 국물 없는 배달 추천해줘", ["안 매운", "국물 없는"]),
+        ("면 빼고 차갑게 먹는 걸 주문하고 싶어", ["면 제외", "찬 요리"]),
+    ],
+)
+def test_takeout_requires_full_condition_check(prompt, conditions):
+    options = dict(
+        conditions=conditions,
+        candidates=[
+            dict(label=str(i), detail="설명", matches=flags)
+            for i, flags in enumerate(
+                [[True, False], [True], [True, True], [True, True]]
+            )
+        ],
+    )
+    decision = dialogue.Decision(
+        **decision_args(tool="suggest_takeout", choices=options)
+    )
+    card = decision.resolve(question(prompt)).response.render()
+    assert card.type == "comparison"
+    assert [x["label"] for x in card.data["options"]] == ["2", "3"]
+    decision.choices.candidates = decision.choices.candidates[:2]
+    assert not decision.resolve(question(prompt)).response.render().data
+
+
+@pytest.mark.parametrize("indices", [[], [0]])
+def test_portion_followup_retains_dish_even_after_unavailable(indices):
+    from app import recipe_stock
+
+    dish = dialogue.Dish(name="두부조림", core=["두부"])
+    failed = recipe_stock.unavailable(dish)
+    body = question("1인분으로")
+    body.history = [
+        harness.PriorTurn(
+            kind=failed.type,
+            question="두부조림 2인분 레시피 알려줘",
+            answer=failed.message,
+        )
+    ]
+    action = dialogue.Decision(
+        **decision_args(tool="cook", dish=dish, related_turns=indices)
+    ).resolve(body)
+    assert action.dish == dish
+    context = json.loads(dialogue.meal_context(body, action)[0])
+    assert context["current"] == "1인분으로" and "두부조림" in context["requests"][0]

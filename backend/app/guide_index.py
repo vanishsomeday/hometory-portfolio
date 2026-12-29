@@ -156,8 +156,8 @@ encoder = OpenAIEncoder()
 
 
 async def rank(question, groups, usage):
-    # A group has one database shortlist per topic; prevent a popular topic
-    # from taking every evidence slot. Only public source text enters the index.
+    # A DB shortlist is not evidence of relevance. Score each chunk against
+    # the question and retain the best passage for each independent topic.
     candidates = {}
     for topic, rows in groups.items():
         for i, row in enumerate(rows):
@@ -198,22 +198,18 @@ async def rank(question, groups, usage):
         )
         if source["chunk_id"] in phrase_matches:
             hits += 3
-        if position is None and not hits and word < 0.09:
+        if (
+            not hits
+            and word < 0.09
+            and not (position is not None and sim >= 0.35 and word > 0)
+        ):
             continue
         prior = 0.0 if position is None else 0.12 / (1 + position)
         score = prior + 0.5 * word + 0.35 * sim + 0.11 * min(hits, 3)
         buckets[topic].append((score, source))
-    result = []
+    winners = []
     for rows in buckets.values():
         rows.sort(key=lambda pair: pair[0], reverse=True)
         if rows:
-            result.append(rows[0][1])
-    if len(buckets) == 1:
-        rows = next(iter(buckets.values()))
-        if (
-            len(rows) > 1
-            and rows[1][0] >= rows[0][0] * 0.8
-            and rows[1][1]["url"] != rows[0][1]["url"]
-        ):
-            result.append(rows[1][1])
-    return result
+            winners.append(rows[0][1])
+    return winners

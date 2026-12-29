@@ -281,3 +281,32 @@ def test_cold_start_uses_only_authenticated_projection(monkeypatch):
                 await router.call((None, c), "confirm_food")
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("stage", ["plan", "explain"])
+def test_recover_only_from_matching_guide(monkeypatch, stage):
+    from app import chat
+
+    async def decide(body, profile):
+        if stage == "plan":
+            raise ValueError("invalid response")
+        return dialogue.Guide(
+            tool="search_guides", topics=["window"], question=body.message, explain=True
+        ), {}
+
+    async def read(ctx, topics, question, usage):
+        assert topics == ["window"]
+        return [SOURCE]
+
+    async def incomplete(*args, **kwargs):
+        yield "text_delta", "unverified"
+        raise harness.ProviderError("incomplete")
+
+    monkeypatch.setattr(dialogue, "decide", decide)
+    monkeypatch.setattr(guides, "evidence", read)
+    monkeypatch.setattr(harness, "generate", incomplete)
+    body = harness.Input(message="창문 결로 어떻게 해?", request_id=uuid4())
+    assert asyncio.run(
+        chat.respond(body, None, asyncio.Queue(), {})
+    ) == guides.guide_card([SOURCE])
+    assert not guides.recovery_topics("전혀 다른 이야기")

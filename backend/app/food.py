@@ -457,18 +457,48 @@ def direct(message, data):
 
     if message in ("재고", "냉장고"):
         counts = defaultdict(Decimal)
-        for row in data["stock"]:
+
+        def urgency(row):
+            days = row.get("days_left")
+            if days is None:
+                return (2, 0)
+            return (0, days) if days >= 0 else (1, -days)
+
+        for row in sorted(data["stock"], key=urgency):
             name = row["name"].strip()
-            counts[("계란" if name == "달걀" else name, row["unit"].strip())] += (
-                Decimal(str(row["quantity"]))
-            )
+            due = row.get("check_date")
+            status = ""
+            if due:
+                kind = (
+                    "확인일"
+                    if row.get("expiry_type") == "check"
+                    else "추정 소비기한"
+                    if row.get("estimated")
+                    else "소비기한"
+                )
+                left = row["days_left"]
+                relative = (
+                    f"{-left}일 경과"
+                    if left < 0
+                    else "오늘"
+                    if left == 0
+                    else f"{left}일 남음"
+                )
+                status = f" · {kind} {due} ({relative})"
+            counts[
+                ("계란" if name == "달걀" else name, row["unit"].strip(), status)
+            ] += Decimal(str(row["quantity"]))
         lines = []
-        for (name, unit), quantity in counts.items():
+        for (name, unit, status), quantity in counts.items():
             total = format(quantity.normalize(), "f")
             lines.append(
-                name + (" · 보유" if unit == "보유분" else f" · {total}{unit}")
+                name + (" · 보유" if unit == "보유분" else f" · {total}{unit}") + status
             )
-        return card("inventory", ("\n".join(lines) or "등록된 재고가 없어요.")[:1900])
+        message = "\n".join(lines) or "등록된 재고가 없어요."
+        if len(message) > 1900:
+            more = "\n… 나머지는 냉장노트에서 확인해 주세요."
+            message = message[: 1900 - len(more)].rpartition("\n")[0] + more
+        return card("inventory", message)
     if message in ("식비", "가계부", "이번 주 식비"):
         left = context(data)["remaining_krw"]
         return card(

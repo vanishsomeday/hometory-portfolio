@@ -216,6 +216,8 @@ function changeAccount(session) {
   epoch++;
   threadKey = null;
   photoCache.clear();
+  $("#photoCredits").hidden = true;
+  $("#photoCredits div").replaceChildren();
   window.dispatchEvent(new Event("accountchange"));
   $("#receiptOpen").hidden = !session;
   $("#resume").hidden = true;
@@ -426,7 +428,7 @@ function row(title, info, value, picture) {
   return r;
 }
 const photoCache = new Map();
-async function fillPhotos(rows) {
+async function fillPhotos(rows, credits = null) {
   const id = epoch;
   const missing = [...rows.keys()].filter((name) => !photoCache.has(name));
   for (let start = 0; start < missing.length; start += 50) {
@@ -446,18 +448,18 @@ async function fillPhotos(rows) {
       image.alt = "";
       image.referrerPolicy = "no-referrer";
       image.onload = () => {
+        if (id !== epoch || !entry.isConnected) return;
         entry.querySelector(".placeholder")?.replaceWith(image);
         const credit = el("small");
-        link(credit, "사진 · " + photo.credit, photo.source);
-        entry.querySelector("div")?.append(credit);
+        link(credit, (credits ? name : "사진") + " · " + photo.credit, photo.source);
+        if (credits) {
+          credits.querySelector("div").append(credit);
+          credits.hidden = false;
+        } else entry.querySelector("div")?.append(credit);
       };
       image.src = photo.url;
     }
   }
-}
-function displayUnit(item) {
-  if (item.unit_hint == null) return item.unit;
-  return item.unit_hint ? item.unit_hint + " (추정)" : " (단위 미확인)";
 }
 function exampleMonth() {
   const end = koreaDay();
@@ -587,7 +589,7 @@ function show(data) {
   $("#resume").hidden = !data.pending;
   $("#resume").dataset.key = data.pending || "";
   const term = $("#search").value.trim().toLowerCase();
-  const stock = pantryGroups(data.stock).filter(({name,lots}) =>
+  const stock = pantryDisplay(data.stock).filter(({name,lots}) =>
     name.toLowerCase().includes(term) || lots.some((x) => x.name.toLowerCase().includes(term)));
   const items = $("#items");
   items.replaceChildren();
@@ -600,7 +602,10 @@ function show(data) {
       rows.get(x.name).push(entry);
     }
   }
-  void fillPhotos(rows);
+  const credits = $("#photoCredits");
+  credits.hidden = true;
+  credits.querySelector("div").replaceChildren();
+  void fillPhotos(rows, credits);
   if (!stock.length) items.append(el("p", "표시할 재료가 없어요."));
   $("#search").oninput = () => show(data);
 }
@@ -653,6 +658,7 @@ async function render() {
   if (home) resizeQuestion();
   $("#alert").textContent = "";
   if (current === "money") return loadMonth(id);
+  if (auth && current === "season") return loadSeason(id);
   if (current !== "fridge" && current !== "calendar") return;
   try {
     const data = auth ? await api("/web/home?short=false") : sample;
@@ -803,6 +809,7 @@ function answer(card, text, b, restored = null, requestId = restored?.request_id
             ingredients.append(el("dt", title), row);
           }
           detail.append(el("p", "약 " + r.minutes + "분"), ingredients);
+          if (r.stock_note) detail.append(el("p", r.stock_note));
           const list = el("ol");
           for (const step of r.steps) list.append(el("li", step));
           detail.append(list);
@@ -826,7 +833,7 @@ function answer(card, text, b, restored = null, requestId = restored?.request_id
   if (!buttons.length && card.state !== "needs_input") return;
   pending.title = {
     meal_selection: "요리 방식 선택",
-    recipe: single ? "레시피 보기" : "메뉴 선택",
+    recipe: single ? "레시피 보기" : options.length ? "메뉴 선택" : "입력 필요",
     confirmation: "재료 확인",
     receipt: "입력 필요",
   }[card.type] || (buttons.length ? "선택 필요" : "입력 필요");
@@ -976,15 +983,16 @@ $("#clearFridge").onclick = () => {
   location.hash = "home";
   send("냉장고 털기", "clear_fridge");
 };
-$("#monthly").onclick = async (e) => {
+$("#monthly").onclick = () => loadSeason(version);
+async function loadSeason(id) {
   if (!requireUser()) return;
-  const btn = e.currentTarget;
-  btn.disabled = true;
+  const btn = $("#monthly");
+  btn.hidden = true;
   const out = $("#foods");
   out.textContent = "조회 중…";
   try {
     const result = await api("/external/month");
-    if (!result) return;
+    if (!result || id !== version) return;
     out.replaceChildren();
     if (result.status === "snapshot")
       out.append(el("p", "저장된 농사로 자료 · " + result.as_of));
@@ -995,16 +1003,18 @@ $("#monthly").onclick = async (e) => {
           $("#question").value = name + "로 뭐 해 먹을까?";
         }),
       );
-    if (!result.items.length)
+    if (!result.items.length) {
+      btn.hidden = false;
       out.textContent = ["empty", "ok", "snapshot"].includes(result.status)
         ? "추천할 제철 재료가 없어요."
         : "지금은 조회할 수 없습니다.";
+    }
   } catch (e) {
+    if (id !== version) return;
     out.textContent = e.message;
-  } finally {
-    btn.disabled = false;
+    btn.hidden = false;
   }
-};
+}
 dialog.oncancel = (e) => {
   if ($("#close").disabled) e.preventDefault();
 };

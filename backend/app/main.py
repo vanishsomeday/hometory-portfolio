@@ -44,6 +44,11 @@ async def dashboard(
     return food.Dashboard(home).view(q, short)
 
 
+@app.get("/web/memory")
+async def remembered(ctx=Depends(session.current)):
+    return await bridge.call(ctx, "get_chat_profile")
+
+
 @app.get("/food/restock")
 async def shopping(ctx=Depends(session.current)):
     return await bridge.call(ctx, "get_restock")

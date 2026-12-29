@@ -175,6 +175,19 @@ const household = (() => {
     }
     body.append(action("처음 안내 다시 보기", intro));
     if (auth && profile) {
+      const remembered = el("p", "기억을 불러오고 있어요…");
+      remembered.setAttribute("aria-live", "polite");
+      body.append(el("h3", "토리가 기억한 내용"), remembered);
+      const account = epoch;
+      api("/web/memory").then((data) => {
+        if (epoch !== account || !remembered.isConnected || !data) return;
+        const facts = Object.entries(data);
+        remembered.textContent = facts.length
+          ? facts.map(([name, state]) => name + " " + state).join(" · ")
+          : "저장된 취향이나 조리도구가 없어요.";
+      }).catch(() => {
+        if (account === epoch) remembered.textContent = "기억을 불러오지 못했어요.";
+      });
       const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
       name.required = false;
       name.placeholder = "이름 또는 별명";

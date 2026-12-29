@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from fastapi import HTTPException
 
 from .bridge import bridge
-from .guide_index import rank
+from .guide_index import features, rank
 from .harness import Card
 
 # Order matches the eight coordinates of home_ko_v1.
@@ -94,6 +94,16 @@ async def evidence(ctx, topics, question, usage):
     return await rank(question, groups, usage)
 
 
+def recovery_topics(question):
+    """Only recover a failed plan when independent index terms agree."""
+    tokens = features(question or "")
+    scores = [sum(tag in tokens for tag in tags) for tags in TAGS]
+    peak = max(scores)
+    if peak < 2 or scores.count(peak) != 1:
+        return []
+    return [get_args(Topic)[scores.index(peak)]]
+
+
 def guide_card(sources):
     if not sources:
         return Card(
@@ -133,6 +143,11 @@ def checked_answer(text, sources):
         index = int(match[1]) - 1
         if index >= len(sources):
             return guide_card(sources)
+        if len(sources) > 1:
+            words = features(match[2])
+            overlaps = [sum((words & features(s["excerpt"])).values()) for s in sources]
+            if not overlaps[index] or overlaps[index] < max(overlaps):
+                return guide_card(sources)
         numbers = r"\d+(?:[.]\d+)?(?:시간|분|초|일|회|도|%|℃|°C)?"
         if set(re.findall(numbers, match[2])) - set(
             re.findall(numbers, sources[index]["excerpt"])

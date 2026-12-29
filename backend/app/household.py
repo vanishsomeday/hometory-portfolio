@@ -16,7 +16,19 @@ def snapshot(data, inventory):
 
     return {
         "stock": [
-            {k: s[k] for k in ("name", "quantity", "unit", "days_left") if k in s}
+            {
+                k: s[k]
+                for k in (
+                    "name",
+                    "quantity",
+                    "unit",
+                    "days_left",
+                    "check_date",
+                    "estimated",
+                    "expiry_type",
+                )
+                if k in s
+            }
             for s in (projected(row) for row in data["stock"])
         ]
         if inventory

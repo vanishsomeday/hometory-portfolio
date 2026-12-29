@@ -156,6 +156,15 @@ async def respond(body, ctx, q, usage, profile=None):
     scope = answer_stream.sink.set(emit)
     try:
         action, tokens = await dialogue.decide(body, profile)
+    except (ValueError, harness.ProviderError):
+        topics = guides.recovery_topics(body.message)
+        if started or not topics:
+            raise
+        sources = await guides.evidence(ctx, topics, body.message, usage)
+        if not sources:
+            raise
+        plan("search_guides")
+        return guides.guide_card(sources)
     finally:
         answer_stream.sink.reset(scope)
     count_usage(usage, tokens)
@@ -236,25 +245,27 @@ async def render(body, ctx, q, usage, action, profile):
         return food.direct("식비", await read(action.tool))
     if isinstance(action, dialogue.Guide):
         sources = await guides.evidence(ctx, action.topics, action.question, usage)
-        if not sources or not action.explain:
+        if len(sources) != 1 or not action.explain:
             return guides.guide_card(sources)
+        prompt = guides.grounded(
+            action.question,
+            sources,
+            {
+                k: v
+                for k, v in profile.items()
+                if k in memory.HOME or k in memory.STATES
+            },
+        )
         text = ""
-        async for name, value in harness.generate(
-            guides.grounded(
-                action.question,
-                sources,
-                {
-                    k: v
-                    for k, v in profile.items()
-                    if k in memory.HOME or k in memory.STATES
-                },
-            ),
-            guide=True,
-        ):
-            if name == "usage":
-                count_usage(usage, value)
-            elif name == "text_delta":
-                text += value
+        try:
+            async with asyncio.timeout(10):
+                async for name, value in harness.generate(prompt, guide=True):
+                    if name == "usage":
+                        count_usage(usage, value)
+                    elif name == "text_delta":
+                        text += value
+        except (ValueError, harness.ProviderError, httpx.HTTPError, TimeoutError):
+            return guides.guide_card(sources)
         # Never stream unchecked citations to either client.
         return guides.checked_answer(text, sources)
     if isinstance(action, dialogue.Schedule):
@@ -269,6 +280,7 @@ async def render(body, ctx, q, usage, action, profile):
         )
     elif isinstance(action, dialogue.Meal):
         data = await read("get_inventory")
+        all_lots = data["stock"]
         clearing = action.tool == "clear_fridge"
         priority = []
         data = data | {"stock": rotation.ranked(data["stock"])}
@@ -282,7 +294,7 @@ async def render(body, ctx, q, usage, action, profile):
         context, _ = dialogue.meal_context(body, action)
         if action.dish:
             if not recipe_stock.valid_core(action.dish):
-                return recipe_stock.unavailable()
+                return recipe_stock.unavailable(action.dish)
             # Never let a long or unrelated inventory dictate a requested dish.
             request = dict(
                 dish=action.dish.model_dump(),
@@ -308,10 +320,10 @@ async def render(body, ctx, q, usage, action, profile):
             )
             count_usage(usage, tokens)
             if not result.recipe or result.recipe.unrequested_variation:
-                return recipe_stock.unavailable()
+                return recipe_stock.unavailable(action.dish)
             return recipe_stock.checked(
                 result.recipe.to_recipe(),
-                data["stock"],
+                all_lots,
                 action.dish,
                 data["preferences"],
                 profile,
@@ -327,7 +339,7 @@ async def render(body, ctx, q, usage, action, profile):
             message = await with_recipes(
                 ctx, message, data["stock"], body.seasonal_ingredient
             )
-        card, tokens = await harness.cook_recipe(message, stock=data["stock"])
+        card, tokens = await harness.cook_recipe(message, stock=all_lots)
         if card.type == "recipe":
             matches = [
                 opt
