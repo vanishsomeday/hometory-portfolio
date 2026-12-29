@@ -8,15 +8,58 @@ vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../app/web/calendar.js"
 
 test("expiry wording and calendar colour agree across the new year", () => {
   for (const [date, when, level] of [
-    ["2026-12-28", "1일 경과", "past"],
-    ["2026-12-29", "오늘까지", "soon"],
-    ["2026-12-30", "내일까지", "soon"],
-    ["2026-12-31", "2일 남음", "soon"],
-    ["2027-01-01", "3일 남음", "soon"],
-    ["2027-01-02", "4일 남음", "later"],
+    ["2026-12-28", "1일 경과", "urgent"],
+    ["2026-12-29", "오늘까지", "urgent"],
+    ["2026-12-30", "내일까지", "urgent"],
+    ["2026-12-31", "2일 남음", "urgent"],
+    ["2027-01-01", "3일 남음", "urgent"],
+    ["2027-01-02", "4일 남음", "middle"],
   ]) {
     const status = api.calendarTiming({ check_date: date, days_left: 99 }, api.koreaDay());
     assert.deepEqual({ ...status }, { when, level, kind: "소비기한" });
+  }
+});
+
+test("a ten-day lot moves through three discrete levels, including the due date", () => {
+  const lot = { purchased_at: "2026-12-25", check_date: "2027-01-04" };
+  const levels = [];
+  for (let remaining = 10; remaining >= -1; remaining--) {
+    const date = new Date(Date.parse(lot.check_date) - remaining * 86400000);
+    levels.push(api.calendarTiming(lot, date.toISOString().slice(0, 10)).level);
+  }
+  assert.deepEqual(levels, [
+    "early", "early", "early", "early", "middle", "middle", "middle",
+    "urgent", "urgent", "urgent", "urgent", "urgent",
+  ]);
+});
+
+test("lots due on the same date use their own purchase date and exact thirds", () => {
+  const lot = { check_date: "2027-01-04", expiry_type: "estimate" };
+  for (const [purchased_at, level] of [
+    ["2026-12-29", "early"],  // 6/6
+    ["2026-12-26", "middle"], // 6/9
+    ["2026-12-17", "urgent"], // 6/18
+  ]) {
+    const timing = api.calendarTiming({ ...lot, purchased_at }, api.koreaDay());
+    assert.equal(timing.level, level);
+    assert.equal(timing.kind, "추정 소비기한");
+  }
+});
+
+test("today and tomorrow stay urgent for short shelf lives", () => {
+  const purchased_at = api.koreaDay();
+  for (const check_date of [purchased_at, "2026-12-30"]) {
+    assert.equal(api.calendarTiming({ purchased_at, check_date }, purchased_at).level, "urgent");
+  }
+});
+
+test("use fixed thresholds only when the purchase interval is unavailable", () => {
+  for (const purchased_at of [null, "", "invalid", "2027-01-12"]) {
+    for (const [check_date, level] of [
+      ["2027-01-01", "urgent"], ["2027-01-04", "middle"], ["2027-01-05", "early"],
+    ]) {
+      assert.equal(api.calendarTiming({ purchased_at, check_date }, api.koreaDay()).level, level);
+    }
   }
 });
 
