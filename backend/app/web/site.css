@@ -940,16 +940,23 @@ body:has(#drawer[open]) #reset { display: none; }
 .month-grid button { min-width:0; padding:4px 0; border-radius:12px; background:white; color:var(--ink); display:flex; flex-direction:column; align-items:center; gap:4px; height:96px; }
 .month-grid button:hover, .month-grid [aria-pressed="true"] { background:var(--soft); }
 .month-grid button > span:first-child { display:grid; place-items:center; width:28px; height:28px; border-radius:50%; font-size:14px; }
-.month-grid [aria-current] > span { border:1px solid var(--accent); }
-.month-grid [aria-pressed="true"] > span { background:var(--main); color:var(--ink); }
-.lot-badge { display:flex; align-items:center; gap:3px; font-size:13px; }
+.month-grid [aria-current] > span:first-child { border:1px solid var(--accent); }
+.month-grid [aria-pressed="true"] > span:first-child { background:var(--main); color:var(--ink); }
+.lot-dots { display:flex; align-items:center; gap:4px; height:26px; }
 #calendar [data-level="urgent"] { --tone:#bd3131; }
 #calendar [data-level="middle"] { --tone:#217343; }
 #calendar [data-level="early"] { --tone:var(--ink); }
 #calendar [data-level="check"] { --tone:var(--muted); }
-.month-grid .lot-badge > :first-child { border:2px solid var(--tone); object-fit:cover; border-radius:50%; }
-.month-grid .lot-badge.estimate > :first-child { border-style:dashed; }
-#calendar .lot-badge > :first-child { width:26px; height:26px; font-size:11px; }
+.lot-dots > span, .month-key span::before {
+  width:10px;
+  height:10px;
+  border-radius:50%;
+  background:var(--tone);
+}
+@container (max-width: 400px) {
+  .lot-dots { gap:3px; }
+  .lot-dots > span { width:8px; height:8px; }
+}
 .day-spending {
   color: #8a421d;
   font-size: 12px;
@@ -984,14 +991,8 @@ body:has(#drawer[open]) #reset { display: none; }
 .month-key span::before {
   content: "";
   display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  border: 2px solid var(--tone, currentColor);
   margin-right: 5px;
-  vertical-align: -1px;
 }
-.month-key [data-level="estimate"]::before { border-style: dashed; }
 #calendar h3 { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; border-top:1px solid var(--rule); padding:18px 0; }
 #calendar h3 strong { color:var(--accent); font-weight:500; }
 #calendar .row { flex-wrap:wrap; }
@@ -1010,8 +1011,7 @@ body:has(#drawer[open]) #reset { display: none; }
   .month-grid button { height:80px; }
   .month-tools { gap:5px; }
   .month-tools h2 { font-size:17px; }
-  .lot-badge { gap:1px; font-size:11px; }
-  #calendar .lot-badge > :first-child { width:19px; height:19px; }
+  .lot-dots { height:18px; }
 }
 
 /* 살림지갑 */

@@ -19,6 +19,52 @@ test("calendar omits days with no spending and never shows negative zero", () =>
   for (const amount of [undefined, null, 0, -0]) assert.equal(api.calendarSpending(amount), null);
 });
 
+test("grid caps dots at three and only requests photos for the full selected list", async () => {
+  function el(tag, text) {
+    return {
+      tag, text, children: [], dataset: {}, classList: { toggle() {} },
+      setAttribute(key, value) { this[key] = value; },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = nodes; },
+      contains() { return false; },
+      after() {},
+      querySelector() { return el("small"); },
+    };
+  }
+  const root = el("section");
+  const stock = [];
+  for (const [n, count] of [[26, 1], [27, 2], [28, 3], [29, 5]]) {
+    for (let i = 0; i < count; i++) {
+      stock.push({ name: n + "-" + i, check_date: "2026-12-" + n, quantity: 1,
+        expiry_type: i === 0 ? "check" : "label" });
+    }
+  }
+  let photos;
+  const context = {
+    $: () => root, el, document: {}, koreaDay: api.koreaDay, current: "calendar",
+    clearTimeout() {}, setTimeout() {}, auth: true, api: async () => [],
+    action: label => el("button", label), withIcon: node => node, displayUnit: () => "개",
+    row: name => el("row", name), fillPhotos: rows => { photos = [...rows.keys()]; },
+  };
+  const calendar = vm.runInNewContext(
+    fs.readFileSync(path.join(__dirname, "../app/web/calendar.js"), "utf8") + "\nfoodCalendar",
+    context,
+  );
+  calendar.draw(stock);
+  await Promise.resolve();
+  const [, grid, , details] = root.children;
+  const cells = grid.children.filter(x => x.dataset.day);
+  for (const [n, count] of [[25, 0], [26, 1], [27, 2], [28, 3], [29, 3]]) {
+    const dots = cells[n - 1].children.find(x => x.className === "lot-dots");
+    assert.equal(dots?.children.length || 0, count);
+    assert.ok(!dots || dots.children.every(x => x.tag === "span" && x.dataset.level));
+  }
+  assert.match(cells[28]["aria-label"], /재료 5건/);
+  assert.equal(cells[28].children[1].children[0].dataset.level, "urgent");
+  assert.equal(details.children.filter(x => x.tag === "row").length, 5);
+  assert.deepEqual(photos, ["29-1", "29-2", "29-3", "29-4", "29-0"]);
+});
+
 test("expiry wording and calendar colour agree across the new year", () => {
   for (const [date, when, level] of [
     ["2026-12-28", "1일 경과", "urgent"],
