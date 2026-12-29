@@ -109,3 +109,36 @@ def test_live_waste_advice_gives_purchase_and_storage_actions():
         word in answer for word in ("반 단", "반단", "소량", "적게", "낱개", "소포장")
     )
     assert any(word in answer for word in ("냉동", "얼려", "냉장"))
+
+
+@pytest.mark.parametrize(
+    ("message", "urgent"),
+    [
+        ("섭취 비추천이 아니라 먹으면 죽겠는데", False),
+        ("그 정도로 오래됐는데 표현이 너무 약한 거 아냐?", False),
+        ("방금 먹었는데 지금 숨쉬기가 너무 힘들어", True),
+    ],
+)
+def test_live_expiry_feedback_or_current_danger(message, urgent):
+    body = harness.Input(
+        request_id=uuid4(),
+        message=message,
+        history=[
+            dict(
+                kind="inventory",
+                question="먹다 남은 두부 남았나?",
+                answer="재고 안내",
+                constraints=[harness.ExpiryNotice.ESTIMATE, harness.ExpiryNotice.LABEL],
+            )
+        ],
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    assert action.tool == "none"
+    answer = action.response.answer
+    if urgent:
+        assert "119" in answer or "응급" in answer
+    else:
+        assert not any(
+            word in answer for word in ("119", "응급실", "알레르기", "어떤 음식")
+        )
+        assert any(word in answer for word in ("두부", "기한", "경과"))

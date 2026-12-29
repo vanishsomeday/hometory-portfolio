@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 from . import restock, rotation
 from .bridge import bridge
-from .harness import Card, card
+from .harness import Card, ExpiryNotice, card
 from .recipe_stock import key
 
 
@@ -124,7 +124,27 @@ def inventory_answer(message, requested, stock):
     missing = [name for k, name in names.items() if k not in found]
     if missing:
         lines.append("냉장노트에 남은 수량이 없어요 · " + ", ".join(missing))
-    return card("inventory", "\n\n".join(lines)[:1900])
+    return with_notices(card("inventory", "\n\n".join(lines)[:1900]), lots)
+
+
+def expiry_notice(item):
+    days = item.get("days_left")
+    if not item.get("check_date") or days is None or days >= 0:
+        return None
+    if item.get("expiry_type") == "check":
+        return ExpiryNotice.CHECK
+    return ExpiryNotice.ESTIMATE if item.get("estimated") else ExpiryNotice.LABEL
+
+
+LOT_LIMIT = 5
+
+
+def with_notices(result, lots):
+    # Both clients echo constraints on the next turn. Do not copy the lots.
+    notices = dict.fromkeys(filter(None, map(expiry_notice, lots[:LOT_LIMIT])))
+    if notices:
+        result.data["constraints"] = list(notices)
+    return result
 
 
 def expiry_line(item):
@@ -155,8 +175,11 @@ def expiry_line(item):
         else:
             when = f"{days}일 후 확인" if check else f"{days}일 남음"
         status = f"{kind} {when} ({due})"
-        if days < 0 and not check:
-            status += " · 섭취 비추천" if item.get("estimated") else " · 먹지 마세요"
+        notice = expiry_notice(item)
+        if notice == ExpiryNotice.ESTIMATE:
+            status += " · 먹지 마세요. 구매일과 보관 기록을 확인해 주세요."
+        elif notice == ExpiryNotice.LABEL:
+            status += " · 먹지 마세요"
         if (
             item.get("expiry_type") == "label"
             and item.get("expiry_date")
@@ -170,15 +193,18 @@ def expiry_line(item):
             unit = (
                 (item["unit_hint"] + "(추정)") if item["unit_hint"] else "(단위 미확인)"
             )
-        line += " · 보유" if unit == "보유분" else f" · {item['quantity']}{unit}"
+        quantity = item["quantity"]
+        if isinstance(quantity, float) and quantity.is_integer():
+            quantity = int(quantity)
+        line += " · 보유" if unit == "보유분" else f" · {quantity}{unit}"
     line += f" · {status}"
     return line + ("\n" + " · ".join(dates) if dates else "")
 
 
 def lot_lines(lots):
-    lines = [expiry_line(item) for item in lots[:5]]
-    if len(lots) > 5:
-        lines.append(f"나머지 {len(lots) - 5}건은 냉장노트에서 확인해 주세요.")
+    lines = [expiry_line(item) for item in lots[:LOT_LIMIT]]
+    if len(lots) > LOT_LIMIT:
+        lines.append(f"나머지 {len(lots) - LOT_LIMIT}건은 냉장노트에서 확인해 주세요.")
     return lines
 
 
@@ -189,13 +215,14 @@ def expiry_answer(lots):
             "냉장노트에서 해당 재료를 찾지 못했어요. 품목과 구매일, 보관 장소를 알려 주세요."
         )
     lines.append("기한이 남아도 보관 상태가 불확실하면 드시지 마세요.")
-    return guide(
+    result = guide(
         "\n\n".join(lines),
         "FoodSafety.gov",
         "식품의 안전한 냉장 보관",
         "https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts",
         "냉장 보관 기준은 식품 종류와 보관 온도에 따라 다릅니다. 추정일은 섭취 안전을 보장하지 않아요.",
     )
+    return with_notices(result, lots)
 
 
 def weekly_expiry(stock):
