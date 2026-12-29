@@ -37,11 +37,16 @@ def split_text(body: str, limit=140):
 
 
 @lru_cache(maxsize=1)
+def documents():
+    return json.loads(
+        Path(__file__).with_name("guide_corpus.json").read_text(encoding="utf8")
+    )
+
+
+@lru_cache(maxsize=1)
 def library():
     entries = []
-    for doc in json.loads(
-        Path(__file__).with_name("guide_corpus.json").read_text(encoding="utf8")
-    ):
+    for doc in documents():
         for topic, title, aliases, body, *phrases in doc["sections"]:
             # Extra examples are complete phrases, not independently weighted tags.
             aliases = "\n".join([aliases, *phrases])
@@ -167,7 +172,8 @@ async def rank(question, groups, usage):
         tags, *phrases = aliases.splitlines()
         if any(phrase.rstrip(".") in question for phrase in phrases):
             phrase_matches.add(row["chunk_id"])
-        candidates.setdefault(row["chunk_id"], (topic, tags, row, None))
+        if topic in groups:
+            candidates[row["chunk_id"]] = (topic, tags, row, None)
     items = list(candidates.values())
     texts = tuple(f"{s['title']} {tags} {s['excerpt']}" for _, tags, s, _ in items)
     lexical, semantic = fitted(texts).scores(question)
@@ -206,10 +212,16 @@ async def rank(question, groups, usage):
             continue
         prior = 0.0 if position is None else 0.12 / (1 + position)
         score = prior + 0.5 * word + 0.35 * sim + 0.11 * min(hits, 3)
-        buckets[topic].append((score, source))
+        # For compound questions, require topic-specific evidence when
+        # available. Shared verbs in the excerpt are not independent subjects.
+        direct = bool(hits or features(source["title"]) & features(question))
+        buckets[topic].append((score, source, direct))
     winners = []
     for rows in buckets.values():
         rows.sort(key=lambda pair: pair[0], reverse=True)
         if rows:
-            winners.append(rows[0][1])
+            winners.append(rows[0])
+    if any(direct for _, _, direct in winners):
+        return [row for _, row, direct in winners if direct]
+    winners = [row for _, row, _ in winners]
     return winners

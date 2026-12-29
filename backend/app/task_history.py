@@ -23,6 +23,18 @@ async def tasks(ctx, **filters):
 
 async def latest(ctx, subject, question):
     term = subject.strip()
+    # A planner may return the whole request. Prefer a unique literal subject
+    # shared by the two texts over passing a paraphrase to PostgREST.
+    if term not in question or " " in term or term == question.strip():
+        words = set(re.findall(r"[^\W_]{2,40}", term))
+        subjects = [word for word in words if word in question]
+        if len(subjects) == 1:
+            term = subjects[0]
+        else:
+            rows = await tasks(
+                ctx, completed_at="not.is.null", order="completed_at.desc", limit=100
+            )
+            return match_completed(rows, question, bounded=True)
     if not re.fullmatch(r"(?:[^\W_]| ){1,40}", term) or term not in question:
         return harness.card(
             "chat", "완료 기록을 찾을 집안일이나 물건의 이름을 알려 주세요."
@@ -32,14 +44,43 @@ async def latest(ctx, subject, question):
         title=f"ilike.*{term}*",
         completed_at="not.is.null",
         order="completed_at.desc",
-        limit=1,
+        limit=100,
     )
     if not rows:
         return harness.card(
             "chat",
             f"‘{term}’에 해당하는 집안일 완료 기록이 없어요. 마지막으로 한 날과 평소 주기를 알려 주시면 다음 날짜를 계산할 수 있어요.",
         )
-    row = rows[0]
+    return match_completed(rows, question)
+
+
+def match_completed(rows, question, bounded=False):
+    # Rows are newest first. Repeated occurrences of one task are not
+    # ambiguity, but two different equally plausible task names are.
+    candidates = {}
+    for row in rows:
+        title = row["title"].strip()
+        terms = set(re.findall(r"[^\W_]{2,40}", title))
+        overlap = sum(len(word) for word in terms if word in question)
+        if overlap or not bounded:
+            candidates.setdefault(title, (overlap, row))
+    if not candidates:
+        return harness.card(
+            "chat",
+            "최근 완료 기록 100건에서 일치하는 집안일을 찾지 못했어요. 등록한 제목을 알려 주실래요?",
+        )
+    peak = max(score for score, _ in candidates.values())
+    best = [row for score, row in candidates.values() if score == peak]
+    if len(best) > 1:
+        return harness.card(
+            "chat",
+            "어떤 집안일의 완료일을 확인할까요? "
+            + " · ".join(row["title"][:60] for row in best[:4]),
+        )
+    return completed_card(best[0])
+
+
+def completed_card(row):
     day = (
         datetime.fromisoformat(row["completed_at"])
         .astimezone(ZoneInfo("Asia/Seoul"))
