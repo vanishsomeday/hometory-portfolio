@@ -75,6 +75,53 @@ def test_progress_before_final_and_usage(monkeypatch):
     asyncio.run(run())
 
 
+def test_out_of_scope_never_streams_or_saves_model_content(monkeypatch):
+    async def run():
+        q = asyncio.Queue()
+        body = harness.Input(message="영화 추천해줘", request_id=uuid4())
+        raw = json.dumps(
+            dict(
+                request=body.message,
+                tool="out_of_scope",
+                cooking_quote="",
+                method_change_quote="",
+                facts=[dict(name="오븐", state="없음", quote="오븐 없어")],
+                answer="hidden answer",
+                related_turns=[],
+                exclude_previous=False,
+                use_recipe_sources=False,
+                total_minutes=None,
+                interval_minutes=None,
+                topics=[],
+                explain=False,
+                choices=None,
+            )
+        )
+        pos = raw.index("answer", raw.index("hidden"))
+
+        def handle(req):
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                text=data(raw[:pos]) + data(raw[pos:], "stop") + "data: [DONE]\n\n",
+            )
+
+        def check_facts(message, facts):
+            assert not facts
+            return {}
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+        monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client)
+        monkeypatch.setattr(chat.memory, "changes", check_facts)
+        monkeypatch.setenv("OPENAI_API_KEY", "mock")
+        result = await chat.respond(body, None, q, {})
+        assert result.message == dialogue.SCOPE_NOTICE
+        assert "event: plan" in q.get_nowait()
+        assert q.empty() and answer_stream.sink.get() is None
+
+    asyncio.run(run())
+
+
 def test_truncated_or_private():
     assert not answer_stream.visible_prefix(
         '{"tool":"search_guides","answer":"unchecked'

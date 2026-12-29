@@ -397,6 +397,8 @@ async def chat(
         )
     if not local and not command and dialogue.direct_inventory(body.message):
         local = food.direct("재고", await bridge.call(ctx, "get_inventory"))
+    elif not local and not command and dialogue.biography_request(body.message):
+        local = harness.card("chat", dialogue.SCOPE_NOTICE)
     elif body.message in ("식비", "가계부", "이번 주 식비"):
         local = food.direct(body.message, await bridge.call(ctx, "get_budget"))
     if local and local.type == "meal_selection":
