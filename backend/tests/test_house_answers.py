@@ -548,6 +548,7 @@ def test_fifo_before_expiry_or_opened_and_before_limit():
         ("estimate", -1, "추정 소비기한 1일 경과"),
         ("check", 0, "확인일 오늘 확인"),
         ("check", -1, "확인일 1일 경과"),
+        ("label", -1, "소비기한 1일 경과"),
         ("label", 1, "소비기한 내일까지"),
         ("label", 3, "소비기한 3일 남음"),
     ],
@@ -563,7 +564,9 @@ def test_chat_date_status(kind, days, status):
     )
     answer = house_answers.expiry_line(rotation.dated(item, day))
     assert status in answer
-    assert "먹지 마세요" not in answer and "먹어도 돼" not in answer
+    assert "먹어도 돼" not in answer
+    assert ("먹지 마세요" in answer) == (days < 0 and kind != "check")
+    assert ("보관 기록" in answer) == (days < 0 and kind == "estimate")
 
 
 @pytest.mark.parametrize("item", ["가지", "아티초크", "두부"])
@@ -628,3 +631,115 @@ def test_reference_data_not_ingredient_branch(monkeypatch):
         opened_at="2026-12-02",
     )
     assert rotation.dated(item, date(2026, 12, 3))["check_date"] == "2026-12-04"
+
+
+@pytest.mark.parametrize(("kind", "item"), [("inventory", "두부"), ("guide", "가지")])
+def test_warning_context_round_trip_omits_private_rows(kind, item, monkeypatch):
+    import json
+    from uuid import uuid4
+
+    from app import dialogue
+
+    q = f"저번에 먹다 남은 {item} 남았나"
+    sample = dict(
+        name=item,
+        quantity=1.0,
+        unit="개",
+        purchased_at="2015-11-03",
+        expiry_type="estimate",
+        expiry_date="2015-11-06",
+    )
+    day = date(2026, 12, 29)
+    lots = [
+        rotation.dated(row, day)
+        for row in (
+            sample,
+            sample
+            | dict(
+                quantity=0.5,
+                purchased_at="2026-12-26",
+                expiry_type="label",
+                expiry_date="2026-12-28",
+            ),
+        )
+    ]
+    card = (
+        house_answers.inventory_answer(q, [item], lots)
+        if kind == "inventory"
+        else house_answers.expiry_answer(lots)
+    )
+    wire = json.loads(card.model_dump_json())
+    assert "4071일 경과" in card.message and "섭취 비추천" not in card.message
+    assert card.message.count("먹지 마세요") == 2
+    assert (
+        "1개" in card.message
+        and "1.0개" not in card.message
+        and "0.5개" in card.message
+    )
+    text = "섭취 비추천이 아니라 먹으면 죽겠는데"
+    assert ask(text) is None
+    body = harness.Input(
+        message=text,
+        request_id=uuid4(),
+        history=[
+            dict(
+                kind=kind,
+                question=q,
+                answer=card.message,
+                constraints=wire["data"]["constraints"] + ["비공개 기록"],
+            )
+        ],
+    )
+
+    async def capture(message, system, schema):
+        previous = json.loads(message)["history"][0]
+        assert previous["question"] == q
+        assert set(previous["expiry_notices"]) == {
+            harness.ExpiryNotice.ESTIMATE,
+            harness.ExpiryNotice.LABEL,
+        }
+        assert all(
+            token not in message
+            for token in ("2015", "2026", "4071", "0.5개", "비공개 기록")
+        )
+        assert "expiry_notices" in system
+        return schema.model_construct(
+            tool="none",
+            dish=None,
+            cooking_quote="",
+            facts=[],
+            answer="안내",
+            choices=None,
+        ), {}
+
+    monkeypatch.setattr(harness, "structured", capture)
+    asyncio.run(dialogue.decide(body))
+
+
+def test_notice_tracks_only_visible_lots_and_is_not_an_expiry_verdict():
+    from uuid import uuid4
+
+    from app import dialogue
+
+    row = dict(name="재료", expiry_type="check", check_date="2026-12-01", days_left=-1)
+    old = row | dict(expiry_type="label")
+    reply = house_answers.expiry_answer([row] * 5 + [old])
+    assert reply.data["constraints"] == [harness.ExpiryNotice.CHECK]
+    assert "먹지 마세요" not in reply.message
+    assert not house_answers.expiry_answer([old | dict(days_left=0)]).data
+    # Existing clients can still have turns from before the marker was sent.
+    body = harness.Input(
+        request_id=uuid4(),
+        message="그게 무슨 말이야?",
+        history=[
+            dict(question="남은 재료?", answer="개인 정보", kind="inventory"),
+            dict(
+                question="잔액",
+                answer="개인 정보",
+                kind="budget",
+                constraints=[harness.ExpiryNotice.LABEL],
+            ),
+        ],
+    )
+    for turn in dialogue.history(body):
+        assert "expiry_notices" not in turn and "answer" not in turn
