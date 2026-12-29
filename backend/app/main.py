@@ -16,6 +16,7 @@ from . import (
     restock,
     session,
     spending,
+    web_history,
     web_session,
     workflows,
 )
@@ -77,6 +78,7 @@ async def health(response: Response) -> Health:
 
 app.include_router(session.router)
 app.include_router(web_session.router)
+app.include_router(web_history.router)
 app.include_router(chat.router)
 app.include_router(food.router)
 app.include_router(workflows.router)

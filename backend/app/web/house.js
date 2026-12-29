@@ -5,7 +5,6 @@ const household = (() => {
     body = $("#panelContent");
   let key,
     profile,
-    journal = [],
     saving = false;
   const notice = (text) => ($("#panelNotice").textContent = text);
   function open(title, icon) {
@@ -122,7 +121,6 @@ const household = (() => {
     nav.classList.toggle("sortable", !session);
     key = profile = null;
     applyMenu();
-    journal = [];
     closeOverlay();
     panel.close();
     body.replaceChildren();
@@ -133,6 +131,7 @@ const household = (() => {
     try {
       const account = await api("/me");
       if (epoch !== id || !account?.user_id) return;
+      loadHistory(account.user_id, id);
       key = "chagok.home.v1." + account.user_id;
       profile = JSON.parse(localStorage.getItem(key)) || {
         name: "",
@@ -205,7 +204,7 @@ const household = (() => {
     for (const [question, answer] of [
       ["음성으로 재료를 추가하려면요?", "홈에서 음성 입력을 누르고 ‘우유 한 팩 샀어’처럼 말하세요. 입력한 문장을 보낸 뒤 품목과 수량을 확인하고 저장하세요."],
       ["마이크가 작동하지 않아요", "브라우저의 사이트 설정에서 홈토리의 마이크 권한을 확인하세요. 음성 인식을 지원하는 브라우저에서만 음성 입력이 보여요."],
-      ["토리로그가 사라지면 재고도 사라지나요?", "웹 토리로그는 이 탭에서만 보여요. 새로고침하거나 로그아웃해도 저장한 재고와 지출은 유지돼요."],
+      ["토리로그가 사라지면 재고도 사라지나요?", "토리로그와 장부는 따로 저장돼요. 로그아웃한 뒤 같은 계정으로 로그인하면 웹 대화와 장부를 다시 볼 수 있어요."],
       ["로그인이나 연결이 안 돼요", "설정에서 서버 연결 상태를 확인하세요. 계정 문제가 계속되면 계정을 발급한 팀 관리자에게 문의하세요."],
     ]) {
       const entry = el("details");
@@ -213,55 +212,19 @@ const household = (() => {
       body.append(entry);
     }
   }
-  function topic(kind, text) {
-    const known = {
-      inventory: "냉장고",
-      confirmation: "냉장고",
-      recipe: "식사",
-      meal_selection: "식사",
-      budget: "지출",
-      receipt: "지출",
-      checklist: "냉장고",
-    };
-    if (known[kind]) return known[kind];
-    const q = text.replace(/\s/g, "");
-    if (
-      /식비|잔액|예산|지출|가계부|결제|가격|얼마|원썼|영수증|월세|카드값/.test(
-        q,
-      )
-    )
-      return "지출";
-    if (
-      /냉장고털기|레시피|메뉴|뭐먹|뭐해먹|식사|요리|조리법|저녁|점심|아침|만들까|배고/.test(
-        q,
-      )
-    )
-      return "식사";
-    if (/청소|세탁|누수|일정|입주|정리|곰팡이/.test(q)) return "생활";
-    if (
-      /냉장|냉동|재고|재료|소비기한|유통기한|보관|남았|샀어|추가해|계란|달걀|우유|두부/.test(
-        q,
-      )
-    )
-      return "냉장고";
-    if (
-      historyRows.length > 1 &&
-      /^(그럼|다른|그거|그건|그걸|더알려|다시|계속)/.test(q)
-    )
-      return activeThread?.category || "생활";
-    return "생활";
-  }
-  function record(card, text) {
-    const category = topic(card.type, text);
-    if (activeThread) activeThread.category = category;
-    journal.push({
+  function journalEntry(card, text) {
+    const category = {
+      inventory: "냉장고", confirmation: "냉장고", checklist: "냉장고",
+      meal_selection: "식사", recipe: "식사", budget: "지출", receipt: "지출",
+    }[card.type] || "생활";
+    return {
       category,
       question: text,
       answer: [
         card.message,
         ...(card.data.options || []).map((x) => x.label),
       ].join("\n"),
-    });
+    };
   }
   function historyView(filter = "전체") {
     closeOverlay();
@@ -279,22 +242,43 @@ const household = (() => {
       tabs,
       el(
         "small",
-        "이 탭에서 나눈 대화예요. 새로고침하거나 로그아웃하면 사라져요.",
+        "최근 대화방 100개를 저장해요. 100개를 넘으면 마지막 대화가 가장 오래된 방부터 삭제돼요. 냉장노트와 대화 기억은 유지돼요.",
       ),
     );
-    const entries = journal.filter(
-      (x) => filter === "전체" || x.category === filter,
-    );
-    if (!entries.length)
-      body.append(el("p", "아직 이 주제로 나눈 이야기가 없어요."));
-    for (const item of entries.reverse()) {
-      const details = el("details");
-      details.append(
-        el("summary", item.category + " · " + item.question),
-        el("p", item.answer),
-      );
-      body.append(details);
+    const list = el("div");
+    const more = action("이전 문답 더 보기", load);
+    body.append(list, more);
+    let before;
+    const id = epoch;
+    async function load() {
+      more.disabled = true;
+      more.textContent = "불러오는 중…";
+      try {
+        do {
+          const page = await api("/web/history" + (before ? "?before=" + before : ""));
+          if (id !== epoch || !list.isConnected || !panel.open) return;
+          before = page.before;
+          for (const row of page.turns.reverse()) {
+            const item = journalEntry(row.card, row.question);
+            if (filter !== "전체" && item.category !== filter) continue;
+            const details = el("details");
+            details.append(
+              el("summary", item.category + " · " + item.question),
+              el("p", item.answer),
+            );
+            list.append(details);
+          }
+        } while (before && !list.children.length);
+        if (!list.children.length) list.append(el("p", "아직 이 주제로 나눈 이야기가 없어요."));
+        more.hidden = !before;
+        more.textContent = "이전 문답 더 보기";
+      } catch {
+        more.textContent = "대화를 다시 불러오기";
+      } finally {
+        more.disabled = false;
+      }
     }
+    load();
   }
   async function commit(form, path, payload, finished) {
     if (saving) return;
@@ -680,5 +664,5 @@ const household = (() => {
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
   }
-  return { closeOverlay, connect, editBudget, editExpense, expenseRow, record, stockReview };
+  return { closeOverlay, connect, editBudget, editExpense, expenseRow, stockReview };
 })();

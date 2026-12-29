@@ -184,7 +184,9 @@ def describe(data):
 
 def cooking(data):
     return {
-        k: v for k, v in data.items() if k in TOOLS or k in FOOD or k == "요리숙련도"
+        k: v
+        for k, v in data.items()
+        if k in TOOLS or k in FOOD or k in ("냉장고", "냉동실", "요리숙련도")
     }
 
 

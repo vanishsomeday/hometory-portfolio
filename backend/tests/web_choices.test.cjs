@@ -12,6 +12,7 @@ function chat() {
     replaceChildren(...items) { this.children = items; },
     focus() { this.focused = true; },
     scrollIntoView() {},
+    remove() { this.removed = true; },
   });
   const get = key => {
     if (!nodes.has(key)) nodes.set(key, element(key));
@@ -29,7 +30,7 @@ function chat() {
     ctx.answer({ data: {}, sources: [], actions: [], ...card }, "질문", article);
     return article;
   };
-  return { get, ctx, reply };
+  return { get, ctx, reply, element };
 }
 
 test("actions live above the composer and preserve the command when clicked", () => {
@@ -73,4 +74,39 @@ test("only a request for input activates the panel for a plain text answer", () 
   assert.equal(get("#choicePanel").hidden, false);
   get("#typeAnswer").onclick();
   assert.equal(get("#question").focused, true);
+});
+
+
+test("restoring a selection does not send a request or append duplicate journal items", () => {
+  const { get, ctx, element } = chat();
+  ctx.household.record = () => assert.fail("journal replay");
+  ctx.saveChoice = () => assert.fail("write on restore");
+  const b = element("article");
+  const card = {
+    type: "comparison", message: "선택", actions: [], sources: [],
+    data: { options: [{ label: "먼저", detail: "첫 설명" }, { label: "다음", detail: "둘째 설명" }] },
+  };
+  ctx.answer(card, "비교해줘", b, { request_id: "saved", selected: "다음" });
+  assert.equal(b.children[0].children[1].textContent, "둘째 설명");
+  assert.equal(get("#choicePanel").hidden, true);
+  assert.equal(vm.runInContext("historyRows[0].selected", ctx), "다음");
+});
+
+test("prior confirmations and payments cannot be submitted again on restore", () => {
+  const { get, ctx, element } = chat();
+  ctx.household.stockReview = () => assert.fail("old confirmation");
+  ctx.showChoices();
+  for (const type of ["confirmation", "receipt"]) {
+    const b = element("article");
+    ctx.answer({ type, message: "검토", data: { changes: [{}] }, actions: [], sources: [] }, "이전", b, {});
+    assert.equal(get("#choicePanel").hidden, true);
+    assert.match(b.children[0].textContent, /이전 요청/);
+  }
+});
+
+test("a delayed history response cannot restore a different account's conversations", () => {
+  const { ctx } = chat();
+  vm.runInContext("auth = {}; epoch = 3", ctx);
+  ctx.restoreThreads([{ thread: "old", question: "개인 질문" }], null, 2);
+  assert.equal(vm.runInContext("threads.length", ctx), 0);
 });

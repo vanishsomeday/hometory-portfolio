@@ -24,6 +24,7 @@ from . import (
     rotation,
     spending,
     stock_proposals,
+    web_history,
 )
 from .bridge import bridge
 from .jobs import lookup_job
@@ -350,7 +351,7 @@ async def render(body, ctx, q, usage, action, profile):
     return card
 
 
-async def work(uid, token, body, q):
+async def work(uid, token, body, q, thread=None):
     from .session import database
 
     start = time.monotonic()
@@ -390,6 +391,8 @@ async def work(uid, token, body, q):
             )
             r.raise_for_status()
             row = r.json()[0]
+            if result:
+                result = await web_history.archive(client, thread, body, result)
             q.put_nowait(
                 event("component", result)
                 if result
@@ -422,6 +425,7 @@ async def chat(
     body: harness.Input,
     ctx=Depends(current),
     *,
+    thread: Annotated[UUID | None, Header(alias="X-Conversation-Id")] = None,
     local_only: Annotated[bool, Header(alias="X-Local-Only")] = False,
 ):
     uid, client = ctx
@@ -450,7 +454,12 @@ async def chat(
     if local and local.type == "meal_selection":
         local.message += "\n" + food.direct("식비", await food.home(ctx)).message
     if local:
-        q.put_nowait(event("component", local.model_dump()))
+        q.put_nowait(
+            event(
+                "component",
+                await web_history.archive(client, thread, body, local.model_dump()),
+            )
+        )
         q.put_nowait(event("completed", {"status": "completed"}))
         q.put_nowait(None)
     else:
@@ -464,6 +473,8 @@ async def chat(
         if body.seasonal_ingredient is None:
             exclude["seasonal_ingredient"] = True
         payload = body.model_dump_json(exclude=exclude)
+        if thread:
+            payload += str(thread)
         digest = hashlib.sha256(payload.encode()).hexdigest()
 
         async def replay(row):
@@ -475,7 +486,12 @@ async def chat(
                 q.put_nowait(
                     event(
                         "component",
-                        harness.Card.model_validate(row["result"]).model_dump(),
+                        await web_history.archive(
+                            client,
+                            thread,
+                            body,
+                            harness.Card.model_validate(row["result"]).model_dump(),
+                        ),
                     )
                 )
             else:
@@ -509,7 +525,7 @@ async def chat(
             else:
                 r.raise_for_status()
                 token = client.headers["Authorization"].split(" ", 1)[1]
-                task = asyncio.create_task(work(uid, token, body, q))
+                task = asyncio.create_task(work(uid, token, body, q, thread))
                 tasks.add(task)
                 task.add_done_callback(tasks.discard)
 
