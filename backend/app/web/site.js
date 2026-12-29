@@ -691,8 +691,14 @@ async function send(text, command, retry) {
     resizeQuestion();
   }
   if (!retry) bubble(text, true);
-  const b = retry || bubble("토리가 답변을 준비하고 있어요…");
-  if (retry) b.textContent = "다시 답해 볼게요…";
+  const b = retry || bubble("");
+  // The first streamed text, final card or error replaces this entire status.
+  const waiting = el("span", retry ? "다시 답해 볼게요…" : "토리가 답변을 준비하고 있어요…");
+  waiting.className = "reply-wait";
+  waiting.setAttribute("role", "status");
+  b.replaceChildren(waiting);
+  const log = $("#messages");
+  log.scrollTop = log.scrollHeight;
   let started = false;
   const segmenter = Intl.Segmenter && new Intl.Segmenter("ko");
   async function reveal(text) {
@@ -700,7 +706,6 @@ async function send(text, command, retry) {
       ? Array.from(segmenter.segment(text), (x) => x.segment)
       : Array.from(text);
     const step = Math.max(1, Math.ceil(letters.length / 70));
-    const log = $("#messages");
     for (let i = 0; i < letters.length; i += step) {
       if (epoch !== id || !b.isConnected) return;
       const follow = log.scrollHeight - log.scrollTop - log.clientHeight < 48;
