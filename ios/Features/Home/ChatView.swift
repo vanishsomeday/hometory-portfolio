@@ -1,5 +1,25 @@
 import SwiftUI
 
+private struct ReplyWait: View {
+  let label: String
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var start = Date()
+
+  var body: some View {
+    HStack(spacing: 9) {
+      TimelineView(.animation(minimumInterval: 1.0 / 60, paused: reduceMotion)) { tick in
+        let turns = reduceMotion ? 0 : tick.date.timeIntervalSince(start) / 0.9
+        Circle().trim(from: 0.125, to: 0.875)
+          .stroke(Color.inkOrange, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+          .rotationEffect(.degrees(turns * 360))
+      }
+      .frame(width: 16, height: 16).padding(1).accessibilityHidden(true)
+      Text(label).font(.subheadline).foregroundStyle(Color.noteInk)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+  }
+}
+
 struct ChatView: View {
   @ObservedObject var model: ChatModel
   @FocusState private var focus: Bool
@@ -125,7 +145,12 @@ struct ChatView: View {
                 }
               }
               if model.busy && model.partial.isEmpty {
-                ProgressView(model.outgoing?.action == "cook" ? "요리 추천을 준비하고 있어요…" : "확인 중…")
+                if model.outgoing == nil {
+                  ReplyWait(label: "확인 중…")
+                } else {
+                  ReplyWait(label: model.outgoing?.action == "cook"
+                    ? "요리 추천을 준비하고 있어요…" : "토리가 답변을 준비하고 있어요…")
+                }
               }
               if !model.partial.isEmpty {
                 Text(verbatim: model.partial).foregroundStyle(Color.chagokBlack).lineSpacing(5)
