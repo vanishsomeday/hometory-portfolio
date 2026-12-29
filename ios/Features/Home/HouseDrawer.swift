@@ -53,7 +53,7 @@ struct HouseDrawer: View {
               .background {
                 Image("MenuBadge").resizable().frame(width: 88, height: 88).offset(y: 2)
               }
-            Text(name.isEmpty ? "초보 차곡이" : name).bold().lineLimit(2)
+            Text(name.isEmpty ? "초보 홈토리" : name).bold().lineLimit(2)
           }.padding(.leading, 25).padding(.trailing, 12)
           Divider().padding(.leading, 25).padding(.trailing, 19).padding(.top, 13).padding(
             .bottom, 10)
@@ -89,9 +89,9 @@ struct HouseHelp: View {
               "냉장노트에서 ‘음성으로 추가’를 누르고 ‘우유 한 팩 추가해 줘’처럼 말하세요. 녹음을 멈추고 품목과 수량을 확인한 뒤 ‘기록 추가’를 누르세요.")
           }
           DisclosureGroup("마이크가 작동하지 않아요") {
-            Text("iPhone 설정에서 차곡의 마이크와 음성 인식 권한을 확인해 주세요.")
+            Text("iPhone 설정에서 홈토리의 마이크와 음성 인식 권한을 확인해 주세요.")
             if let url = URL(string: UIApplication.openSettingsURLString) {
-              Link("차곡 권한 설정 열기", destination: url)
+              Link("홈토리 권한 설정 열기", destination: url)
             }
           }
           DisclosureGroup("토리로그를 지우면 재고도 사라지나요?") {

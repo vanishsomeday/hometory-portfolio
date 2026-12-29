@@ -27,7 +27,7 @@ import UserNotifications
     }
     guard !defaults.bool(forKey: id + ".sent") else { return }
     let content = UNMutableNotificationContent()
-    content.title = "차곡 · 재고 부족"
+    content.title = "홈토리 · 재고 부족"
     content.body = item.name + " " + item.quantity.formatted() + item.displayUnit + " 남았어요."
     content.sound = .default
     try await center.add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
@@ -49,7 +49,7 @@ import UserNotifications
   }
   enum AlertError: LocalizedError {
     case denied
-    var errorDescription: String? { "설정에서 차곡 알림을 허용해 주세요." }
+    var errorDescription: String? { "설정에서 홈토리 알림을 허용해 주세요." }
   }
   func reconcile(_ stock: [FoodHome.Stock]) async {
     generation = UUID()
@@ -76,7 +76,7 @@ import UserNotifications
     }
     let content = UNMutableNotificationContent()
     content.sound = .default
-    content.title = "차곡 · 냉장노트"
+    content.title = "홈토리 · 냉장노트"
     let trigger: UNNotificationTrigger
     let ticket = generation
     var cal = Calendar(identifier: .gregorian)

@@ -28,7 +28,7 @@ struct HomeDashboard: View {
           Image("HouseMark").resizable().scaledToFit().frame(width: 66, height: 66).frame(
             width: 42, height: 44
           ).clipped()
-          Text("차곡").font(.system(size: 24, weight: .heavy, design: .rounded)).padding(.leading, 5)
+          Text("홈토리").font(.system(size: 24, weight: .heavy, design: .rounded)).padding(.leading, 5)
           Spacer()
           Button(action: notices) { Image(systemName: "bell").frame(width: 44, height: 44) }
             .accessibilityLabel("알림")

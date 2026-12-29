@@ -14,7 +14,7 @@ extension View {
 }
 
 enum HousePage: String, CaseIterable, Identifiable {
-  case home = "차곡"
+  case home = "홈토리"
   case log = "토리로그"
   case stock = "냉장노트"
   case wallet = "살림지갑"
@@ -85,7 +85,7 @@ struct Tutorial: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .top) {
-        Text("차곡과 함께\n첫 살림 시작해볼까요?").font(.system(size: 26, weight: .bold))
+        Text("홈토리와 함께\n첫 살림 시작해볼까요?").font(.system(size: 26, weight: .bold))
         Spacer()
         MenuButton(action: done).foregroundStyle(Color.apricot)
       }

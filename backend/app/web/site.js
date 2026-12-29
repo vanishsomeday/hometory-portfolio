@@ -83,7 +83,7 @@ function showRecent() {
   $("#newChat").disabled = $("#reset").disabled = busy;
   if (current) {
     const title = current === "home" && activeThread ? "채팅" : views[current];
-    document.title = "차곡 · " + title;
+    document.title = "홈토리 · " + title;
   }
   $("#recent").hidden = !threads.length;
   $("#recent div").replaceChildren(...threads.map((thread) => {
@@ -531,7 +531,7 @@ async function render() {
     : "home";
   const home = current === "home",
     id = ++version;
-  $("h1").textContent = home ? "차곡" : views[current];
+  $("h1").textContent = home ? "홈토리" : views[current];
   withIcon($("h1"), viewIcons[current]);
   showRecent();
   for (const a of document.querySelectorAll("#drawer a")) {

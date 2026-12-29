@@ -6,7 +6,7 @@ enum PaymentError: LocalizedError {
   var errorDescription: String? {
     switch self {
     case .unclear: return "승인 문자에서 한 건의 원화 결제액을 확인할 수 없어요. 직접 입력해 주세요."
-    case .login: return "차곡을 열어 로그인한 뒤 다시 실행해 주세요."
+    case .login: return "홈토리를 열어 로그인한 뒤 다시 실행해 주세요."
     }
   }
 }
