@@ -558,5 +558,5 @@ const household = (() => {
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
   }
-  return { closeOverlay, connect, expenseRow, record, stockReview };
+  return { closeOverlay, connect, editExpense, expenseRow, record, stockReview };
 })();

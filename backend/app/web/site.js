@@ -123,6 +123,7 @@ function changeAccount(session) {
     "#alert",
     "#foods",
     "#ledger",
+    "#monthReport",
     "#items",
     "#amounts",
     "#left",
@@ -341,7 +342,88 @@ function displayUnit(item) {
   if (item.unit_hint == null) return item.unit;
   return item.unit_hint ? item.unit_hint + " (추정)" : " (단위 미확인)";
 }
+function exampleMonth() {
+  const end = koreaDay();
+  return {
+    start: end.slice(0, 8) + "01",
+    end,
+    total: sample.spent,
+    categories: [["식비", sample.spent]],
+    expenses: sample.ledger.map((x) => ({
+      ...x, day: end, lines: [{ name: x.items, amount: x.total }],
+    })),
+  };
+}
+
+function monthReport(data) {
+  const report = $("#monthReport");
+  const heading = el("div");
+  heading.className = "month-total";
+  const date = (day) => day.slice(5).replace("-", ".");
+  heading.append(
+    el("h2", "이번 달 지출"),
+    el("strong", won(data.total)),
+    el("span", date(data.start) + " – " + date(data.end) + " · " + data.expenses.length + "건"),
+  );
+  report.replaceChildren(heading);
+  if (!data.expenses.length) {
+    report.append(el("p", "이번 달에 등록한 지출이 없어요."));
+    return;
+  }
+  const categories = el("div");
+  categories.className = "spend-groups";
+  categories.append(el("h3", "항목별 지출"), el("small", "상호와 품목명으로 추정한 분류예요."));
+  for (const [category, amount] of data.categories) {
+    const line = el("div");
+    const bar = el("progress");
+    bar.max = data.total || 1;
+    bar.value = amount;
+    bar.setAttribute("aria-label", category + " 지출 비중");
+    line.append(el("span", category), bar, el("b", won(amount)));
+    categories.append(line);
+  }
+  report.append(categories, el("h3", "결제 내역"));
+  for (const item of data.expenses) {
+    const entry = el("div");
+    entry.className = "purchase";
+    const receipt = el("details");
+    const title = el("summary");
+    title.title = "품목별 금액 보기";
+    const info = el("span");
+    const description = [
+      date(item.day),
+      item.fixed ? "고정지출" : "",
+      item.lines.map((x) => x.name).join(", "),
+    ].filter(Boolean).join(" · ");
+    info.append(el("b", item.merchant || "구매"), el("small", description));
+    title.append(info, el("b", won(item.total)));
+    receipt.append(title);
+    for (const line of item.lines) {
+      const pair = el("div");
+      pair.append(el("span", line.name), el("span", won(line.amount)));
+      receipt.append(pair);
+    }
+    entry.append(receipt);
+    if (auth) entry.append(action("수정", () => household.editExpense(item)));
+    report.append(entry);
+  }
+}
+
+async function loadMonth(id) {
+  const report = $("#monthReport");
+  report.textContent = "이번 달 지출을 불러오고 있어요…";
+  try {
+    const month = auth ? await api("/web/expenses/month") : exampleMonth();
+    if (id === version && month) monthReport(month);
+  } catch {
+    if (id === version)
+      report.replaceChildren(el("p", "이번 달 지출을 불러오지 못했어요."), action("다시 시도", render));
+  }
+}
+
 function show(data) {
+  if (current !== "fridge") showBudget(data);
+  if (current === "money") return;
   $("#resume").hidden = !data.pending;
   $("#resume").dataset.key = data.pending || "";
   const term = $("#search").value.trim().toLowerCase();
@@ -360,6 +442,10 @@ function show(data) {
   }
   void fillPhotos(rows);
   if (!stock.length) items.append(el("p", "표시할 재료가 없어요."));
+  $("#search").oninput = () => show(data);
+}
+
+function showBudget(data) {
   $("#left").textContent =
     data.remaining == null ? "예산 미설정" : won(data.remaining);
   const bar = $("#bar");
@@ -375,7 +461,11 @@ function show(data) {
   );
   if (!data.ledger.length)
     $("#ledger").append(el("p", "기록된 지출이 없어요."));
-  $("#search").oninput = () => show(data);
+  if (current === "money") {
+    const recent = el("details");
+    recent.append(el("summary", "최근 지출 내역 · 다른 달 포함"), ...$("#ledger").childNodes);
+    $("#ledger").replaceChildren(recent);
+  }
 }
 async function render() {
   current = Object.hasOwn(views, location.hash.slice(1))
@@ -397,6 +487,9 @@ async function render() {
   for (const a of document.querySelectorAll(".heading a")) a.hidden = !today;
   $("#stock").hidden = !today && current !== "fridge";
   $("#wallet").hidden = !today && current !== "money";
+  $("#wallet .heading").hidden = !today;
+  $("#monthReport").hidden = current !== "money";
+  if (current === "money") void loadMonth(id);
   $("#calendar").hidden = current !== "calendar";
   $("#season").hidden = current !== "season";
   $("#seasonLink").hidden = $("#clearFridge").hidden = current !== "fridge";

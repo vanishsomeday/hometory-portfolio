@@ -14,6 +14,7 @@ from . import (
     ingredient_photos,
     photo_inspection,
     session,
+    spending,
     web_session,
     workflows,
 )
@@ -39,6 +40,11 @@ async def dashboard(
 ):
     home = await food.home(ctx)
     return food.Dashboard(home).view(q, short)
+
+
+@app.get("/web/expenses/month")
+async def monthly_expenses(ctx=Depends(session.current)):
+    return await spending.current_month(ctx)
 
 
 class Health(BaseModel):
