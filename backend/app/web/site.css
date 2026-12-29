@@ -765,7 +765,7 @@ body:has(dialog:modal) {
   min-height: 38px;
 }
 #drawer #helpOpen { margin-top: auto; }
-#drawer a:hover, #drawer button:not(#exitDrawer):hover,
+#drawer a:hover, #drawer button:not(#exitDrawer, #newChat):hover,
 #drawer #recent button[aria-current] { background: #eeedec; }
 #housePanel {
   padding: 22px;
@@ -875,7 +875,15 @@ body:has(dialog:modal) {
   color: var(--accent);
   border-radius: 12px;
 }
-#drawer [href="#home"][aria-current] img { content: url("ActiveChat.svg"); }
+body:has(#drawer[open]) #reset { display: none; }
+#drawer button#newChat {
+  min-height: 56px;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+  background: var(--main);
+}
+#newChat svg { width: 24px; height: 24px; }
 #drawer [href="#fridge"][aria-current] img { content: url("ActiveFridge.svg"); }
 #drawer [href="#money"][aria-current] img { content: url("ActiveAcorn.svg"); }
 #drawer > div img { flex: none; }

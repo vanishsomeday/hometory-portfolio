@@ -37,7 +37,7 @@ const household = (() => {
     return input;
   }
   const nav = $("#mainNav");
-  const menuId = (node) => node.hash || node.id;
+  const menuId = (node) => node.dataset.menuKey || node.hash || node.id;
   const menuItems = new Map([...nav.children].map((node) => [menuId(node), node]));
   function applyMenu(stored = profile?.menu) {
     const order = Array.isArray(stored) ? stored.filter((id) => menuItems.has(id)) : [];
@@ -674,6 +674,7 @@ const household = (() => {
     }
     mic.title = "브라우저 음성 인식으로 입력합니다. 확인 후 보내 주세요.";
     $("#reset").addEventListener("click", stop);
+    $("#newChat").addEventListener("click", stop);
     window.addEventListener("accountchange", stop);
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
