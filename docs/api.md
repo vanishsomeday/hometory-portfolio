@@ -76,7 +76,7 @@ POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 �
 
 ## 읽기 전용 질문 및 복구
 
-재고·냉장고·냉장노트 단축 명령은 모델 호출 없이 인증된 get_inventory를 한 번 실행한다. inventory 카드에 품목과 수량을 표시하고 actions는 빈 배열로 보낸다. 재고가 없으면 빈 상태를 안내한다. 식비, 가계부, 이번 주 식비, 식사 선택 단축 명령도 모델 없이 처리한다. 자연어 조회는 Decision 한 번으로 해석하며 사용량에 포함한다. list_inventory는 전체 목록, get_inventory와 get_expiry는 질문의 inventory_items와 관련 문답 번호를 대조한 구매 건별 조회다. 품목명이 누락되면 되묻는다. 이전 재고·기한 안내·확인 카드의 답변 원문은 해석 요청에 넣지 않는다. inventory와 guide에서 data.constraints에 표시된 소비기한 경과·추정 기한 경과·확인일 경과 중 화면에 나온 종류만 담는다. 다음 문답의 history에서 이 세 값만 검증해 expiry_notices로 전달한다. 이전 안내는 대화 해석에만 쓰고 현재 재고나 실제 섭취 여부의 근거로 쓰지 않는다. ledger는 기간과 원문 금액을 전달하고 서버가 합산한다. stock_proposal은 같은 Decision의 changes를 검증해 확인 카드만 만든다. 이번 주 남은 기한 조회는 get_inventory에서 한국 시간 기준 오늘부터 일요일까지의 항목을 찾는다. 장보기 전 재고와 재구매를 함께 묻는 경우 get_inventory와 get_restock을 사용한다. 금액과 수량은 서버에서 직접 표시한다. 예산 초과액은 양수로 표시한다. 재고 차감 amount는 소수점 이하 세 자리까지의 양수다. /jobs/{key} 조회 시 시작 후 2분이 지난 running 작업은 해당 사용자·요청·작업 종류와 running 상태가 모두 일치할 때 DB에 failed와 result_unconfirmed를 기록하며 자동으로 같은 요청을 재실행하지 않는다.
+재고·냉장고·냉장노트 단축 명령은 모델 호출 없이 인증된 get_inventory를 한 번 실행한다. inventory 카드에 품목과 수량을 표시하고 actions는 빈 배열로 보낸다. 재고가 없으면 빈 상태를 안내한다. 식비, 가계부, 이번 주 식비, 식사 선택 단축 명령도 모델 없이 처리한다. 자연어 조회는 Decision 한 번으로 해석하며 사용량에 포함한다. list_inventory는 전체 목록, get_inventory와 get_expiry는 질문의 inventory_items와 관련 문답 번호를 대조한 구매 건별 조회다. 품목명이 누락되면 되묻는다. 이전 재고·기한 안내·확인 카드의 답변 원문은 해석 요청에 넣지 않는다. inventory와 guide에서 data.constraints에 표시된 소비기한 경과·추정 기한 경과·확인일 경과 중 화면에 나온 종류만 담는다. 다음 문답의 history에서 이 세 값만 검증해 expiry_notices로 전달한다. 이전 안내는 대화 해석에만 쓰고 현재 재고나 실제 섭취 여부의 근거로 쓰지 않는다. stock_proposal은 같은 Decision의 changes를 검증해 확인 카드만 만든다. 이번 주 남은 기한 조회는 get_inventory에서 한국 시간 기준 오늘부터 일요일까지의 항목을 찾는다. 장보기 전 재고와 재구매를 함께 묻는 경우 get_inventory와 get_restock을 사용한다. 금액과 수량은 서버에서 직접 표시한다. 예산 초과액은 양수로 표시한다. 재고 차감 amount는 소수점 이하 세 자리까지의 양수다. /jobs/{key} 조회 시 시작 후 2분이 지난 running 작업은 해당 사용자·요청·작업 종류와 running 상태가 모두 일치할 때 DB에 failed와 result_unconfirmed를 기록하며 자동으로 같은 요청을 재실행하지 않는다.
 
 ## 재료 등록과 날짜
 
@@ -120,6 +120,10 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 저장된 expiry_date는 원본이며 check_date는 화면과 추천에 쓰는 계산 결과다. 냉장 품목의 estimate는 구매일에 기본 보관 일수를 더한 날짜를 넘기지 않는다. 더 이른 추정일은 유지한다. 기본 기간이 없고 구매일부터 365일을 초과한 자동 추정은 구매일 기준 확인 대상으로 분류한다. check는 구매 당일 확인이며 label에는 추정 기간 상한을 적용하지 않는다.
 
 재료의 섭취 가능 여부를 묻는 /chat 요청은 food_home의 남은 구매분에서 냉장노트와 동일한 check_date와 days_left를 읽어 guide로 반환한다. 구매일 오름차순으로 정렬한 뒤 처음 5건을 보여 준다. 같은 날은 등록이 오래된 순서이며 구매일 미상은 뒤에 둔다. 개봉일과 기한은 상태 표시용이다. 웹 구매분 목록과 사용량 확인안도 같은 순서로 구성한다. 확인일과 추정일은 실제 섭취 가능 여부를 보장하지 않는다.
+
+자연어 지출 조회는 한 번의 Decision에서 ledger로 처리한다. total과 compare의 period는 day·week·month 중 한 단위와 현재 기준 offset(현재 0, 직전 -1)을 담는다. 서버는 서울 날짜를 기준으로 해당 일, 월요일부터 일요일까지의 주, 달력 월의 양 끝 날짜를 계산한다. 현재 기간은 오늘까지, 직전 기간과의 비교는 같은 경과 일수까지만 집계한다. 종료된 기간끼리는 전체를 비교한다. 기간이 없거나 미래이면 계정 기록을 읽지 않고 기간을 다시 묻는다.
+
+expense_period는 인증된 계정의 결제일을 기준으로 양 끝 날짜를 포함한다. food가 참이면 식비로 등록한 품목만 합산하고, delivery는 식비 중 배달로 추정한 금액과 비중을 보여 준다. balance는 이번 주 식비 잔액일 때만 get_budget으로 연결한다. 기존 단축 명령과 /chat의 budget 카드 형식은 유지한다.
 
 인증된 /chat에서 영수증과 지출 초안은 receipt, 주간 식재료 기한 조회는 checklist로 반환한다. data.expense가 있으면 day, name, amount, food로 초안을 만들고 stock=false로 시작한다. 저장은 확인 후 기존 /receipts/confirm만 사용한다. data.lookup은 week이며 주간 구간은 한국 시간 start와 end를 포함한다. 개인 일정은 조회하지 않는다. 생활 안내·지출 합계 등 서버에서 계산한 결과는 component로 전달한다.
 

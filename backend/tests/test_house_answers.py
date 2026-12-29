@@ -22,6 +22,7 @@ def ask(text, tool=None, **args):
             **(
                 dict(
                     operation=tool,
+                    period=None,
                     days=None,
                     amount_quote="",
                     label="",
@@ -128,21 +129,28 @@ def test_period(monkeypatch):
     monkeypatch.setattr(food, "rpc", rpc)
     assert (
         "11,000원"
-        in ask("오늘 별로 산 것도 없는데 돈이 왜 이렇게 많이 나갔지?", "today").message
+        in ask(
+            "오늘 별로 산 것도 없는데 돈이 왜 이렇게 많이 나갔지?",
+            "total",
+            period=dict(unit="day", offset=0),
+        ).message
     )
     assert periods[-1] == ("2028-03-31", "2028-03-31")
     assert (
         "100.0%"
         in ask(
             "요즘 배달 너무 많이 시켜 먹는 것 같아. 이번 달에 얼마 썼어?",
-            "month",
+            "total",
+            period=dict(unit="month", offset=0),
             delivery=True,
         ).message
     )
     assert (
         "교통 +2,000"
         in ask(
-            "이번 달 생활비 왜 이렇게 많이 나왔지? 저번 달보다 많이 썼나?", "compare"
+            "이번 달 생활비 왜 이렇게 많이 나왔지? 저번 달보다 많이 썼나?",
+            "compare",
+            period=dict(unit="month", offset=0),
         ).message
     )
     assert periods[-1] == ("2028-02-01", "2028-02-29")
@@ -743,3 +751,64 @@ def test_notice_tracks_only_visible_lots_and_is_not_an_expiry_verdict():
     )
     for turn in dialogue.history(body):
         assert "expiry_notices" not in turn and "answer" not in turn
+
+
+@pytest.mark.parametrize(
+    "unit,offset,start,end",
+    [
+        ("week", 0, "2025-12-29", "2026-01-01"),
+        ("week", -1, "2025-12-22", "2025-12-28"),
+        ("week", -2, "2025-12-15", "2025-12-21"),
+        ("month", -1, "2025-12-01", "2025-12-31"),
+        ("month", -22, "2024-03-01", "2024-03-31"),
+        ("month", -23, "2024-02-01", "2024-02-29"),
+        ("day", -1, "2025-12-31", "2025-12-31"),
+    ],
+)
+def test_calendar_bounds(unit, offset, start, end):
+    target = spending.LedgerPeriod(unit=unit, offset=offset)
+    assert target.bounds(date(2026, 1, 1)) == (
+        date.fromisoformat(start),
+        date.fromisoformat(end),
+    )
+
+
+@pytest.mark.parametrize(
+    "period", [None, dict(unit="day", offset=1), dict(unit="month", offset=-(10**10))]
+)
+def test_unknown_period_never_defaults_to_current_week(monkeypatch, period):
+    async def no_read(*args):
+        pytest.fail("An unresolved period cannot trigger an account lookup")
+
+    monkeypatch.setattr(food, "rpc", no_read)
+    assert "확인할까요" in ask("지출", "total", period=period).message
+    assert "이번 주 식비만" in ask("예산", "balance", period=period, food=True).message
+
+
+def test_compare_food_to_previous_week_through_same_weekday(monkeypatch):
+    monkeypatch.setattr(rotation, "today", lambda: date(2026, 12, 29))
+    ranges = []
+
+    async def rpc(client, method, data):
+        ranges.append((data["first_day"], data["last_day"]))
+        if len(ranges) == 1:
+            return []
+        return [
+            dict(
+                lines=[
+                    dict(name="커피", amount=4000, food=True),
+                    dict(name="택시", amount=6000, food=False),
+                ]
+            )
+        ]
+
+    monkeypatch.setattr(food, "rpc", rpc)
+    reply = ask(
+        "이번 주 식비 지난주랑 비교",
+        "compare",
+        period=dict(unit="week", offset=0),
+        food=True,
+    ).message
+    assert ranges == [("2026-12-28", "2026-12-29"), ("2026-12-21", "2026-12-22")]
+    assert "식비는 총 0원" in reply and "-4,000원" in reply
+    assert "택시" not in reply and "10,000" not in reply

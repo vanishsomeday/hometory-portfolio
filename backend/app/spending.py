@@ -12,15 +12,44 @@ from . import food, profile_store, rotation
 from .harness import Card, card
 
 
+class LedgerPeriod(food.Contract):
+    unit: Literal["day", "week", "month"]
+    offset: int
+
+    def bounds(self, today: date) -> tuple[date, date] | None:
+        # Use calendar boundaries in Seoul. Do not silently replace invalid ranges.
+        if self.offset > 0:
+            return None
+        if self.unit == "month":
+            year, month = divmod(today.year * 12 + today.month - 1 + self.offset, 12)
+            if year < 1:
+                return None
+            start = date(year, month + 1, 1)
+            end = start.replace(day=calendar.monthrange(year, month + 1)[1])
+        else:
+            width = 7 if self.unit == "week" else 1
+            anchor = today.toordinal() - (today.weekday() if self.unit == "week" else 0)
+            ordinal = anchor + width * self.offset
+            if ordinal < 1:
+                return None
+            start = date.fromordinal(ordinal)
+            end = start + timedelta(days=width - 1)
+        return start, min(end, today)
+
+
 class LedgerRequest(food.Contract):
-    operation: Literal[
-        "receipt", "draft", "today", "yesterday", "month", "compare", "allowance"
-    ]
+    operation: Literal["receipt", "draft", "total", "balance", "compare", "allowance"]
+    period: LedgerPeriod | None
     days: int | None
     amount_quote: str
     label: str
     food: bool
     delivery: bool
+
+    def amount(self, totals, food_sum, delivery):
+        if self.delivery:
+            return delivery
+        return food_sum if self.food else totals.total()
 
 
 def quoted_won(message, quote):
@@ -225,32 +254,55 @@ async def report(request, message, ctx):
             + f" 하루에 최대 {max(0, left // n):,}원씩 쓸 수 있어요."
             + (f" 고정비가 {-left:,}원 부족해요." if left < 0 else ""),
         )
-    compare = mode == "compare"
-    monthly = compare or mode == "month"
-    end = day - timedelta(days=1) if mode == "yesterday" else day
-    start = end.replace(day=1) if monthly else end
-    totals, food_sum, delivery = summarize(await period(start, end))
-    label = f"{start:%m/%d}~{end:%m/%d}" if monthly else f"{end:%m/%d}"
-    if request.delivery and not compare:
-        share = f"{100 * delivery / food_sum:.1f}%" if food_sum else "비율 계산 불가"
+    if mode == "balance":
+        return card("budget", "예산 잔액은 이번 주 식비만 확인할 수 있어요.")
+    target = request.period
+    bounds = target.bounds(day) if target else None
+    if not bounds:
         return card(
             "budget",
-            f"{label} 식비 {food_sum:,}원 중 배달로 표시된 금액은 {delivery:,}원({share})이에요. 상호나 품목에 배달 표시가 없는 건 빠질 수 있어요.",
+            "어느 날, 어느 주, 어느 달의 지출을 확인할까요? 오늘까지의 기록을 조회할 수 있어요.",
         )
-    text = f"{label} 기록된 지출은 총 {totals.total():,}원이에요."
-    if totals:
-        text += "\n상호·품목 기준 추정 · " + " · ".join(
-            f"{k} {v:,}원" for k, v in totals.most_common()
-        )
-    if compare:
-        prev = start - timedelta(days=1)
-        last = prev.replace(
-            day=min(end.day, calendar.monthrange(prev.year, prev.month)[1])
-        )
-        old, _, _ = summarize(await period(prev.replace(day=1), last))
-        text += f"\n{prev:%m}/01~{last:%m/%d} 합계 {old.total():,}원과 비교하면 {totals.total() - old.total():+,}원이에요."
-        text += "\n늘어난 항목 · " + (
-            " · ".join(f"{k} +{v:,}원" for k, v in (totals - old).most_common())
-            or "없어요"
-        )
+    start, end = bounds
+    previous = None
+    if mode == "compare":
+        previous = LedgerPeriod(unit=target.unit, offset=target.offset - 1).bounds(day)
+        if not previous:
+            return card("budget", "비교할 이전 기간을 확인할 수 없어요.")
+        if target.offset == 0:
+            # Compare the same elapsed days when the current period is incomplete.
+            first, last = previous
+            previous = first, min(last, first + (end - start))
+
+    totals, food_sum, delivery = summarize(await period(start, end))
+    amount = request.amount(totals, food_sum, delivery)
+    label = period_label(start, end)
+    if request.delivery:
+        share = f"{100 * delivery / food_sum:.1f}%" if food_sum else "비율 계산 불가"
+        text = f"{label} 식비 {food_sum:,}원 중 배달로 표시된 금액은 {delivery:,}원({share})이에요. 상호나 품목에 배달 표시가 없는 건 빠질 수 있어요."
+    elif request.food:
+        text = f"{label} 기록된 식비는 총 {amount:,}원이에요."
+    else:
+        text = f"{label} 기록된 지출은 총 {amount:,}원이에요."
+        if totals:
+            text += "\n상호·품목 기준 추정 · " + " · ".join(
+                f"{k} {v:,}원" for k, v in totals.most_common()
+            )
+    if previous:
+        old, old_food, old_delivery = summarize(await period(*previous))
+        before = request.amount(old, old_food, old_delivery)
+        text += f"\n{period_label(*previous)} 합계 {before:,}원과 비교하면 {amount - before:+,}원이에요."
+        if not (request.food or request.delivery):
+            text += "\n늘어난 항목 · " + (
+                " · ".join(f"{k} +{v:,}원" for k, v in (totals - old).most_common())
+                or "없어요"
+            )
     return card("budget", text)
+
+
+def period_label(start, end):
+    return (
+        start.isoformat()
+        if start == end
+        else f"{start.isoformat()} ~ {end.isoformat()}"
+    )

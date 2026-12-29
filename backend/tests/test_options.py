@@ -481,3 +481,95 @@ def test_unquoted_cooking_evidence_does_not_override_hunger():
         **decision_args(tool="meal_selection", cooking_quote="만들어 먹을까")
     )
     assert decision.resolve(question("배고파")).tool == "meal_selection"
+
+
+@pytest.mark.parametrize(
+    "text,food_only,expected",
+    [
+        ("저번 주 지출", False, "지출은 총 13,000원"),
+        ("저번 주 식비 계산해줘", True, "식비는 총 8,000원"),
+    ],
+)
+def test_previous_week_ledger_routing(monkeypatch, text, food_only, expected):
+    from datetime import date
+
+    from app import chat, food, rotation
+
+    client = object()
+    calls = []
+    monkeypatch.setattr(rotation, "today", lambda: date(2026, 12, 29))
+
+    async def generate(payload, system, schema):
+        calls.append("decision")
+        assert json.loads(payload)["current"] == text
+        assert (
+            "get_budget" not in schema.model_json_schema()["properties"]["tool"]["enum"]
+        )
+        assert "13,000" not in payload
+        return schema(
+            **decision_args(
+                tool="ledger",
+                ledger=dict(
+                    operation="total",
+                    period=dict(unit="week", offset=-1),
+                    food=food_only,
+                    delivery=False,
+                    label="",
+                    amount_quote="",
+                    days=None,
+                ),
+            )
+        ), {}
+
+    async def read(token, method, args):
+        assert token is client
+        calls.append(method)
+        assert args == dict(first_day="2026-12-21", last_day="2026-12-27")
+        return [
+            dict(
+                merchant="마트",
+                lines=[
+                    dict(name="쌀", amount=8000, food=True),
+                    dict(name="휴지", amount=5000, food=False),
+                ],
+            )
+        ]
+
+    monkeypatch.setattr(harness, "structured", generate)
+    monkeypatch.setattr(food, "rpc", read)
+    body = harness.Input(
+        message=text,
+        request_id=uuid4(),
+        history=[dict(kind="budget", question="저번 주 지출", answer="13,000원")]
+        if food_only
+        else [],
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    result = asyncio.run(
+        chat.render(body, (None, client), asyncio.Queue(), {}, action, {})
+    )
+    assert calls == ["decision", "expense_period"]
+    assert result.type == "budget" and expected in result.message
+    assert "2026-12-21 ~ 2026-12-27" in result.message
+    assert "이번 주" not in result.message and "예산" not in result.message
+    if food_only:
+        assert "13,000" not in result.message and "생활용품" not in result.message
+
+
+@pytest.mark.parametrize("offset,tool", [(0, "get_budget"), (-1, "ledger")])
+def test_weekly_balance_does_not_override_history(offset, tool):
+    action = dialogue.Decision(
+        **decision_args(
+            tool="ledger",
+            ledger=dict(
+                operation="balance",
+                period=dict(unit="week", offset=offset),
+                food=True,
+                delivery=False,
+                label="",
+                amount_quote="",
+                days=None,
+            ),
+        )
+    ).resolve()
+    assert action.tool == tool
