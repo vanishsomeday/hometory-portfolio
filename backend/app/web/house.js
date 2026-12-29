@@ -133,13 +133,13 @@ const household = (() => {
   function checklist() {
     drawer.close();
     if (!requireUser()) return;
-    open("입주 체크리스트");
+    open("입주 체크리스트 · 생활 일정");
     if (!profile) return notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
     function update(items) {
       if (persist({ ...profile, items })) checklist();
     }
     function edit(item, index) {
-      open(index < 0 ? "입주 항목 추가" : "입주 항목 수정");
+      open(index < 0 ? "할 일 추가" : "할 일 수정");
       const form = el("form"),
         name = field(form, "할 일", item.title),
         day = field(form, "날짜", item.day, "date");
@@ -173,7 +173,7 @@ const household = (() => {
           !persist({
             ...profile,
             items: profile.items.map((x, j) =>
-              i === j ? { ...x, done: box.checked } : x,
+              i === j ? { ...x, done: box.checked, completedAt: box.checked ? koreaDay() : null } : x,
             ),
           })
         )
@@ -410,44 +410,113 @@ const household = (() => {
             (item.kind === "use" ? "사용" : "추가"),
         ),
       );
-    if (changes.some((x) => x.kind !== "add")) {
-      bubble.append(
-        action("냉장노트에서 수량 수정", () => (location.hash = "fridge")),
-      );
-      return;
-    }
     const request_id = crypto.randomUUID();
-    const button = action("수량 확인 및 수정", () => {
-      open("냉장노트에 추가");
+    const uses = changes.some((x) => x.kind === "use");
+    const button = action("수량 확인 및 수정", async () => {
+      if (hasPendingStock()) return alert("재고 수정이 끝난 뒤 다시 열어 주세요.");
+      open(uses ? "재료 사용량 확인" : "냉장노트에 추가");
       const form = el("form");
+      body.append(form);
+      let groups = [];
+      if (uses) {
+        notice("보유량을 확인하고 있어요…");
+        try {
+          const home = await api("/web/home?short=false");
+          if (!home || !form.isConnected) return;
+          groups = pantryGroups(home.stock.filter((x) => x.id && x.revision &&
+            x.unit !== "보유분" && x.unit_hint == null && x.quantity > 0));
+          notice("");
+          if (!groups.length) {
+            notice("먼저 냉장노트에서 재료와 단위를 확인해 주세요.");
+            return;
+          }
+        } catch (error) {
+          if (form.isConnected) notice(error.message);
+          return;
+        }
+        form.append(el("p", "같은 단위의 재료는 확인일이 가까운 구매분부터 사용해요."));
+      }
       const lines = changes.map((x) => {
-        const group = el("fieldset");
-        form.append(group);
-        const name = field(group, "재료명", x.name, "text", 60);
-        const quantity = field(group, "수량", x.quantity, "number");
+        const fieldset = el("fieldset");
+        fieldset.append(el("legend", x.kind === "use" ? x.name + " 사용" : "재료 추가"));
+        form.append(fieldset);
+        const quantity = field(fieldset, "수량", x.quantity, "number");
         quantity.min = "0.001";
         quantity.max = "999999";
         quantity.step = "0.001";
-        const unit = field(group, "단위", x.unit, "text", 20);
-        return { name, quantity, unit, location: x.location || "냉장고" };
+        if (x.kind === "add") {
+          const name = field(fieldset, "재료명", x.name, "text", 60);
+          const unit = field(fieldset, "단위", x.unit, "text", 20);
+          const location = field(fieldset, "보관 장소", x.location || "냉장고", "text", 30);
+          return { name, unit, location, quantity };
+        }
+        const label = el("label", "사용할 재료");
+        const select = el("select");
+        select.required = true;
+        select.add(new Option("재료와 단위를 선택하세요", ""));
+        for (const [i, g] of groups.entries()) {
+          const unit = g.lots[0].unit;
+          select.add(new Option(g.name + " · " + g.amount / 1000 + unit + " 보유", String(i)));
+          if (g.name === foodName(x.name) && unit === x.unit) select.value = String(i);
+        }
+        label.append(select);
+        fieldset.prepend(label);
+        const balance = el("small");
+        fieldset.append(balance);
+        return { select, quantity, balance };
       });
-      form.append(el("button", "냉장노트에 저장"));
+      const save = el("button", "확인 후 저장");
+      form.append(save);
+      function preview() {
+        const picked = new Set();
+        const items = [];
+        const changes = [];
+        let valid = true;
+        for (const line of lines) {
+          const quantity = line.quantity.valueAsNumber;
+          if (!line.select) {
+            const name = line.name.value.trim(), unit = line.unit.value.trim();
+            items.push({ kind: "add", name, quantity, unit, location: line.location.value.trim() });
+            changes.push(name + " +" + quantity + unit);
+            if (!name || !unit) valid = false;
+            continue;
+          }
+          const group = groups[line.select.value];
+          const portions = allocateUsage(group, quantity);
+          const duplicate = picked.has(group);
+          line.balance.textContent = "";
+          if (!portions || duplicate) {
+            valid = false;
+            if (group) line.balance.textContent = duplicate ? "같은 재료가 두 번 선택됐어요." : "보유량 안에서 수량을 입력해 주세요.";
+            continue;
+          }
+          picked.add(group);
+          items.push(...portions);
+          const unit = group.lots[0].unit;
+          const left = (group.amount - Math.round(quantity * 1000)) / 1000;
+          changes.push(group.name + " −" + quantity + unit + " · 남은 양 " + left + unit);
+          line.balance.textContent = "사용 후 " + left + unit + " 남아요. " +
+            portions.map((p) => {
+              const lot = group.lots.find((x) => x.id === p.lot);
+              return [lot.purchased_at, lotLabel(lot), p.quantity + unit].filter(Boolean).join(" · ");
+            }).join(" / ");
+        }
+        if (items.length > 30) notice("한 번에 구매분 30건까지 저장할 수 있어요.");
+        else notice("");
+        save.disabled = !valid || items.length > 30 || !form.checkValidity();
+        return { items, changes };
+      }
+      form.oninput = preview;
+      form.onchange = preview;
+      preview();
       form.onsubmit = (e) => {
         e.preventDefault();
-        const items = lines.map((l) => ({
-          kind: "add",
-          name: l.name.value.trim(),
-          quantity: l.quantity.valueAsNumber,
-          unit: l.unit.value.trim(),
-          location: l.location,
-        }));
-        commit(form, "/food/batch", { request_id, items }, () => {
-          bubble.textContent =
-            items.map((x) => x.name + " " + x.quantity + x.unit).join(", ") +
-            " 저장했어요.";
+        const plan = preview();
+        if (save.disabled) return;
+        commit(form, "/food/batch", { request_id, items: plan.items }, () => {
+          bubble.textContent = "냉장노트에 저장했어요.\n" + plan.changes.join("\n");
         });
       };
-      body.append(form);
     });
     bubble.append(button);
   }
@@ -523,10 +592,17 @@ const household = (() => {
     if (!profile) return card.message;
     const { lookup, start, end } = card.data;
     const rows = profile.items.filter((item) => !item.done && item.day);
+    if (lookup === "bedding") {
+      const bedding = profile.items.filter((x) => /이불|침구/.test(x.title) && /빨|세탁/.test(x.title));
+      const last = bedding.filter((x) => x.done && x.completedAt).map((x) => x.completedAt).sort().at(-1);
+      const next = bedding.filter((x) => !x.done && x.day).map((x) => x.day).sort()[0];
+      return (last ? "최근 이불 세탁 완료일은 " + last + "이에요." : card.message) +
+        (next ? "\n다음 세탁 일정은 " + next + "이에요." : "");
+    }
     if (lookup === "week") {
       const due = rows.filter((x) => start <= x.day && x.day <= end)
         .sort((a,b) => a.day.localeCompare(b.day));
-      return card.message + "\n입주 체크리스트 · " +
+      return card.message + "\n입주 체크리스트 · 생활 일정\n" +
         (due.map((x) => x.day + " " + x.title).join("\n") || "남은 항목이 없어요.");
     }
     return card.message;
