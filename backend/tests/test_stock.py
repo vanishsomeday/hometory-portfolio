@@ -102,11 +102,40 @@ def test_estimate_is_not_a_label_and_stays_fixed():
     )
     first = rotation.dated(item, date(2026, 12, 24))
     second = rotation.dated(item, date(2026, 12, 25))
-    assert first["estimated"] and first["days_left"] == 5
-    assert second["estimated"] and second["days_left"] == 4
+    # A stale estimate cannot overrule the receipt form's 21-day limit.
+    assert first["estimated"] and first["days_left"] == -29
+    assert second["estimated"] and second["days_left"] == -30
+    earlier = item | dict(expiry_date="2026-11-12")
+    assert rotation.dated(earlier, date(2026, 11, 11))["days_left"] == 1
     assert not rotation.dated(item | dict(expiry_type="label"), date(2026, 12, 25))[
         "estimated"
     ]
+
+
+def test_old_receipt_estimates_do_not_reenter_recipe_stock():
+    day = date(2026, 12, 29)
+    stale = dict(
+        name="두부 300g",
+        location="냉장고",
+        purchased_at="2015-11-03",
+        expiry_date="2026-12-31",
+        expiry_type="estimate",
+        quantity=1,
+        unit="모",
+    )
+    unknown = stale | dict(name="채소")
+    checked = unknown | dict(expiry_type="check", purchased_at="2026-12-24")
+    assert rotation.dated(stale, day)["check_date"] == "2015-11-06"
+    assert rotation.dated(unknown, day)["expiry_type"] == "check"
+    assert rotation.dated(checked, day)["check_date"] == "2026-12-24"
+    assert (
+        rotation.dated(unknown | dict(purchased_at="2026-12-29"), day)["days_left"] == 2
+    )
+    assert rotation.dated(stale | dict(expiry_type="label"), day)["days_left"] == 2
+    assert stale["expiry_date"] == "2026-12-31"
+    assert not rotation.ranked(
+        [rotation.dated(row, day) for row in (stale, unknown, checked)]
+    )
 
 
 def test_old_and_new_receipt_payloads(monkeypatch):

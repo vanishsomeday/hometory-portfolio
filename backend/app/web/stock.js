@@ -68,8 +68,11 @@ function openStock(x) {
   fields.purchased_at.max = fields.opened_at.max = koreaDay();
   fields.opened_at.setCustomValidity("");
   fields.quantity.setCustomValidity("");
-  $("#dateKind").textContent =
-    x.expiry_type === "estimate"
+  const adjusted = x.expiry_type !== "label" && x.check_date && x.check_date !== x.expiry_date;
+  $("#dateKind").textContent = adjusted
+    ? (x.expiry_type === "check" ? "확인일 " : "추정 소비기한 ") + x.check_date
+      + (x.expiry_date ? " · 아래는 등록 당시 날짜" : " · 포장지 날짜 입력")
+    : x.expiry_type === "estimate"
       ? "추정 소비기한 · 포장지 날짜로 수정 가능"
       : x.expiry_type === "check"
         ? "확인 권장일 · 포장지 날짜로 수정 가능"

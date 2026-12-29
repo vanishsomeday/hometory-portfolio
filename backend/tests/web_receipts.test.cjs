@@ -31,8 +31,25 @@ function page(getUserMedia) {
     crypto: { randomUUID: () => "receipt" },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../app/web/receipts.js"), "utf8"), context);
-  return { $, events, document };
+  return { $, events, document, updateReceiptDate: context.updateReceiptDate };
 }
+
+test("receipt estimates follow the purchase date and preserve manual labels", () => {
+  const { updateReceiptDate } = page();
+  const line = { dataset: { duration: "3", type: "estimate" }, elements: { expiry: {} } };
+  updateReceiptDate(line, "2015-11-03");
+  assert.equal(line.elements.expiry.value, "2015-11-06");
+  updateReceiptDate(line, "");
+  assert.equal(line.elements.expiry.value, "");
+  updateReceiptDate(line, "2028-02-27");
+  assert.equal(line.elements.expiry.value, "2028-03-01");
+  Object.assign(line.dataset, { type: "check", duration: "0" });
+  updateReceiptDate(line, "2026-12-20");
+  assert.equal(line.elements.expiry.value, "2026-12-20");
+  line.dataset.type = "label";
+  updateReceiptDate(line, "2026-12-15");
+  assert.equal(line.elements.expiry.value, "2026-12-20");
+});
 
 function camera() {
   const track = { readyState: "live", stop() { this.readyState = "ended"; } };

@@ -283,6 +283,13 @@ function editReceipt(data) {
   review.elements.total.value = data.total ?? "";
   for (const item of data.items?.length ? data.items : [{}]) addLine(item);
 }
+function updateReceiptDate(line, purchase) {
+  if (line.dataset.type === "label" || !line.dataset.duration) return;
+  const days = Number(line.dataset.duration);
+  line.elements.expiry.value = purchase
+    ? new Date(Date.parse(purchase) + days * 86400000).toISOString().slice(0, 10)
+    : "";
+}
 function addLine(item = {}) {
   const line = $("#itemLine").content.firstElementChild.cloneNode(true);
   const f = line.elements;
@@ -294,9 +301,11 @@ function addLine(item = {}) {
   f.food.checked = item.food ?? true;
   f.stock.checked = item.stock ?? true;
   f.location.value = item.location || "냉장고";
-  function dateLabel(type, value) {
+  function dateLabel(type, duration) {
     line.dataset.type = type;
-    f.expiry.value = value;
+    line.dataset.duration = String(duration);
+    f.expiry.value = "";
+    updateReceiptDate(line, review.elements.day.value);
     line.querySelector(".storage span").textContent =
       type === "estimate"
         ? "추정 소비기한"
@@ -306,7 +315,8 @@ function addLine(item = {}) {
   }
   function estimate(days) {
     if (line.dataset.type === "label") return;
-    const name = f.namedItem("name").value.replaceAll(" ", "");
+    const name = f.namedItem("name").value.replace(/\s/g, "")
+      .replace(/\d+(?:\.\d+)?(?:kg|g|ml|l|그램|리터)$/i, "");
     const chilled = ["냉장", "냉장고", "냉장실"].includes(
       f.location.value.trim(),
     );
@@ -333,7 +343,7 @@ function addLine(item = {}) {
       return;
     }
     const duration = Math.min(bound ?? 365, days ?? 365);
-    dateLabel(duration ? "estimate" : "check", koreaDay(duration));
+    dateLabel(duration ? "estimate" : "check", duration);
   }
   estimate(item.storage_days);
   f.expiry.oninput = () => {
@@ -366,7 +376,12 @@ function totals() {
   $("#addLine").disabled = lines.children.length >= 30;
   $("#confirm").disabled = submitting || !lines.children.length || mismatch;
 }
-review.oninput = totals;
+review.oninput = (event) => {
+  if (event.target === review.elements.day) {
+    for (const line of lines.children) updateReceiptDate(line, event.target.value);
+  }
+  totals();
+};
 $("#addLine").onclick = () => addLine();
 function lineData(line) {
   const f = line.elements;

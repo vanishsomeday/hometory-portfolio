@@ -339,7 +339,10 @@ def test_week_only_includes_remaining_food(monkeypatch):
     assert not any(name in answer.message for name in ("달걀", "대파", "우유"))
 
 
-def test_chat_fifo_purchase_estimate_and_label(monkeypatch):
+@pytest.mark.parametrize(
+    "stored", [{}, {"expiry_date": "2026-12-31", "expiry_type": "estimate"}]
+)
+def test_chat_fifo_purchase_estimate_and_label(monkeypatch, stored):
     monkeypatch.setattr(rotation, "today", lambda: date(2026, 12, 29))
     base = dict(name="두부", unit="모", quantity=1, location="냉장고")
 
@@ -355,7 +358,7 @@ def test_chat_fifo_purchase_estimate_and_label(monkeypatch):
                     expiry_type="label",
                     expiry_date="2026-12-28",
                 ),
-                base | dict(purchased_at="2015-11-03"),
+                base | dict(purchased_at="2015-11-03") | stored,
                 base | dict(purchased_at="2014-01-01", quantity=0),
             ],
         )
@@ -367,6 +370,98 @@ def test_chat_fifo_purchase_estimate_and_label(monkeypatch):
     assert answer.index("구매 2015-11-03") < answer.index("구매 2026-12-26")
     assert "개봉 2026-12-28" in answer
     assert "2014" not in answer and "미기록" not in answer
+    followup = ask("두부 없어? 먹어도돼?").message
+    assert followup == answer and "2일 남음" not in answer
+
+
+def test_item_lookup_after_recipe(monkeypatch):
+    from uuid import uuid4
+
+    from app import chat, dialogue
+
+    monkeypatch.setattr(rotation, "today", lambda: date(2026, 12, 29))
+    message = "저번에 먹다 남은 두부 남았나?"
+    base = dict(name="두부", location="냉장고", unit="모", quantity=1)
+
+    async def rpc(client, method):
+        assert method == "food_home"
+        return dict(
+            preferences={},
+            stock=[
+                base
+                | dict(
+                    purchased_at="2026-12-26",
+                    opened_at="2026-12-28",
+                    expiry_type="label",
+                    expiry_date="2026-12-28",
+                ),
+                base | dict(name="양파"),
+                base | dict(name="순두부"),
+                base
+                | dict(
+                    purchased_at="2015-11-03",
+                    expiry_type="estimate",
+                    expiry_date="2026-12-31",
+                    quantity=4,
+                    unit="개",
+                ),
+            ],
+        )
+
+    async def plan(prompt, system, schema):
+        assert schema is dialogue.Decision and "inventory_items" in system
+        return schema.model_construct(
+            tool="get_inventory",
+            dish=None,
+            cooking_quote="",
+            inventory_items=["두부", "양파"],
+            facts=[],
+        ), {}
+
+    monkeypatch.setattr(food, "rpc", rpc)
+    monkeypatch.setattr(harness, "structured", plan)
+    body = harness.Input(
+        message=message,
+        request_id=uuid4(),
+        history=[dict(kind="recipe", question="집에서 요리", answer="두부와 양파")],
+    )
+    result = asyncio.run(chat.respond(body, (None, object()), asyncio.Queue(), {}))
+    assert result.type == "inventory"
+    text = result.message
+    assert "양파" not in text and "순두부" not in text
+    assert text.index("4개") < text.index("1모")
+    assert "2015-11-06" in text and "2일 남음" not in text
+    assert "개봉 2026-12-28" in text and "1일 경과" in text
+
+
+def test_missing_and_multiple_requested_items():
+    stock = [
+        dict(name=n, unit="개", quantity=q)
+        for n, q in [("달걀", 2), ("대파", 0), ("우유 900ml", 1), ("딸기우유", 3)]
+    ]
+    text = house_answers.inventory_answer(
+        "계란, 우유, 대파 남았어?", ["계란", "우유", "대파"], stock
+    ).message
+    assert "달걀 · 2개" in text and "우유 900ml" in text and "딸기우유" not in text
+    assert "남은 수량이 없어요 · 대파" in text
+    missing = house_answers.inventory_answer("버터없어?", ["버터"], stock).message
+    assert "버터" in missing and "우유" not in missing
+
+
+def test_still_filter_named_stock_if_planner_drops_the_name(monkeypatch):
+    from uuid import uuid4
+
+    from app import chat, dialogue
+
+    async def lookup(ctx, tool):
+        assert tool == "get_inventory"
+        return {"stock": [dict(name=n, quantity=1, unit="개") for n in ("양파", "무")]}
+
+    monkeypatch.setattr(chat.bridge, "call", lookup)
+    body = harness.Input(message="양파가 남았나?", request_id=uuid4())
+    action = dialogue.Read(tool="get_inventory", items=[])
+    result = asyncio.run(chat.render(body, None, asyncio.Queue(), {}, action, {}))
+    assert result.message == "양파 · 1개"
 
 
 def test_fifo_before_expiry_or_opened_and_before_limit():

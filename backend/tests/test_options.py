@@ -22,6 +22,7 @@ def decision_args(**overrides):
             dish=None,
             cooking_quote="",
             method_change_quote="",
+            inventory_items=[],
             interval_minutes=None,
             topics=[],
             explain=False,
