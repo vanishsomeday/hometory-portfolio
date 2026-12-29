@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 from uuid import uuid4
 
 import httpx
@@ -74,6 +75,52 @@ def test_web_routes(monkeypatch):
             assert data["remaining"] == -1000 and len(data["ledger"]) == 3
             assert [s["name"] for s in data["stock"]] == ["두부"]
             assert len((await c.get("/web/home")).json()["ledger"]) == 5
+
+    asyncio.run(run())
+
+
+def test_wallet_month(monkeypatch):
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as c:
+            route = "/web/expenses/month"
+            assert (await c.get(route)).status_code == 401
+            monkeypatch.setitem(
+                app.dependency_overrides, session.current, lambda: ("user", "token")
+            )
+            monkeypatch.setattr(rotation, "today", lambda: date(2028, 2, 29))
+            rows = [
+                {
+                    "day": "2028-02-29",
+                    "fixed": False,
+                    "merchant": "마트",
+                    "id": "private",
+                    "lines": [
+                        {"name": "우유", "amount": 2300, "food": True, "id": "private"},
+                        {"name": "세제", "amount": 5100, "food": False},
+                    ],
+                }
+            ] * 31
+
+            async def rpc(token, method, args):
+                assert token == "token" and method == "expense_period"
+                assert args == {"first_day": "2028-02-01", "last_day": "2028-02-29"}
+                return rows
+
+            monkeypatch.setattr(food, "rpc", rpc)
+            result = await c.get(route)
+            data = result.json()
+            assert "private" not in result.text
+            assert data["total"] == 7400 * 31
+            assert data["categories"] == [["생활용품", 5100 * 31], ["식비", 2300 * 31]]
+            assert len(data["expenses"]) == 31
+            assert data["expenses"][0]["lines"][0] == {"name": "우유", "amount": 2300}
+            rows.clear()
+            empty = (await c.get(route)).json()
+            assert (
+                empty["total"] == 0 and empty["expenses"] == empty["categories"] == []
+            )
 
     asyncio.run(run())
 

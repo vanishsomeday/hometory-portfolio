@@ -89,6 +89,37 @@ def summarize(rows):
     return totals, food_sum, delivery
 
 
+async def current_month(ctx):
+    """Read the full month independently of the dashboard's recent 30 entries."""
+    end = rotation.today()
+    start = end.replace(day=1)
+    rows = await food.rpc(
+        ctx[1],
+        "expense_period",
+        {"first_day": start.isoformat(), "last_day": end.isoformat()},
+    )
+    totals, _, _ = summarize(rows)
+    return {
+        "start": start,
+        "end": end,
+        "total": totals.total(),
+        "categories": totals.most_common(),
+        "expenses": [
+            {
+                "merchant": row["merchant"],
+                "day": row["day"],
+                "fixed": row["fixed"],
+                "total": sum(line["amount"] for line in row["lines"]),
+                "lines": [
+                    {"name": line["name"], "amount": line["amount"]}
+                    for line in row["lines"]
+                ],
+            }
+            for row in rows
+        ],
+    }
+
+
 async def report(q, ctx):
     if not re.search(
         "지출|생활비|돈이|돈을|썼|나갔|결제|사용가능|써도|식비|가계부|얼마씩", q
