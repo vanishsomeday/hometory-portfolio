@@ -195,6 +195,15 @@ async def render(body, ctx, q, usage, action, profile):
     if isinstance(action, dialogue.Reply):
         return action.response.render()
     if isinstance(action, dialogue.Read):
+        if action.tool == "get_inventory":
+            if action.items:
+                # The model-facing projection omits dates and opening records.
+                stock = (await food.home(ctx))["stock"]
+                q.put_nowait(event("tool", {"name": action.tool}))
+                return house_answers.inventory_answer(body.message, action.items, stock)
+            data = await read(action.tool)
+            matching = house_answers.matching_lots(body.message, data["stock"])
+            return food.direct("재고", {"stock": matching or data["stock"]})
         if action.tool == "weekly_expiry":
             return house_answers.weekly_expiry((await read("get_inventory"))["stock"])
         if action.tool == "shopping_inventory":
@@ -219,9 +228,7 @@ async def render(body, ctx, q, usage, action, profile):
             return harness.card(
                 "chat", source + " · 이달의 식재료\n" + ", ".join(result["items"][:30])
             )
-        return food.direct(
-            "식비" if action.tool == "get_budget" else "재고", await read(action.tool)
-        )
+        return food.direct("식비", await read(action.tool))
     if isinstance(action, dialogue.Guide):
         sources = await guides.evidence(ctx, action.topics, action.question, usage)
         if not sources or not action.explain:

@@ -84,21 +84,47 @@ async def resolve(message, ctx):
     return await spending.report(q, ctx)
 
 
-def matching_lots(message, stock):
-    q = message.casefold().replace("달걀", "계란")
-    lots = []
-    for item in stock:
-        name = key(item["name"])
-        if not name or item.get("quantity", 0) <= 0:
-            continue
-        term = r"\s*".join(map(re.escape, name))
-        if re.search(
-            rf"(?<!\w){term}(?:은|는|이|가|을|를|도|랑|와|과)?(?=\W|$|아직|지금|먹어도|소비기한|유통기한|\d)",
-            q,
-        ):
-            lots.append(item)
+def mentioned(name, message):
+    term = r"\s*".join(map(re.escape, name))
+    return name and re.search(
+        rf"(?<!\w){term}(?:은|는|이|가|을|를|도|랑|이랑|와|과)?(?=\W|$|아직|지금|먹어도|소비기한|유통기한|남았|있|없|얼마|몇|\d)",
+        message.casefold().replace("달걀", "계란"),
+    )
+
+
+def fifo(stock):
     # food_home returns newest registrations first. Reverse for same-day FIFO.
-    return sorted(reversed(lots), key=lambda row: row.get("purchased_at") or "9999")
+    return sorted(reversed(stock), key=lambda row: row.get("purchased_at") or "9999")
+
+
+def matching_lots(message, stock):
+    lots = [
+        item
+        for item in stock
+        if item.get("quantity", 0) > 0 and mentioned(key(item["name"]), message)
+    ]
+    return fifo(lots)
+
+
+def inventory_answer(message, requested, stock):
+    # The planner only extracts names. Never report an unmentioned item or
+    # substitute the full pantry when a named item is missing.
+    names = {
+        key(n): n.strip()
+        for n in requested
+        if len(n) <= 80 and mentioned(key(n), message)
+    }
+    if not names:
+        return card("inventory", "확인할 재료 이름을 알려 주세요.")
+    lots = fifo(
+        [item for item in stock if item["quantity"] > 0 and key(item["name"]) in names]
+    )
+    lines = lot_lines(lots)
+    found = {key(item["name"]) for item in lots}
+    missing = [name for k, name in names.items() if k not in found]
+    if missing:
+        lines.append("냉장노트에 남은 수량이 없어요 · " + ", ".join(missing))
+    return card("inventory", "\n\n".join(lines)[:1900])
 
 
 def expiry_line(item):
@@ -137,14 +163,27 @@ def expiry_line(item):
             and due != item["expiry_date"]
         ):
             dates.append("포장 소비기한 " + item["expiry_date"])
-    line = f"{item['name']} · {status}"
+    line = item["name"]
+    if item.get("unit") and item.get("quantity"):
+        unit = item["unit"]
+        if "unit_hint" in item:
+            unit = (
+                (item["unit_hint"] + "(추정)") if item["unit_hint"] else "(단위 미확인)"
+            )
+        line += " · 보유" if unit == "보유분" else f" · {item['quantity']}{unit}"
+    line += f" · {status}"
     return line + ("\n" + " · ".join(dates) if dates else "")
 
 
-def expiry_answer(lots):
+def lot_lines(lots):
     lines = [expiry_line(item) for item in lots[:5]]
     if len(lots) > 5:
         lines.append(f"나머지 {len(lots) - 5}건은 냉장노트에서 확인해 주세요.")
+    return lines
+
+
+def expiry_answer(lots):
+    lines = lot_lines(lots)
     if not lots:
         lines.append(
             "냉장노트에서 해당 재료를 찾지 못했어요. 품목과 구매일, 보관 장소를 알려 주세요."

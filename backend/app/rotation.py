@@ -33,18 +33,33 @@ def dated(item, day):
     label = item.get("expiry_date")
     start = item.get("purchased_at")
     opened = item.get("opened_at")
+    kind = item.get("expiry_type")
+    stored = date.fromisoformat(label) if label else None
+    purchase = date.fromisoformat(start) if start else None
     estimate = None
     if (item.get("location") or "").strip() in ("냉장고", "냉장", "냉장실"):
         name = plain_name(item["name"])
         days = COLD_DAYS.get(name)
         # Manual stock additions use the registration date as purchased_at.
         # Opening must never push an earlier reminder or package date back.
-        if days and start and not label:
-            estimate = date.fromisoformat(start) + timedelta(days=days)
+        if days and purchase and (not stored or kind == "estimate"):
+            estimate = purchase + timedelta(days=days)
         if name == "두부" and opened:
             after_open = date.fromisoformat(opened) + timedelta(days=days)
             estimate = min(estimate, after_open) if estimate else after_open
-    dates = [d for d in (date.fromisoformat(label) if label else None, estimate) if d]
+    # Older receipts counted from entry day. A zero-day check belongs to
+    # purchase day. An impossible model interval has no recoverable duration.
+    if (
+        purchase
+        and stored
+        and (
+            kind == "check"
+            or (kind == "estimate" and not estimate and (stored - purchase).days > 365)
+        )
+    ):
+        item = item | {"expiry_type": "check"}
+        stored = min(stored, purchase)
+    dates = [d for d in (stored, estimate) if d]
     if not dates:
         return item
     due = min(dates)

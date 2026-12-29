@@ -82,3 +82,26 @@ def test_live_decision(text, prior, tool, minutes):
         assert action.tool == tool
     if minutes:
         assert action.minutes == minutes
+
+
+def test_live_leftovers_after_recipe():
+    body = harness.Input(
+        message="저번에 먹다 남은 두부 남았나?",
+        request_id=uuid4(),
+        history=[dict(kind="recipe", question="집에서 요리", answer="두부와 양파")],
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    assert action.tool == "get_inventory" and action.items == ["두부"]
+
+
+def test_live_waste_advice_gives_purchase_and_storage_actions():
+    body = harness.Input(
+        message="대파 한 다 사면 맨날 반은 버리는데 어케하지", request_id=uuid4()
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    assert action.tool == "none"
+    answer = action.response.answer
+    assert any(
+        word in answer for word in ("반 단", "반단", "소량", "적게", "낱개", "소포장")
+    )
+    assert any(word in answer for word in ("냉동", "얼려", "냉장"))
