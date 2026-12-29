@@ -81,7 +81,7 @@ def draft(request, message):
         return Card(
             type="receipt",
             state="needs_input",
-            message="날짜와 실제 결제 금액을 직접 확인해 주세요. 아직 저장하지 않았어요.",
+            message="영수증이 있으면 등록 버튼으로 사진을 올려 주세요. 날짜와 실제 결제 금액을 직접 확인해 주세요. 아직 저장하지 않았어요.",
         )
     label = (
         request.label
@@ -274,12 +274,18 @@ async def report(request, message, ctx):
             first, last = previous
             previous = first, min(last, first + (end - start))
 
-    totals, food_sum, delivery = summarize(await period(start, end))
+    rows = await period(start, end)
+    totals, food_sum, delivery = summarize(rows)
     amount = request.amount(totals, food_sum, delivery)
     label = period_label(start, end)
     if request.delivery:
         share = f"{100 * delivery / food_sum:.1f}%" if food_sum else "비율 계산 불가"
         text = f"{label} 식비 {food_sum:,}원 중 배달로 표시된 금액은 {delivery:,}원({share})이에요. 상호나 품목에 배달 표시가 없는 건 빠질 수 있어요."
+        orders = sum(summarize([row])[2] > 0 for row in rows)
+        if orders:
+            text += f"\n배달 {orders}건의 건당 평균은 {delivery // orders:,}원이에요. 다음 한 끼는 이 금액과 집에서 만드는 재료비를 비교해 보세요."
+        else:
+            text += "\n배달 주문은 따로 표시해 두세요. 다음 주문 전에 배달료까지 포함한 총액과 집에서 한 끼 만드는 비용을 비교해 보세요."
     elif request.food:
         text = f"{label} 기록된 식비는 총 {amount:,}원이에요."
     else:

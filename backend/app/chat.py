@@ -18,12 +18,14 @@ from . import (
     harness,
     house_answers,
     memory,
+    portions,
     profile_store,
     recipe_stock,
     restock,
     rotation,
     spending,
     stock_proposals,
+    task_history,
     web_history,
 )
 from .bridge import bridge
@@ -218,6 +220,12 @@ async def render(body, ctx, q, usage, action, profile):
                 lots = house_answers.matching_lots(subject, stock, action.items)
                 return house_answers.expiry_answer(lots)
             return house_answers.inventory_answer(subject, action.items, stock)
+        if action.tool == "last_task":
+            return await task_history.latest(ctx, action.items[0], body.message)
+        if action.tool == "weekly_tasks":
+            return await task_history.weekly(
+                ctx, (await read("get_inventory"))["stock"]
+            )
         if action.tool == "weekly_expiry":
             return house_answers.weekly_expiry((await read("get_inventory"))["stock"])
         if action.tool == "shopping_inventory":
@@ -321,13 +329,18 @@ async def render(body, ctx, q, usage, action, profile):
             count_usage(usage, tokens)
             if not result.recipe or result.recipe.unrequested_variation:
                 return recipe_stock.unavailable(action.dish)
-            return recipe_stock.checked(
+            checked = recipe_stock.checked(
                 result.recipe.to_recipe(),
                 all_lots,
                 action.dish,
                 data["preferences"],
                 profile,
             )
+            if checked.type == "recipe":
+                count = portions.servings(body.message)
+                checked.data["recipe"]["servings"] = count
+                checked.message = f"{count}인분 · " + checked.message
+            return checked
         if clearing:
             context += (
                 "\n냉장고 털기 모드. 우선 재료가 있다면 그중 하나가 기본 조리법에 자연스럽게 들어가는 요리만 고른다. 나머지 재고를 억지로 추가하지 않는다. 우선 재료: "
@@ -455,6 +468,8 @@ async def chat(
     local = None
     if not command:
         local = harness.local(body) or await house_answers.resolve(body.message, ctx)
+    if not local and not command:
+        local = await portions.resize(body, thread, ctx)
     if command == "list":
         profile = await bridge.call(ctx, "get_chat_profile")
         local = harness.card(
