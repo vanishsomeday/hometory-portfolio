@@ -114,14 +114,22 @@ const foodCalendar = (() => {
       }
       grid.append(cell);
     }
-    const legend = el("p", "빨강 경과 · 주황 3일 이내 · 초록 4일 이상 · 회색 확인일 · 점선 추정 소비기한");
+    const legend = el("p");
     legend.className = "month-key";
+    for (const [level, label] of [
+      ["past", "경과"], ["soon", "3일 이내"], ["later", "4일 이상"],
+      ["check", "확인일"], ["estimate", "추정 소비기한"],
+    ]) {
+      const key = el("span", label);
+      key.dataset.level = level;
+      legend.append(key);
+    }
     const items = byDate.get(selected) || [];
     const details = el("div");
     details.setAttribute("aria-live", "polite");
     const expense = totals.get(selected);
     const title = el("h3", month + "월 " + day + "일 · 재료 " + items.length + "건");
-    if (expense) title.append(el("strong", "지출 " + won(expense)));
+    if (expense) title.append(withIcon(el("strong", "지출 " + won(expense)), "Wallet"));
     details.append(title);
     if (!items.length) details.append(el("p", "이날 확인할 재료가 없어요."));
     for (const x of items) {
@@ -140,11 +148,11 @@ const foodCalendar = (() => {
       if (selected < today || x.expiry_type === "check") continue;
       if ([...names,x.name].join(", ").length <= 360) names.add(x.name);
     }
-    if (names.size) details.append(action("이 재료로 요리 추천받기", () => {
+    if (names.size) details.append(withIcon(action("이 재료로 요리 추천받기", () => {
       $("#question").value = [...names].join(", ") + " 활용해서 만들 수 있는 요리를 추천해 줘";
       location.hash = "home";
       $("#question").focus();
-    }));
+    }), "Cook"));
     const activeDay = root.contains(document.activeElement) && document.activeElement.dataset.day;
     root.replaceChildren(toolbar, grid, legend, details);
     if (activeDay === selected)

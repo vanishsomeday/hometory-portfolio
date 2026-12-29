@@ -42,10 +42,7 @@
           <textarea id="question" aria-label="토리에게 질문" maxlength="400" rows="1"
             required placeholder="토리에게 물어보세요" autocomplete="off"></textarea>
           <button type="button" id="mic" aria-label="음성 입력" aria-pressed="false" hidden>
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="9" y="2" width="6" height="13" rx="3"/>
-              <path d="M5 11a7 7 0 0 0 14 0M12 18v4"/>
-            </svg>
+            <span aria-hidden="true"></span>
           </button>
           <button id="send" aria-label="보내기">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11l7-7 7 7M12 4v16"/></svg>
@@ -55,10 +52,10 @@
       <div class="columns" hidden>
         <section id="stock">
           <div class="heading">
-            <h2>냉장노트</h2>
-            <button id="clearFridge" hidden>냉장고 털기</button>
+            <h2>보관 중인 재료</h2>
+            <button id="clearFridge" hidden><img class="symbol" alt="" src="/static/Cook.svg" />냉장고 털기</button>
           </div>
-          <a id="seasonLink" href="#season" hidden>이달의 제철 재료 보기 →</a>
+          <a id="seasonLink" href="#season" hidden><img alt="" src="/static/FoodMandarin.svg" />이달의 제철 재료</a>
           <input
             id="search"
             placeholder="보관 중인 재료 검색"
@@ -157,7 +154,7 @@
           >영수증 사진<input id="photo" type="file" accept="image/*"
         /></label>
         <img id="preview" alt="선택한 영수증" hidden />
-        <button id="scan" disabled>사진 분석하기</button>
+        <button id="scan" disabled><img class="symbol" alt="" src="/static/ScanCamera.svg" />사진 분석하기</button>
         <button id="manual" class="soft">직접 입력하기</button>
       </div>
       <form id="review" hidden>
