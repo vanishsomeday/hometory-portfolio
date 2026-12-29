@@ -49,7 +49,9 @@ async def recent(
     turns = []
     for row in reversed(rows):
         try:
-            turns.append(Turn.model_validate(row))
+            turn = Turn.model_validate(row)
+            turn.card = harness.numbered_prompt(turn.card)
+            turns.append(turn)
         except ValidationError:
             # One obsolete card must not hide other conversations.
             continue

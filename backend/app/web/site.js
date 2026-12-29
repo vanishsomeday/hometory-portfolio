@@ -302,6 +302,12 @@ async function readChat(response, onDelta, question) {
             await onDelta?.(data.message);
           return data;
         } else if (event === "event: error") {
+          if (data.code === "output_limit")
+            throw Error("답변이 길어 중간에 끊겼어요. 질문을 나눠서 보내 주세요.");
+          if (data.code === "incomplete")
+            throw Error("답변이 끝까지 도착하지 않았어요. 다시 보내 주세요.");
+          if (data.code === "invalid_model_output")
+            throw Error("답변 형식을 확인하지 못했어요. 다시 보내 주세요.");
           throw Error("답변을 만들지 못했어요. 다시 질문해 주세요.");
         }
       }
@@ -677,6 +683,8 @@ function nearBottom(log) {
 function showChoices(pending) {
   const previous = activeThread?.pending;
   if (previous?.reopen) previous.reopen.hidden = false;
+  if (previous?.summary) previous.summary.hidden = false;
+  if (pending?.summary) pending.summary.hidden = true;
   if (pending?.reopen) pending.reopen.hidden = true;
   if (activeThread) activeThread.pending = pending;
   const panel = $("#choicePanel");
@@ -723,6 +731,20 @@ function answer(card, text, b, restored = null, requestId = restored?.request_id
   }
   const buttons = [];
   const pending = { buttons, owner: b };
+  if (card.type === "chat" && card.state === "needs_input" && options.length) {
+    // The chosen reply is a normal, visible turn. Never run an action on restore.
+    pending.title = "선택 필요";
+    pending.summary = el("p", turn.choices.join(" · "));
+    b.append(pending.summary);
+    for (const label of turn.choices) {
+      buttons.push(action(label, () => {
+        if (busy || activeThread?.pending !== pending) return;
+        send(label);
+      }));
+    }
+    showChoices(pending);
+    return;
+  }
   if (card.type === "receipt") {
     const expense = card.data.expense;
     const request = crypto.randomUUID();
@@ -765,6 +787,9 @@ function answer(card, text, b, restored = null, requestId = restored?.request_id
         detail.replaceChildren(el("h3", x.label));
         const r = x.recipe;
         if (r) {
+          // The archive stores the original label. Rebuild the same context on replay.
+          const ingredientsUsed = [...(r.available || []), ...(r.extra || [])];
+          turn.selected = Array.from([x.label, ...ingredientsUsed].join(" · ")).slice(0, 450).join("");
           const ingredients = el("dl");
           ingredients.className = "recipe-ingredients";
           for (const [title, items, owned] of [

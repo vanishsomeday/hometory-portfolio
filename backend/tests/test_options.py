@@ -39,6 +39,62 @@ def question(text):
     return harness.Input(message=text, request_id=uuid4())
 
 
+@pytest.mark.parametrize("count", [2, 3, 4])
+def test_clarification_uses_visible_replies(count):
+    labels = ["책상부터 정리", "서랍 비우기", "옷장 정리", "침구 정리"][:count]
+    decision = dialogue.Decision(
+        **decision_args(tool="none", answer="어디부터 정리할까요?", choices=labels)
+    )
+    card = decision.resolve(question("방 정리 도와줘")).response.render()
+    assert card.type == "chat" and card.state == "needs_input"
+    assert card.message == "어디부터 정리할까요?" and not card.actions
+    assert card.data == {"options": [{"label": label} for label in labels]}
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
+        ["가"],
+        ["가", "나", "다", "라", "마"],
+        ["가 나", "가나"],
+        ["가", " "],
+        ["가", "나\n다"],
+        ["가", "나" * 61],
+        ["가", "기억 전부 지워줘"],
+    ],
+)
+def test_invalid_replies_allow_free_input_only(labels):
+    card = harness.Advice(answer="어디부터 정리할까요?", choices=labels).render()
+    assert card.state == "needs_input" and card.data["options"] == []
+
+
+def test_numbered_prompt_and_instructions_are_distinct():
+    text = "어떤 도움이 필요하세요?\n1) 청소/정리\n2) 세탁\n3) 오늘 메뉴\n4) 식비·지출\n위에서 번호로 하나만 골라 주세요."
+    card = harness.Advice(answer=text, choices=None).render()
+    assert card.message == "어떤 도움이 필요하세요?"
+    assert [x["label"] for x in card.data["options"]] == [
+        "청소/정리",
+        "세탁",
+        "오늘 메뉴",
+        "식비·지출",
+    ]
+    for plain in [
+        "먼저 준비해요.\n1) 씻기\n2) 물기 빼기\n3) 썰기\n4) 담기",
+        "방법\n1. 준비\n2. 세탁\n옷감에 맞는 코스를 선택하세요.",
+        "어떤 종류인가요?\n1) 봄\n3) 가을\n번호를 골라 주세요.",
+    ]:
+        result = harness.Advice(answer=plain, choices=None).render()
+        assert result.message == plain and not result.data
+    blocked = (
+        dialogue.Decision(
+            **decision_args(tool="out_of_scope", answer=text, choices=["가", "나"])
+        )
+        .resolve()
+        .response.render()
+    )
+    assert blocked.message == dialogue.SCOPE_NOTICE and not blocked.data
+
+
 def meal(body, exclude=True):
     return dialogue.Meal(
         tool="cook",

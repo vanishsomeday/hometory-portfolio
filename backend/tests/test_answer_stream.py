@@ -18,6 +18,14 @@ def data(content="", finish=None):
     )
 
 
+def test_numbered_replies_do_not_flash_during_stream():
+    prompt = "어떤 방식으로 할까요?"
+    answer = prompt + "\n1) 분류\n2) 정리\n번호를 골라 주세요."
+    for end in range(len(answer) + 1):
+        raw = json.dumps(dict(tool="none", answer=answer[:end]))
+        assert answer_stream.visible_prefix(raw).rstrip("\n") == prompt[:end]
+
+
 def test_progress_before_final_and_usage(monkeypatch):
     async def run():
         q = asyncio.Queue()
@@ -142,6 +150,31 @@ def test_truncated_or_private():
         asyncio.run(
             answer_stream.read_decision(response, dialogue.Decision, lambda _: None)
         )
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_output_limit_is_not_retried_or_accepted(stream, monkeypatch):
+    calls = []
+
+    def handle(req):
+        calls.append(json.loads(req.content)["max_completion_tokens"])
+        if stream:
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                text=data('{"tool":"none","answer":"unfinished', "length")
+                + "data: [DONE]\n\n",
+            )
+        return httpx.Response(200, json={"choices": [{"finish_reason": "length"}]})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client)
+    monkeypatch.setenv("OPENAI_API_KEY", "mock")
+    monkeypatch.setenv("OPENAI_MODEL", "gpt-5.4-nano")
+    body = harness.Input(message="조금 짰는데 어떻게 바꿀까요?", request_id=uuid4())
+    with pytest.raises(harness.ProviderError, match="output_limit"):
+        asyncio.run(chat.respond(body, None, asyncio.Queue(), {}))
+    assert calls == [700]
 
 
 def test_stream_rejection_only_retries_before_output(caplog):

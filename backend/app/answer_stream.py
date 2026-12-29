@@ -1,6 +1,7 @@
 """Forward only the visible answer of an ordinary reply, never plan fields."""
 
 import json
+import re
 from collections.abc import Callable
 from contextvars import ContextVar
 
@@ -8,6 +9,10 @@ from pydantic_core import from_json
 
 # Scoped to one chat task; tools, old jobs and offline decisions have no sink.
 sink: ContextVar[Callable[[str], None] | None] = ContextVar("text_sink", default=None)
+
+
+class IncompleteDecision(ValueError):
+    """Provider stopped before a complete, validated decision was available."""
 
 
 def visible_prefix(raw):
@@ -22,7 +27,11 @@ def visible_prefix(raw):
     ):
         return ""
     answer = obj.get("answer")
-    return answer if isinstance(answer, str) and len(answer) <= 2000 else ""
+    if not isinstance(answer, str) or len(answer) > 2000:
+        return ""
+    # Wait for the component before showing a possible numbered selection list.
+    # A real set of instructions is still delivered intact in the final answer.
+    return re.split(r"\n\s*1(?:[.)]|$)", answer, maxsplit=1)[0]
 
 
 async def read_decision(response, schema, send):
@@ -49,6 +58,8 @@ async def read_decision(response, schema, send):
         for choice in packet.get("choices", []):
             if choice.get("index", 0) != 0:
                 continue
+            if choice.get("finish_reason") == "length":
+                raise IncompleteDecision("output_limit")
             if choice.get("finish_reason") == "stop":
                 stopped = True
             delta = choice.get("delta") or {}
@@ -63,4 +74,4 @@ async def read_decision(response, schema, send):
             if answer.startswith(sent) and len(answer) > len(sent):
                 send(answer[len(sent) :])
                 sent = answer
-    raise ValueError("incomplete decision")
+    raise IncompleteDecision("incomplete")

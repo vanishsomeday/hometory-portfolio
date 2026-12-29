@@ -76,6 +76,35 @@ test("only a request for input activates the panel for a plain text answer", () 
   assert.equal(get("#question").focused, true);
 });
 
+test("a clarification sends its visible label with context, never an action or a replay", () => {
+  const { get, ctx, element } = chat();
+  const labels = ["청소/정리", "세탁", "오늘 먹을 메뉴", "식비·지출"];
+  const prompt = "어떤 걸 도와드릴까요?";
+  const card = {
+    type: "chat", state: "needs_input", message: prompt, actions: [], sources: [],
+    data: { options: labels.map(label => ({ label })) },
+  };
+  const sent = [];
+  ctx.send = (...args) => { sent.push(args); ctx.showChoices(); };
+  ctx.saveChoice = () => assert.fail("not a local comparison");
+  const article = element("article");
+  ctx.answer(card, "도와줘", article, { request_id: "saved" });
+  assert.equal(article.textContent, prompt);
+  assert.equal(article.children[0].hidden, true);
+  assert.equal(get("#choicePanel").hidden, false);
+  const buttons = get("#choiceList").children;
+  assert.deepEqual(buttons.map(b => b.textContent), labels);
+  assert.deepEqual([...vm.runInContext("historyRows[0].choices", ctx)], labels);
+  get("#typeAnswer").onclick();
+  assert.equal(get("#question").focused, true);
+  assert.deepEqual(sent, []);
+  buttons[2].onclick();
+  buttons[2].onclick();
+  assert.deepEqual(sent, [[labels[2]]]);
+  assert.equal(article.children[0].hidden, false);
+  assert.equal(get("#choicePanel").hidden, true);
+});
+
 
 test("restoring a selection does not send a request or append duplicate journal items", () => {
   const { get, ctx, element } = chat();
@@ -102,6 +131,21 @@ test("prior confirmations and payments cannot be submitted again on restore", ()
     assert.equal(get("#choicePanel").hidden, true);
     assert.match(b.children[0].textContent, /이전 요청/);
   }
+});
+
+test("recipe follow-ups include only the selected quantities, including after reload", () => {
+  const { ctx, get, element } = chat();
+  const recipe = { minutes: 10, available: ["간장 1큰술"], extra: ["설탕 1작은술"], steps: ["섞기", "볶기"] };
+  const card = {type: "recipe", message: "메뉴 선택", sources: [], actions: [],
+    data: {options: [{label:"볶음", recipe}, {label:"무침", recipe:{...recipe, extra:["식초 1큰술"]}}]}};
+  const writes = [];
+  ctx.saveChoice = (...args) => writes.push(args);
+  ctx.answer(card, "추천", element("article"), null, "req");
+  get("#choiceList").children[0].onclick();
+  ctx.answer(card, "추천", element("article"), {request_id:"req", selected:"볶음"});
+  assert.deepEqual(writes, [["req","볶음"]]);
+  for (const row of vm.runInContext("historyRows", ctx))
+    assert.equal(row.selected, "볶음 · 간장 1큰술 · 설탕 1작은술");
 });
 
 test("a delayed history response cannot restore a different account's conversations", () => {

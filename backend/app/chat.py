@@ -362,6 +362,10 @@ async def work(uid, token, body, q, thread=None):
         async with asyncio.timeout(50), database(token) as client:
             profile = await bridge.call((uid, client), "get_chat_profile")
             card = await respond(body, (uid, client), q, usage, profile)
+            # Clients without web threads only render recipe and comparison options.
+            if not thread and card.type == "chat" and card.data.get("options"):
+                labels = " · ".join(x["label"] for x in card.data.pop("options"))
+                card.message = card.message[: 1999 - len(labels)] + "\n" + labels
             result = card.model_dump()
     except HTTPException:
         reason = "tool_unavailable"
