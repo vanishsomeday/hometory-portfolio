@@ -147,7 +147,7 @@ struct FoodView: View {
                     TextField("식비 (원)", text: $weekly).keyboardType(.numberPad)
                   }
                 }
-                Text("저장한 내용은 다음 대화에도 적용됩니다. 식사 관련 질문을 하면 재고와 함께 AI에 전달됩니다.").font(.footnote)
+                Text("식사 추천 시 이 설정과 재고를 AI가 참고해요. 대화에서 기억한 내용은 따로 관리해요. 토리에게 ‘기억 보여줘’라고 말해 보세요.").font(.footnote)
                 Button("기억 저장") { Task { await save(false) } }
                 Button("저장한 취향과 예산 지우기", role: .destructive) { reset = true }
                   .confirmationDialog("취향과 주간 예산을 지울까요?", isPresented: $reset) {

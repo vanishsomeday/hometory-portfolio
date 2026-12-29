@@ -378,6 +378,7 @@ async function render() {
   $("#calendar").hidden = current !== "calendar";
   $("#season").hidden = current !== "season";
   for (const a of document.querySelectorAll(".heading a")) a.hidden = !home;
+  $("#clearFridge").hidden = current !== "fridge";
   $("#search").hidden = home;
   if (home) $("#search").value = "";
   $("#alert").textContent = "";
@@ -566,12 +567,11 @@ $("#ask").onsubmit = (e) => {
   send(text, text === "냉장고 털기" ? "clear_fridge" : null);
 };
 $("#reset").onclick = resetChat;
-for (const b of document.querySelectorAll("[data-ask]"))
-  b.onclick = () =>
-    send(
-      b.dataset.ask,
-      b.dataset.ask === "냉장고 털기" ? "clear_fridge" : null,
-    );
+$("#clearFridge").onclick = () => {
+  if (!requireUser() || busy) return;
+  location.hash = "home";
+  send("냉장고 털기", "clear_fridge");
+};
 $("#monthly").onclick = async (e) => {
   if (!requireUser()) return;
   const btn = e.currentTarget;

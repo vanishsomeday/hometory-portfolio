@@ -102,9 +102,13 @@ def guide_card(sources):
     )
 
 
-def grounded(message, sources):
+def grounded(message, sources, profile=None):
     return json.dumps(
-        {"question": message, "evidence": [s["excerpt"] for s in sources]},
+        {
+            "question": message,
+            "profile": profile or {},
+            "evidence": [s["excerpt"] for s in sources],
+        },
         ensure_ascii=False,
     )
 

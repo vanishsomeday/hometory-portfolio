@@ -24,6 +24,32 @@ def guide(answer, publisher, title, url, excerpt):
     )
 
 
+LAUNDRY_TITLE = "세탁조 관리"
+
+
+def laundry_question(text):
+    return re.search(
+        "(빨래|세탁물|수건|옷).*([쉰꿉]내|냄새|퀴퀴|쉰냄새)|쉰내.*빨래",
+        "".join(text.split()),
+    )
+
+
+def laundry_guide(indoor=False):
+    start = (
+        "실내에서 말릴 때는 빨래 사이로 공기가 통하게 널어 주세요. "
+        if indoor
+        else "세탁이 끝난 뒤 얼마나 있다가 널었나요? 마르는 동안 공기가 잘 통했나요? "
+    )
+    return guide(
+        start
+        + "젖은 빨래를 오래 두거나 세탁조에 오염이 쌓이면 냄새가 날 수 있어요. 옷의 표시대로 다시 세탁하고 바로 꺼내 주세요. 냄새가 반복되면 설명서에 따라 통세척도 해 주세요.",
+        "LG전자",
+        LAUNDRY_TITLE,
+        "https://www.lg.com/za/support/product-support/troubleshoot/help-library/cs-CT52009061-20154844923676/",
+        "세탁물에서 냄새가 나면 제조사가 권장하는 방법으로 세탁조를 관리합니다.",
+    )
+
+
 def safety(q):
     if re.search("락스|염소계|차아염소산|bleach|clorox", q) and re.search(
         "섞|혼합|같이|함께|다른세|세정|식초|암모니아|mix|with|combine|cleaner|vinegar|ammonia",
@@ -62,14 +88,8 @@ def safety(q):
             "https://www.epa.gov/mold/brief-guide-mold-moisture-and-your-home",
             "결로가 생긴 곳을 말리고 환기와 단열로 습기를 줄입니다.",
         )
-    if re.search("(빨래|세탁물|수건|옷).*([쉰꿉]내|냄새|퀴퀴|쉰냄새)|쉰내.*빨래", q):
-        return guide(
-            "세탁이 끝난 뒤 얼마나 있다가 널었나요? 마르는 동안 공기가 잘 통했나요? 젖은 빨래를 오래 두거나 세탁조에 오염이 쌓이면 냄새가 날 수 있어요. 옷의 표시대로 다시 세탁하고 바로 꺼내 간격을 두고 말려 보세요. 냄새가 반복되면 설명서에 따라 통세척도 해 주세요.",
-            "LG전자",
-            "세탁조 관리",
-            "https://www.lg.com/za/support/product-support/troubleshoot/help-library/cs-CT52009061-20154844923676/",
-            "세탁물에서 냄새가 나면 제조사가 권장하는 방법으로 세탁조를 관리합니다.",
-        )
+    if laundry_question(q):
+        return laundry_guide()
     if re.search("(대파|쪽파).*(보관|소분|버리|냉동)", q):
         return card(
             "chat",

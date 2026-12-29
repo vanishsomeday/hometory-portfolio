@@ -81,16 +81,6 @@ struct HomeDashboard: View {
         .white, in: Capsule()
       )
       .padding(.horizontal, 20).padding(.top, -32)
-      if focused && message.isEmpty {
-        Button {
-          text = plan.suggestion
-          focused = true
-        } label: {
-          Label(plan.suggestion, systemImage: "arrow.up.left").font(.subheadline).padding(
-            .horizontal, 16
-          ).frame(minHeight: 44)
-        }.accessibilityHint("추천 질문을 입력창에 채웁니다")
-      }
       if message.count > 400 { Text("400자 이내로 입력해 주세요.").font(.footnote).foregroundStyle(.red) }
       TodayView(items: plan.tasks, select: select).padding(.horizontal, 20).padding(.top, 16)
       let layout =

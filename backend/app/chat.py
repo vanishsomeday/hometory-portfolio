@@ -10,7 +10,16 @@ import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 
-from . import answer_stream, dialogue, food, guides, harness, house_answers, rotation
+from . import (
+    answer_stream,
+    dialogue,
+    food,
+    guides,
+    harness,
+    house_answers,
+    memory,
+    rotation,
+)
 from .bridge import bridge
 from .jobs import lookup_job
 from .session import current
@@ -84,7 +93,33 @@ def count_usage(total, usage):
         total[key] = total.get(key, 0) + (usage.get(key) or 0)
 
 
-async def respond(body, ctx, q, usage):
+async def respond(body, ctx, q, usage, profile=None):
+    profile = profile or {}
+    command = memory.command(body.message)
+    if command and command != "list":
+        if not profile or (command != "clear" and command not in profile):
+            return harness.card("chat", "해당하는 대화 기억이 없어요.")
+        kept = (
+            {}
+            if command == "clear"
+            else {k: v for k, v in profile.items() if k != command}
+        )
+        saved = await food.rpc(
+            ctx[1], "replace_chat_profile", {"previous": profile, "replacement": kept}
+        )
+        if saved is not True:
+            return harness.card("chat", "기억이 변경됐어요. 다시 확인해 주세요.")
+        subject = "모든 항목" if command == "clear" else command
+        return harness.card(
+            "chat",
+            f"대화 기억에서 {subject} 삭제를 마쳤어요. 토리로그와 내 취향 설정은 그대로예요.",
+        )
+
+    # Do not feed a deleted profile back through the device's recent turns.
+    for i in range(len(body.history) - 1, -1, -1):
+        if memory.command(body.history[i].question) not in (None, "list"):
+            body = body.model_copy(update={"history": body.history[i + 1 :]})
+            break
     planned = False
 
     def plan(tool):
@@ -116,12 +151,37 @@ async def respond(body, ctx, q, usage):
 
     scope = answer_stream.sink.set(emit)
     try:
-        action, tokens = await dialogue.decide(body)
+        action, tokens = await dialogue.decide(body, profile)
     finally:
         answer_stream.sink.reset(scope)
     count_usage(usage, tokens)
     plan(action.tool)
 
+    patch = memory.changes(body.message, action._facts)
+    # Compute with the corrected profile, but persist only after a valid answer.
+    updated = profile | patch
+    card = await render(body, ctx, q, usage, action, updated)
+    if updated != profile:
+        if len(updated) > memory.LIMIT:
+            note = "기억 공간이 가득 찼어요. ‘기억 보여줘’로 확인해 주세요."
+        else:
+            try:
+                saved = await food.rpc(
+                    ctx[1],
+                    "replace_chat_profile",
+                    {"previous": profile, "replacement": updated},
+                )
+                if saved is True:
+                    note = "대화 기억 · " + memory.describe(patch)
+                else:
+                    note = "다른 대화에서 기억이 바뀌어 저장하지 않았어요. 다시 알려 주세요."
+            except (httpx.HTTPError, HTTPException, ValueError):
+                note = "기억이 반영됐는지 확인하지 못했어요. ‘기억 보여줘’로 확인해 주세요."
+        card.message = card.message[: 1998 - len(note)] + "\n\n" + note
+    return card
+
+
+async def render(body, ctx, q, usage, action, profile):
     async def read(name):
         data = await bridge.call(ctx, name)
         q.put_nowait(event("tool", {"name": name}))
@@ -160,7 +220,16 @@ async def respond(body, ctx, q, usage):
             return guides.guide_card(sources)
         text = ""
         async for name, value in harness.generate(
-            guides.grounded(action.question, sources), guide=True
+            guides.grounded(
+                action.question,
+                sources,
+                {
+                    k: v
+                    for k, v in profile.items()
+                    if k in memory.HOME or k in memory.STATES
+                },
+            ),
+            guide=True,
         ):
             if name == "usage":
                 count_usage(usage, value)
@@ -197,13 +266,26 @@ async def respond(body, ctx, q, usage):
                 + json.dumps(priority, ensure_ascii=False)
             )
 
-        message = food.prompt(context, data)
+        message = food.prompt(context, data, memory.cooking(profile))
         if action.use_recipe_sources:
             message = await with_recipes(
                 ctx, message, data["stock"], body.seasonal_ingredient
             )
         card, tokens = await harness.cook_recipe(message)
-        if clearing:
+        if card.type == "recipe":
+            matches = [
+                opt
+                for opt in card.data["options"]
+                if memory.compatible(opt["recipe"], profile)
+            ]
+            if len(matches) < 2:
+                card = harness.card(
+                    "chat",
+                    "저장된 취향과 조리도구에 맞는 요리를 두 가지 찾지 못했어요. 다른 재료로 다시 찾아볼까요?",
+                )
+            else:
+                card.data["options"] = matches if len(matches) == 4 else matches[:2]
+        if clearing and card.type == "recipe":
             card = rotation_card(card, priority)
             if card.type == "recipe":
                 card.data["priority"] = [
@@ -226,7 +308,8 @@ async def work(uid, token, body, q):
     reason = "model_unavailable"
     try:
         async with asyncio.timeout(50), database(token) as client:
-            card = await respond(body, (uid, client), q, usage)
+            profile = await bridge.call((uid, client), "get_chat_profile")
+            card = await respond(body, (uid, client), q, usage, profile)
             result = card.model_dump()
     except HTTPException:
         reason = "tool_unavailable"
@@ -262,6 +345,8 @@ async def work(uid, token, body, q):
                 else event("error", {"code": reason})
             )
             q.put_nowait(event("completed", {"status": state}))
+            if memory.command(body.message):
+                return
             await client.post(
                 "/rest/v1/ai_usage_logs",
                 json={
@@ -291,7 +376,30 @@ async def chat(
     uid, client = ctx
     q = asyncio.Queue()
     q.put_nowait(event("progress", {"request_id": str(body.request_id)}))
-    local = harness.local(body) or await house_answers.resolve(body.message, ctx)
+    command = memory.command(body.message)
+    local = None
+    if not command:
+        local = harness.local(body) or await house_answers.resolve(body.message, ctx)
+        if (
+            local
+            and local.sources
+            and local.sources[0]["title"] == house_answers.LAUNDRY_TITLE
+        ):
+            profile = await bridge.call(ctx, "get_chat_profile")
+            if profile.get("건조기") == "없음" or profile.get("건조방식") == "실내건조":
+                local = house_answers.laundry_guide(indoor=True)
+    if command == "list":
+        profile = await bridge.call(ctx, "get_chat_profile")
+        local = harness.card(
+            "chat",
+            (
+                "대화 기억 · "
+                + memory.describe(profile)
+                + "\n‘오븐 기억 지워줘’처럼 항목을 지울 수 있어요."
+            )
+            if profile
+            else "대화에서 기억한 내용이 아직 없어요.",
+        )
     if body.message in ("재고", "냉장고", "식비", "가계부", "이번 주 식비"):
         tool = "get_inventory" if body.message in ("재고", "냉장고") else "get_budget"
         local = food.direct(body.message, await bridge.call(ctx, tool))
@@ -302,7 +410,7 @@ async def chat(
         q.put_nowait(event("completed", {"status": "completed"}))
         q.put_nowait(None)
     else:
-        if local_only:
+        if local_only and not command:
             raise HTTPException(409, "model_required")
         # Keep request hashes compatible with clients predating the constraints field.
         omitted = {
@@ -335,7 +443,7 @@ async def chat(
         if existing:
             await replay(existing)
         else:
-            if not os.getenv("OPENAI_API_KEY"):
+            if not os.getenv("OPENAI_API_KEY") and not command:
                 raise HTTPException(503, "model_unconfigured")
             r = await client.post(
                 jobs,

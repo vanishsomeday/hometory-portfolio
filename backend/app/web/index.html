@@ -48,8 +48,8 @@
       <section id="talk">
         <div id="welcome">
           <div>
-            <h2>오늘 뭐 해 먹을까요?</h2>
-            <p>냉장고에 뭐가 있나요? 제가 메뉴를 같이 골라 볼게요.</p>
+            <h2>무엇을 도와드릴까요?</h2>
+            <p>취향과 집에 있는 도구를 알려주면 다음 대화에도 참고해요.</p>
           </div>
           <img src="/static/Tori.png" alt="손을 흔드는 토리" />
         </div>
@@ -65,10 +65,7 @@
           /><button aria-label="보내기">↑</button>
         </form>
         <div id="suggest">
-          <button data-ask="냉장고 털기">냉장고 털기</button
-          ><button data-ask="배고파">오늘 뭐 먹지?</button
-          ><button data-ask="이번 주 식비 얼마 남았어?">남은 식비 확인</button
-          ><button id="journalOpen">토리로그</button
+          <button id="journalOpen">토리로그</button
           ><button id="reset" hidden>새 대화</button>
         </div>
       </section>
@@ -77,6 +74,7 @@
           <div class="heading">
             <h2>냉장노트</h2>
             <a href="#fridge">전체 보기 →</a>
+            <button id="clearFridge" hidden>냉장고 털기</button>
           </div>
           <input
             id="search"

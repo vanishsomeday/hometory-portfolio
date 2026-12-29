@@ -16,7 +16,7 @@
 
 ## 이벤트
 
-SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 식사 선택 버튼은 cook, clear_fridge다. 냉장노트의 clear_fridge는 기한을 고려해 보유 재료를 조회하고 추천한다. /food의 stock은 revision, purchased_at, opened_at, expiry_date와 날짜 계산이 가능한 경우 check_date, estimated, days_left를 포함한다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 자유 대화에서 GPT가 meal_selection을 고르면 계정 데이터 조회 없이 cook과 clear_fridge를 제시한다. cook과 clear_fridge는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
+SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 식사 선택 버튼은 cook, clear_fridge다. 냉장노트의 clear_fridge는 기한을 고려해 보유 재료를 조회하고 추천한다. /food의 stock은 revision, purchased_at, opened_at, expiry_date와 날짜 계산이 가능한 경우 check_date, estimated, days_left를 포함한다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 명확한 메뉴 요청은 cook으로 진행한다. ‘배고파’처럼 모호한 경우 meal_selection에서 cook과 clear_fridge를 제시한다. cook과 clear_fridge는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
 
 모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. 작업 결과는 개인 데이터이며 원문 질문 대신 해시를 보관한다. 응답 보존 기간은 추가 결정이 필요하다.
 
@@ -31,7 +31,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 | 요청 | 동작 |
 |---|---|
 | GET /food | 본인 재고 최대 300건, 최근 지출 30건, 서울 월요일 기준 주간 식비, 취향, 최근 7일 미확정 분석 ID |
-| POST /food/preferences | likes, avoid, tools와 weekly를 교체한다. 빈 객체로 기억을 지운다. |
+| POST /food/preferences | likes, avoid, tools와 weekly를 교체한다. 빈 객체로 수동 식사 설정만 지운다. |
 | POST /food/stock | lot, revision, request_id, expected, quantity, unit, purchased_at, opened_at, expiry_date를 받아 남은 수량과 날짜를 교정한다. 성공한 request_id가 다음 revision이다. 날짜 생략은 해당 날짜를 지운다. 충돌 시 409를 반환한다. |
 | POST /food/use | lot, amount, request_id로 사용량을 기록한다. 잔량을 초과할 수 없다. |
 | POST /receipts | request_id와 base64 jpeg(최대 280만 자)를 받아 분석 작업을 예약한다. |
@@ -112,3 +112,13 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 ### 가계·생활 질문
 
 인증된 /chat에서 영수증과 지출 초안은 receipt, 주간 식재료 기한 조회는 checklist로 반환한다. data.expense가 있으면 day, name, amount, food로 초안을 만들고 stock=false로 시작한다. 저장은 확인 후 기존 /receipts/confirm만 사용한다. data.lookup은 week이며 주간 구간은 한국 시간 start와 end를 포함한다. 개인 일정은 조회하지 않는다. 생활 안내·지출 합계 등 서버에서 계산한 결과는 component로 전달한다.
+
+
+## 계정별 대화 기억
+
+`POST /chat`의 요청 형식은 그대로다. 모델 작업을 예약한 뒤 인증된 읽기 전용 MCP 도구 `get_chat_profile`로 현재 조건을 읽는다. MCP 시작 중에는 같은 RPC와 필드 검사를 사용한다. 프로필은 다른 계정과 공유하거나 외부 시세·레시피 검색에 보내지 않는다.
+
+- LLM의 Decision이 현재 발화에서 facts(name, state, quote)를 함께 제안한다. API는 대상과 상태의 허용 목록, 원문 구절, 일시적 조건과 부정 표현을 검토한다. 한 번에 4개, 계정당 24개까지다. 기억 추출용 모델 호출을 추가하지 않는다.
+- 기존 memories 테이블에서 household/chat_v1만 갱신한다. 로그인 계정은 JWT로 결정하며 RPC replace_chat_profile은 동시 변경 시 덮어쓰지 않는다. 저장 결과는 최종 component에서 확인한다. 일반 대화는 text_delta를 계속 사용한다.
+- 요리는 재고와 수동 취향에 조리 관련 기억을 더한다. 생활 안내 생성은 검색한 근거와 집 조건을 구분하며 인용을 검증한다. 모델에 보내는 정보는 원래 질문과 최근 대화 외에 해당 경로의 프로필을 포함한다.
+- ‘기억 보여줘’와 ‘오븐 기억 지워줘’, ‘기억 전부 지워줘’는 모델 없이 처리한다. 삭제 요청은 재전송 방지를 위해 채팅 작업으로 예약한다. 대화 기억 삭제가 기존 작업 결과나 토리로그까지 지우지는 않는다.

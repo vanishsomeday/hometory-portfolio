@@ -97,26 +97,9 @@ struct Tutorial: View {
           .minimumScaleFactor(0.8).multilineTextAlignment(.center)
       }.frame(maxWidth: .infinity)
       Spacer(minLength: 16)
-      VStack(spacing: 10) {
-        ForEach(
-          [["오늘 뭐 먹지?", "이번 주 소비기한 알려줘"], ["자취 초보가 꼭 알아야 할 게 뭐야?", "냉장고 털기"]], id: \.self
-        ) { row in
-          HStack(spacing: 8) {
-            ForEach(row, id: \.self) { item in
-              Button {
-                ask(item, false)
-              } label: {
-                HStack(spacing: 6) {
-                  Text(item).font(.footnote.weight(.medium)).multilineTextAlignment(.center)
-                  Image("IntroArrow").resizable().scaledToFit().frame(width: 11, height: 11)
-                }
-                .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 40).background(
-                  .white, in: Capsule())
-              }.foregroundStyle(Color.noteInk).frame(maxWidth: item.count < 10 ? 120 : .infinity)
-            }
-          }
-        }
-      }
+      Text("음식 취향과 집에 있는 가전을 알려주면 계정에 기억해요. 다음 대화에서 AI가 참고하며, ‘기억 보여줘’로 확인할 수 있어요.")
+        .font(.footnote).foregroundStyle(Color.noteInk)
+        .fixedSize(horizontal: false, vertical: true)
       HStack {
         Button {
           ask("", false)

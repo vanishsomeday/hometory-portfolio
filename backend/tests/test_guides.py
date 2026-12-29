@@ -38,6 +38,8 @@ def test_guides_cache_and_chat(monkeypatch):
     guides.cache.clear()
 
     async def lookup(ctx, name, **args):
+        if name == "get_chat_profile":
+            return {}
         assert name == "search_guides"
         calls.append(args)
         return {"sources": [SOURCE]}
@@ -73,7 +75,7 @@ def test_guides_cache_and_chat(monkeypatch):
         [(["window"], False), (["window"], False), (["window"], True), ([], False)]
     )
 
-    async def decide(body):
+    async def decide(body, profile):
         topics, explain = next(decisions)
         return dialogue.Guide(
             tool="search_guides", topics=topics, question=body.message, explain=explain
@@ -128,6 +130,12 @@ def test_stdio_isolation(monkeypatch):
                 "spent": amount,
                 "preferences": {},
             }
+            if "chat_profile" in header:
+                data = (
+                    {}
+                    if "bearer empty" in header
+                    else {"오븐": "없음" if amount == 1 else "있음"}
+                )
             if "search_guides" in header:
                 data = {"sources": [SOURCE]}
             payload = json.dumps(data).encode()
@@ -167,6 +175,12 @@ def test_stdio_isolation(monkeypatch):
                     and a["stock"][0]["quantity"] == 1
                     and c["stock"][0]["quantity"] == 2
                 )
+                profiles = await asyncio.gather(
+                    b.call(ctx("first"), "get_chat_profile"),
+                    b.call(ctx("second"), "get_chat_profile"),
+                    b.call(ctx("empty"), "get_chat_profile"),
+                )
+                assert profiles == [{"오븐": "없음"}, {"오븐": "있음"}, {}]
                 from app.external import KEYS
 
                 for key in KEYS:

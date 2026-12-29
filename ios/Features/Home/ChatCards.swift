@@ -1,12 +1,12 @@
 import SwiftUI
 
 enum ChatChoice: Hashable, Identifiable {
-  case meal, receipt, stock, taste, cook, clearFridge
+  case memory, receipt, stock, taste, cook, clearFridge
   case option(UUID, Int, String, Int?)
   var id: Self { self }
   var label: String {
     switch self {
-    case .meal: "식사 선택"
+    case .memory: "대화 기억"
     case .receipt: "영수증"
     case .stock: "내 살림"
     case .taste: "내 취향"
@@ -20,12 +20,12 @@ enum ChatChoice: Hashable, Identifiable {
       .option(id, index, option.label, option.recipe?.minutes)
     }
   }
-  static let home: [Self] = [.stock, .taste, .meal, .receipt]
+  static let home: [Self] = [.stock, .taste, .memory, .receipt]
   static let meals: [Self] = [.cook, .clearFridge]
 
   var symbol: String {
     switch self {
-    case .meal: "fork.knife"
+    case .memory: "brain"
     case .receipt: "receipt"
     case .stock: "refrigerator"
     case .taste: "slider.horizontal.3"
@@ -58,7 +58,7 @@ struct ChoiceGrid: View {
         HStack(spacing: 12) {
           ForEach(0..<2, id: \.self) { column in
             let choice = choices[row * 2 + column]
-            let primary = choice == .meal || choice == .cook
+            let primary = choice == .cook
             Button {
               select(choice)
             } label: {

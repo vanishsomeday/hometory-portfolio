@@ -126,7 +126,15 @@ def test_single_model_call_and_replay(monkeypatch):
             rows[0].update(json.loads(req.content))
         return httpx.Response(200, json=rows)
 
-    async def generate(body):
+    from app.bridge import bridge
+
+    async def profile(ctx, name):
+        assert name == "get_chat_profile"
+        return {}
+
+    monkeypatch.setattr(bridge, "call", profile)
+
+    async def generate(body, profile):
         calls.append(body.message)
         return dialogue.Reply(
             tool="none", response=harness.Advice(answer="안녕하세요", choices=None)

@@ -66,6 +66,7 @@ struct ChoiceSmoke {
       of: "www.foodsafetykorea.go.kr", with: "unverified.invalid")
     let unknown = try JSONDecoder().decode(Card.self, from: Data(bad.utf8))
     precondition(unknown.sources?.first?.link == nil)
+    precondition(ChatChoice.home.map(\.label) == ["내 살림", "내 취향", "대화 기억", "영수증"])
     precondition(ChatChoice.meals.map(\.label) == ["집에서 요리", "냉장고 털기"] && ChatChoice.home.count == 4)
     for size in [
       CGSize(width: 320, height: 450), CGSize(width: 393, height: 700),

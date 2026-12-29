@@ -25,6 +25,7 @@ def test_progress_before_final_and_usage(monkeypatch):
         body = harness.Input(message="인사해 줘", request_id=uuid4())
         obj = dict(
             request="internal",
+            facts=[],
             cooking_quote="",
             method_change_quote="",
             tool="none",

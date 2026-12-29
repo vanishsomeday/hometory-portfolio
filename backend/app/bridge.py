@@ -18,6 +18,7 @@ log = logging.getLogger(__name__)
 
 ALLOWED = frozenset(
     {
+        "get_chat_profile",
         "get_inventory",
         "get_budget",
         "search_guides",
@@ -28,7 +29,9 @@ ALLOWED = frozenset(
 )
 
 
-HOUSEHOLD = frozenset({"get_inventory", "get_budget", "search_guides"})
+HOUSEHOLD = frozenset(
+    {"get_chat_profile", "get_inventory", "get_budget", "search_guides"}
+)
 
 
 class Bridge:

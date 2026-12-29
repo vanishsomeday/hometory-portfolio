@@ -38,7 +38,7 @@ def test_mixed_scan():
 def test_no_echo(monkeypatch):
     body = harness.Input(message="오늘 뭐 해?", request_id=uuid4())
 
-    async def decide(body):
+    async def decide(body, profile):
         sink.get()("오늘")
         sink.get()(" 뭐 해?")
         return dialogue.Decision.model_construct(

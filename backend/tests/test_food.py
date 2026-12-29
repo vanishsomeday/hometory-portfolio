@@ -110,6 +110,8 @@ def test_food_routes(monkeypatch):
     tools = []
 
     async def read(ctx, name):
+        if name == "get_chat_profile":
+            return {}
         tools.append(name)
         return snapshot
 

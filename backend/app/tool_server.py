@@ -5,6 +5,7 @@ from typing import Any
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
+from . import memory
 from .external import lookup
 from .household import search_params, snapshot
 from .session import database
@@ -26,6 +27,12 @@ async def read(ctx: Context, function: str, params: dict):
         if not response.is_success:
             raise ValueError("read failed")
         return response.json()
+
+
+@server.tool(annotations=READ_ONLY)
+async def get_chat_profile(ctx: Context) -> dict[str, Any]:
+    """Read bounded household facts for this authenticated account only."""
+    return memory.project(await read(ctx, "chat_profile", {}))
 
 
 @server.tool(annotations=READ_ONLY)

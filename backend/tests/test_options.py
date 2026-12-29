@@ -18,6 +18,7 @@ def decision_args(**overrides):
             exclude_previous=False,
             use_recipe_sources=False,
             total_minutes=None,
+            facts=[],
             cooking_quote="",
             method_change_quote="",
             interval_minutes=None,
@@ -88,6 +89,8 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
     }
 
     async def read(ctx, name):
+        if name == "get_chat_profile":
+            return {}
         assert str(ctx[0]) == uid
         assert name in ("get_inventory", "get_budget")
         return current

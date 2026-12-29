@@ -46,7 +46,7 @@ struct ChatView: View {
                 VStack(spacing: 12) {
                   ToriPortrait()
                   Text("안녕하세요, 토리예요!").font(.title3.bold())
-                  Text("오늘 뭐 해 먹을지 같이 골라볼까요?").foregroundStyle(Color.noteInk)
+                  Text("취향이나 집에 있는 도구를 알려 주세요.").foregroundStyle(Color.noteInk)
                 }.frame(maxWidth: .infinity).padding(.vertical, 24)
               }
               ForEach(model.conversation) { turn in
@@ -259,7 +259,7 @@ struct ChatView: View {
     case .receipt: panel = .receipt
     case .stock: panel = .stock
     case .taste: panel = .taste
-    case .meal: submit("식사 선택")
+    case .memory: submit("기억 보여줘")
     case .option(let id, let index, _, _):
       guard let turn = model.conversation.last, turn.id == id,
         turn.reply.options.indices.contains(index)

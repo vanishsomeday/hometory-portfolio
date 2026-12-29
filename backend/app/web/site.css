@@ -179,6 +179,8 @@ section {
   margin-bottom: 10px;
 }
 #welcome p {
+  max-width: 28em;
+  word-break: keep-all;
   font-size: 17px;
   color: #755139;
 }
@@ -216,6 +218,7 @@ section {
   flex-wrap: wrap;
   margin-top: 16px;
 }
+#clearFridge,
 #suggest button,
 #messages button {
   font-size: 14px;
