@@ -55,7 +55,7 @@ struct RootView: View {
       } else {
         HStack {
           Image("HouseMark").resizable().scaledToFit().frame(width: 60, height: 60)
-          Text("차곡").font(.title.bold())
+          Text("홈토리").font(.title.bold())
           Spacer()
           Button {
             settings = true

@@ -17,10 +17,16 @@ def test_web_routes(monkeypatch):
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as c:
             index = await c.get("/")
+            assert "frame-ancestors 'none'" in index.headers["content-security-policy"]
+            assert "<title>홈토리 · 새 채팅</title>" in index.text
+            assert "<h1>홈토리</h1>" in index.text
             assert (
-                "차곡" in index.text
-                and "frame-ancestors 'none'" in index.headers["content-security-policy"]
+                "홈토리 로그인" in index.text
+                and 'aria-label="홈토리 메뉴"' in index.text
             )
+            for path in ("/static/site.js", "/static/house.js"):
+                script = (await c.get(path)).text
+                assert "홈토리" in script and "차곡" not in script
             assert 'id="calendar"' in index.text and 'href="#calendar"' in index.text
             assert 'id="openCamera"' in index.text and 'id="cameraView"' in index.text
             assert 'id="photo" type="file"' in index.text

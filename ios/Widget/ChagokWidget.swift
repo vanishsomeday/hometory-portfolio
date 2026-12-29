@@ -21,7 +21,7 @@ private struct VoiceWidget: View {
       VoiceLabel(compact: family == .systemSmall, fullColor: mode == .fullColor)
     }.buttonStyle(.plain)
       .accessibilityLabel("토리에게 말하기")
-      .accessibilityHint("차곡을 열어 음성 입력을 시작합니다")
+      .accessibilityHint("홈토리를 열어 음성 입력을 시작합니다")
       .containerBackground(for: .widget) { VoiceLabel.background(scheme) }
   }
 }
@@ -30,7 +30,7 @@ private struct VoiceWidget: View {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "ChagokVoice", provider: ToriProvider()) { _ in
       VoiceWidget()
-    }.configurationDisplayName("차곡").description("토리와 음성 대화를 시작해요.").supportedFamilies([
+    }.configurationDisplayName("홈토리").description("토리와 음성 대화를 시작해요.").supportedFamilies([
       .systemSmall, .systemMedium,
     ])
   }
