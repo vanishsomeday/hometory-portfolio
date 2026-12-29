@@ -14,7 +14,7 @@ GROUPS = {
     "병": "간장 진간장 국간장 식초 참기름 들기름 올리브유 식용유 생수",
     "캔": "참치캔 옥수수캔 꽁치캔, 고등어캔, 골뱅이캔",
     "마리": "고등어 생닭 닭 새우",
-    "송이": "바나나 포도",
+    "송이": "바나나 포도 거봉 청포도 적포도 샤인머스캣 머루포도 캠벨포도",
 }
 DEFAULT = {name: unit for unit, names in GROUPS.items() for name in names.split()}
 COUNT = re.compile(
