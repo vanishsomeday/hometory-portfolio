@@ -993,7 +993,16 @@ body:has(#drawer[open]) #reset { display: none; }
 #calendar h3 { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; border-top:1px solid var(--rule); padding:18px 0; }
 #calendar h3 strong { color:var(--accent); }
 #calendar .row { flex-wrap:wrap; }
-#calendar .row div { min-width:90px; }
+#calendar .row div { min-width:90px; overflow-wrap:anywhere; }
+#calendar .row small:first-of-type { word-break:keep-all; }
+@container (max-width: 345px) {
+  #calendar .row { gap:6px; }
+  #calendar .row small:first-of-type { letter-spacing:-0.35px; }
+}
+.lot-timing { white-space:nowrap; color:var(--click); }
+.lot-timing[data-level="past"] { color:#b73736; }
+.lot-timing[data-level="soon"] { color:var(--accent); }
+.lot-timing[data-level="later"] { color:#276b45; }
 #calendar .row a { text-decoration:underline; }
 #calendar [aria-live] > button { width:100%; margin-top:12px; background:var(--main); color:var(--ink); }
 @media(max-width:520px) {
