@@ -78,7 +78,75 @@ function requireUser() {
   return false;
 }
 const threads = [];
-let activeThread;
+let activeThread, threadKey;
+function rememberThread() {
+  if (!threadKey) return;
+  try { sessionStorage.setItem(threadKey, activeThread?.id || ""); } catch {}
+}
+async function loadHistory(account, id) {
+  if (id !== epoch || !auth) return;
+  threadKey = "hometory.thread." + account;
+  const key = threadKey;
+  try {
+    const rows = await api("/web/history");
+    if (id !== epoch || key !== threadKey) return;
+    let selected;
+    try { selected = sessionStorage.getItem(key); } catch {}
+    restoreThreads(rows, selected, id);
+    if (activeThread) rememberThread();
+  } catch {
+    if (id === epoch) $("#alert").textContent = "이전 대화를 불러오지 못했어요. 잠시 후 새로고침해 주세요.";
+  }
+}
+async function saveChoice(request_id, selected) {
+  const id = epoch;
+  try {
+    await api("/web/history/choice", { thread: activeThread.id, request_id, selected });
+  } catch {
+    if (id === epoch) $("#alert").textContent = "선택한 항목을 저장하지 못했어요.";
+  }
+}
+function openThread(thread) {
+  if (busy || activeThread === thread) return;
+  resetChat();
+  activeThread = thread;
+  if (thread.saved) {
+    // Build only the selected conversation. Never replay a write or a model call.
+    for (const row of thread.saved) {
+      showChoices();
+      bubble(row.question, true);
+      answer(row.card, row.question, bubble(""), row);
+    }
+    delete thread.saved;
+  } else {
+    historyRows = thread.history;
+    $("#messages").append(thread.content);
+    $("#messages").hidden = false;
+    $("#welcome").hidden = true;
+    showChoices(thread.pending);
+  }
+  showRecent();
+}
+function restoreThreads(rows, selected, id) {
+  if (id !== epoch || !auth) return;
+  const byId = new Map();
+  for (const row of rows) {
+    const thread = byId.get(row.thread) || {
+      id: row.thread, title: row.title || row.question, saved: [],
+      content: document.createDocumentFragment(),
+    };
+    byId.delete(row.thread);
+    byId.set(row.thread, thread);
+    thread.saved.push(row);
+  }
+  const existing = new Set(threads.map(t => t.id));
+  const restored = [...byId.values()].filter(t => !existing.has(t.id)).reverse();
+  threads.push(...restored);
+  household.restoreJournal(rows.filter(r => !existing.has(r.thread)));
+  const target = selected === "" ? null : restored.find(t => t.id === selected) || restored[0];
+  if (target && !activeThread && !busy && !$("#question").value) openThread(target);
+  showRecent();
+}
 function showRecent() {
   $("#newChat").disabled = $("#reset").disabled = busy;
   if (current) {
@@ -90,15 +158,8 @@ function showRecent() {
     const button = action(thread.title, () => {
       if (busy) return;
       household.closeOverlay();
-      if (thread !== activeThread) {
-        resetChat();
-        activeThread = thread;
-        historyRows = thread.history;
-        $("#messages").append(thread.content);
-        $("#messages").hidden = false;
-        $("#welcome").hidden = true;
-        showChoices(thread.pending);
-      }
+      openThread(thread);
+      rememberThread();
       location.hash = "home";
       showRecent();
       requestAnimationFrame(() => { $("#messages").scrollTop = $("#messages").scrollHeight; });
@@ -125,6 +186,7 @@ function resetChat() {
 }
 function changeAccount(session) {
   epoch++;
+  threadKey = null;
   photoCache.clear();
   window.dispatchEvent(new Event("accountchange"));
   $("#receiptOpen").hidden = !session;
@@ -159,6 +221,7 @@ async function request(path, body, token, onDelta) {
     method: body ? "POST" : "GET",
     headers: {
       ...(path.startsWith("/web/session/") ? { "X-Chagok-Web": "1" } : {}),
+      ...(path === "/chat" && activeThread?.id ? { "X-Conversation-Id": activeThread.id } : {}),
       ...(token ? { Authorization: "Bearer " + token } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
@@ -614,7 +677,7 @@ function link(parent, label, url) {
   a.rel = "noopener noreferrer";
   parent.append(a);
 }
-function answer(card, text, b) {
+function answer(card, text, b, restored = null, requestId = restored?.request_id) {
   const single = card.type === "recipe" && card.data.recipe;
   const options = single ? [{ label: single.title, recipe: single }] : card.data.options || [];
   const turn = {
@@ -626,7 +689,11 @@ function answer(card, text, b) {
   };
   historyRows = [...historyRows, turn].slice(-8);
   b.textContent = card.message;
-  household.record(card, text);
+  if (!restored) household.record(card, text);
+  if (restored && (card.type === "confirmation" || card.type === "receipt")) {
+    b.append(el("p", "이전 요청입니다. 저장 여부는 냉장노트와 살림지갑에서 확인해 주세요."));
+    return;
+  }
   const buttons = [];
   const pending = { buttons, owner: b };
   if (card.type === "receipt") {
@@ -659,6 +726,7 @@ function answer(card, text, b) {
     b.append(evidence);
   }
   const detail = el("div");
+  let replaying = !!restored;
   for (const x of options)
     buttons.push(
       action(x.label, () => {
@@ -666,6 +734,7 @@ function answer(card, text, b) {
         if (options.length === 1) pending.reopen.remove();
         else pending.reopen.textContent = "다른 후보 보기";
         turn.selected = x.label;
+        if (requestId && !replaying) saveChoice(requestId, x.label);
         detail.replaceChildren(el("h3", x.label));
         const r = x.recipe;
         if (r) {
@@ -698,7 +767,7 @@ function answer(card, text, b) {
               encodeURIComponent(x.label + " 만드는 법"),
           );
         } else detail.append(el("p", x.detail));
-        detail.scrollIntoView({ block: "nearest" });
+        if (!replaying) detail.scrollIntoView({ block: "nearest" });
       }),
     );
   if (options.length) b.append(detail);
@@ -723,6 +792,11 @@ function answer(card, text, b) {
     b.append(reopen);
   }
   showChoices(pending);
+  if (restored?.selected) {
+    const index = options.findIndex(x => x.label === restored.selected);
+    if (index >= 0) buttons[buttons.length - options.length + index].onclick();
+  }
+  replaying = false;
 }
 async function send(text, command, retry) {
   if (!text || busy) return;
@@ -735,11 +809,12 @@ async function send(text, command, retry) {
   busy = true;
   $("#send").disabled = true;
   if (!activeThread) {
-    activeThread = { title: text, content: document.createDocumentFragment() };
+    activeThread = { id: crypto.randomUUID(), title: text, content: document.createDocumentFragment() };
   } else {
     threads.splice(threads.indexOf(activeThread), 1);
   }
   threads.unshift(activeThread);
+  rememberThread();
   showChoices();
   showRecent();
   if (!retry) {
@@ -781,10 +856,11 @@ async function send(text, command, retry) {
     }
   }
   try {
+    const requestId = crypto.randomUUID();
     const c = await api(
       "/chat",
       {
-        request_id: crypto.randomUUID(),
+        request_id: requestId,
         history: historyRows,
         ...(command ? { action: command } : { message: text }),
       },
@@ -792,7 +868,9 @@ async function send(text, command, retry) {
     );
     if (c) {
       const follow = nearBottom(log);
-      answer(c, text, b);
+      answer(c, text, b, null, requestId);
+      if (c.history_saved === false)
+        b.append(el("small", "이 답변을 대화 기록에 저장하지 못했어요."));
       if (follow) log.scrollTop = log.scrollHeight;
     }
   } catch (e) {
@@ -833,6 +911,7 @@ $("#question").onkeydown = (e) => {
 $("#newChat").onclick = $("#reset").onclick = () => {
   household.closeOverlay();
   resetChat();
+  rememberThread();
   const focus = () => $("#question").focus();
   if (current === "home") focus();
   else window.addEventListener("hashchange", focus, { once: true });

@@ -18,7 +18,7 @@
 
 SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 식사 선택 버튼은 cook, clear_fridge다. 냉장노트의 clear_fridge는 기한을 고려해 보유 재료를 조회하고 추천한다. /food의 stock은 revision, purchased_at, opened_at, expiry_date와 날짜 계산이 가능한 경우 check_date, estimated, days_left를 포함한다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 명확한 메뉴 요청은 cook으로 진행한다. ‘배고파’처럼 모호한 경우 meal_selection에서 cook과 clear_fridge를 제시한다. cook과 clear_fridge는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
 
-모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. 작업 결과는 개인 데이터이며 원문 질문 대신 해시를 보관한다. 응답 보존 기간은 추가 결정이 필요하다.
+모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. jobs에는 요청 해시와 작업 결과를 보관한다. 웹 대화 원문과 답변은 아래 별도 계정 기록에 저장한다. 응답 보존 기간은 추가 결정이 필요하다.
 
 ## 비용과 권한
 
@@ -87,6 +87,12 @@ POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 �
 GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과 동일한 인증을 사용한다. q는 앞뒤 공백을 제거한 뒤 품목명 부분 문자열을 검색하며 short=true는 지출을 최근 3건으로 줄인다. 브라우저는 품목 검색어를 서버로 보내지 않고 탭 메모리 안에서 필터링한다. 인증된 응답에는 stock, ledger, weekly, spent, remaining 및 확인할 영수증의 pending ID를 포함한다. 재고에는 수정을 위한 id, revision, 구매일, 개봉일, 소비기한이 포함된다. 미설정 예산의 remaining은 null이다.
 
 웹 로그인은 POST /web/session/login, 복구는 POST /web/session/restore를 사용한다. 갱신 토큰은 Secure, HttpOnly, SameSite=Strict 쿠키로 /web/session 경로에서만 전송한다. 웹 요청은 X-Chagok-Web 헤더가 필요하다. 로그아웃은 POST /web/session/logout으로 쿠키를 지우고 POST /auth/logout으로 해당 세션을 종료한다. iOS의 /auth 계약은 유지한다. 브라우저에서도 /receipts, /receipts/{key}, /receipts/confirm, /food/stock을 동일하게 사용한다.
+
+### 웹 대화 복원
+
+`20261229140958_web_conversation_history.sql`은 기존 conversations와 messages를 사용한다. 웹이 POST /chat에 X-Conversation-Id(UUID)를 보내면 완료된 단축 명령과 모델 응답을 사용자 질문·답변 쌍으로 저장한다. 메시지 ID에 요청 ID를 사용해 중복을 방지한다. 저장에 실패해도 답변은 반환하고 component에 history_saved=false를 표시한다. 헤더가 없는 클라이언트에는 적용하지 않는다.
+
+인증된 GET /web/history는 현재 계정의 최근 웹 문답 최대 100건을 시간순으로 돌려준다. 100건은 조회 한도이며 보관 기간은 정해져 있지 않다. POST /web/history/choice는 thread, request_id, selected를 받아 해당 답변이 제공한 선택지만 갱신한다. 브라우저는 대화 원문을 탭 저장소에 쓰지 않고 계정별로 선택한 대화 ID만 기억한다. 재고·지출 확인 카드는 다시 실행하지 않는다. 실제 모델에 전달하는 문맥은 최근 최대 8문답이다.
 
 ## 생활 기능 추가 경로
 
