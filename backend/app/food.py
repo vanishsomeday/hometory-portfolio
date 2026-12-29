@@ -14,7 +14,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from . import food_units, harness, rotation
+from . import food_units, harness, profile_store, rotation
 from .jobs import lookup_job
 from .session import current, database
 
@@ -120,6 +120,7 @@ async def rpc(client, name, body=None):
 @router.get("/food")
 async def home(ctx=Depends(current)):
     data = await rpc(ctx[1], "food_home")
+    data["preferences"] = profile_store.public_preferences(data["preferences"])
     day = rotation.today()
     data["stock"] = [
         food_units.annotate(rotation.dated(item, day)) for item in data["stock"]
@@ -241,7 +242,7 @@ async def edit_stock(edit: StockEdit, ctx=Depends(current)):
 
 @router.post("/food/preferences")
 async def preferences(p: Preferences, ctx=Depends(current)):
-    await rpc(ctx[1], "meal_memory", {"p": p.model_dump(exclude_defaults=True)})
+    await profile_store.save_preferences(ctx, p.model_dump(exclude_defaults=True), rpc)
     return {"saved": True}
 
 

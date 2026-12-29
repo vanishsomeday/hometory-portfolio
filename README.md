@@ -123,7 +123,7 @@ Docker 빌드 컨텍스트는 `backend/`입니다. GitHub Actions의 Verify back
 
 ## 서버 구성
 
-대화 기억을 적용할 때는 기존 DB 이관에 이어 `supabase/migrations/20261229000100_chat_memory.sql`을 적용한 뒤 API와 웹, iOS를 순서대로 업데이트합니다. 서버에서 사용하는 읽기 전용 MCP 도구 `get_chat_profile`은 이 이관의 `chat_profile` 함수가 필요합니다. DB가 준비되기 전에 새 서버를 배포하면 모델 대화가 실패합니다.
+이관 전 서버는 전용 RPC가 없을 때 기존 meal_memory의 별도 필드에 대화 기억을 저장합니다. 기존 설정과 대화 기억을 분리해서 읽고 쓰며, 이 기간에는 서버 한 인스턴스와 Uvicorn 워커 하나를 유지합니다. 전용 저장소로 전환할 때는 채팅과 취향 저장을 잠시 멈추고 `supabase/migrations/20261229000100_chat_memory.sql`을 한 트랜잭션으로 적용하세요. 기존 기억을 계정별로 옮기고 수동 취향과 예산은 보존합니다. 전용 RPC가 활성화되면 같은 서버가 자동으로 사용합니다.
 
 [인증·채팅 API](docs/api.md)는 서버 환경변수 `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`를 사용합니다. 모델 연결 시 `OPENAI_API_KEY`와 `OPENAI_MODEL`을 설정합니다. 기본 모델은 `gpt-5.4-nano`입니다. `gpt-5-mini`를 지정하면 추론 강도는 minimal입니다. 기존 `gpt-4.1-mini` 설정도 지원합니다. 서버 자동 테스트는 외부 계정과 모델을 호출하지 않습니다. Swift 세션 검사는 별도 시연 계정을 사용합니다. 스키마는 `supabase/migrations`에서 관리합니다. Render Free는 backend를 루트로 Dockerfile을 빌드하며 자동 배포는 꺼져 있습니다.
 

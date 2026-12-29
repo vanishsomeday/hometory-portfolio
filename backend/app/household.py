@@ -1,6 +1,6 @@
 """Shared allowlisted projections for stdio and authenticated startup reads."""
 
-from . import food_units, memory, rotation
+from . import food_units, profile_store, rotation
 
 
 def snapshot(data, inventory):
@@ -21,7 +21,7 @@ def snapshot(data, inventory):
         ]
         if inventory
         else [],
-        "preferences": data["preferences"],
+        "preferences": profile_store.public_preferences(data["preferences"]),
         "spent": data["spent"],
     }
 
@@ -39,9 +39,7 @@ def search_params(terms, features):
 
 async def direct_read(client, name, args):
     if name == "get_chat_profile":
-        r = await client.post("/rest/v1/rpc/chat_profile", json={})
-        r.raise_for_status()
-        return memory.project(r.json())
+        return await profile_store.read(client)
     if name == "search_guides":
         r = await client.post("/rest/v1/rpc/search_guides", json=search_params(**args))
         r.raise_for_status()

@@ -18,6 +18,7 @@ from . import (
     harness,
     house_answers,
     memory,
+    profile_store,
     rotation,
 )
 from .bridge import bridge
@@ -104,9 +105,7 @@ async def respond(body, ctx, q, usage, profile=None):
             if command == "clear"
             else {k: v for k, v in profile.items() if k != command}
         )
-        saved = await food.rpc(
-            ctx[1], "replace_chat_profile", {"previous": profile, "replacement": kept}
-        )
+        saved = await profile_store.replace(ctx, profile, kept, food.rpc)
         if saved is not True:
             return harness.card("chat", "기억이 변경됐어요. 다시 확인해 주세요.")
         subject = "모든 항목" if command == "clear" else command
@@ -166,11 +165,7 @@ async def respond(body, ctx, q, usage, profile=None):
             note = "기억 공간이 가득 찼어요. ‘기억 보여줘’로 확인해 주세요."
         else:
             try:
-                saved = await food.rpc(
-                    ctx[1],
-                    "replace_chat_profile",
-                    {"previous": profile, "replacement": updated},
-                )
+                saved = await profile_store.replace(ctx, profile, updated, food.rpc)
                 if saved is True:
                     note = "대화 기억 · " + memory.describe(patch)
                 else:

@@ -2,6 +2,16 @@
 create unique index chat_memory_owner on public.memories(user_id)
 where category='household' and memory_key='chat_v1';
 
+-- Run with chat and preference writes paused. Carry over only the temporary
+-- namespace and preserve all manually entered fields, including the budget.
+lock table public.memories in share row exclusive mode;
+insert into public.memories(user_id,category,memory_key,memory_type,source_type,verification_status,value)
+select user_id,'household','chat_v1','preference','chat','inferred',value->'_chat_v1'
+from public.memories where category='meal' and memory_key='meal_v1'
+  and jsonb_typeof(value->'_chat_v1')='object';
+update public.memories set value=value-'_chat_v1'
+where category='meal' and memory_key='meal_v1' and value ? '_chat_v1';
+
 create function public.chat_profile() returns jsonb
 language sql stable security definer set search_path='' as $$
   select coalesce((select value from public.memories

@@ -5,7 +5,7 @@ from typing import Any
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
-from . import memory
+from . import profile_store
 from .external import lookup
 from .household import search_params, snapshot
 from .session import database
@@ -23,6 +23,8 @@ async def read(ctx: Context, function: str, params: dict):
         raise ValueError("authentication required")
     # Each call is bound to its own JWT. Both RPCs verify auth.uid and team membership.
     async with database(token) as client:
+        if function == "chat_profile":
+            return await profile_store.read(client)
         response = await client.post("/rest/v1/rpc/" + function, json=params)
         if not response.is_success:
             raise ValueError("read failed")
@@ -32,7 +34,7 @@ async def read(ctx: Context, function: str, params: dict):
 @server.tool(annotations=READ_ONLY)
 async def get_chat_profile(ctx: Context) -> dict[str, Any]:
     """Read bounded household facts for this authenticated account only."""
-    return memory.project(await read(ctx, "chat_profile", {}))
+    return await read(ctx, "chat_profile", {})
 
 
 @server.tool(annotations=READ_ONLY)

@@ -290,3 +290,69 @@ def test_deleted_context_is_not_reintroduced(monkeypatch):
     )
     asyncio.run(chat.respond(body, None, asyncio.Queue(), {}))
     assert len(body.history) == 2
+
+
+def test_pre_migration_compatibility():
+    from app import food, household, profile_store
+
+    settings = {"weekly": 30000, "likes": "두부"}
+    store = settings.copy()
+
+    def upstream(req):
+        name = req.url.path.rsplit("/", 1)[-1]
+        if name in ("chat_profile", "replace_chat_profile"):
+            return httpx.Response(404, json={"code": "PGRST202"})
+        if name == "food_home":
+            return httpx.Response(
+                200, json={"stock": [], "preferences": store, "spent": 0}
+            )
+        assert name == "meal_memory"
+        store.clear()
+        store.update(json.loads(req.content)["p"])
+        return httpx.Response(204)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(upstream), base_url="https://db.invalid"
+        ) as client:
+            ctx = (uuid4(), client)
+            facts = {"오븐": "없음"}
+            assert await profile_store.read(client) == {}
+            assert await profile_store.replace(ctx, {}, facts, food.rpc)
+            assert await household.direct_read(client, "get_chat_profile", {}) == facts
+            assert (await food.home(ctx))["preferences"] == settings
+            assert (await household.direct_read(client, "get_inventory", {}))[
+                "preferences"
+            ] == settings
+            assert not await profile_store.replace(
+                ctx, {}, {"제습기": "있음"}, food.rpc
+            )
+            await asyncio.gather(
+                food.preferences(food.Preferences(weekly=12000), ctx),
+                profile_store.replace(ctx, facts, {"오븐": "있음"}, food.rpc),
+            )
+            assert store == {"weekly": 12000, "_chat_v1": {"오븐": "있음"}}
+            await food.preferences(food.Preferences(), ctx)
+            assert await profile_store.read(client) == {"오븐": "있음"}
+            assert await profile_store.replace(ctx, {"오븐": "있음"}, {}, food.rpc)
+            assert not store
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("code", [401, 403, 404, 500])
+def test_no_profile_fallback_on_unrelated_error(code):
+    from app import profile_store
+
+    def upstream(req):
+        assert req.url.path.endswith("/chat_profile")
+        return httpx.Response(code, json={"code": "unavailable"})
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(upstream), base_url="https://db.invalid"
+        ) as client:
+            with pytest.raises(httpx.HTTPStatusError):
+                await profile_store.read(client)
+
+    asyncio.run(run())
