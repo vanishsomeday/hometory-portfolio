@@ -6,4 +6,4 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --locked --no-dev --no-cache --compile-bytecode
 COPY app ./app
 USER 65534
-CMD ["sh", "-c", "exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD ["sh", "-c", ".venv/bin/python app/probe_once.py & exec .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
