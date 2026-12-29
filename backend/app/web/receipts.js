@@ -17,6 +17,8 @@ function receiptStage(stage) {
   receiptDialog.scrollTop = 0;
 }
 function startReceipt() {
+  stopCamera();
+  $("#openCamera span").textContent = "카메라로 촬영";
   operation++;
   receiptId = crypto.randomUUID();
   lockedPayload = null;
@@ -28,8 +30,8 @@ function startReceipt() {
   $("#preview").removeAttribute("src");
   $("#preview").hidden = true;
   $("#scan").disabled = true;
-  $("#manual").disabled = false;
-  photo.disabled = false;
+  $("#recover").disabled = false;
+  setPickingDisabled(false);
   review.reset();
   lines.replaceChildren();
   review.querySelector("fieldset").disabled = false;
@@ -49,6 +51,7 @@ function leaveReceipt() {
   if (submitting) return;
   if (!review.hidden && !confirm("아직 저장하지 않은 편집 내용을 닫을까요?"))
     return;
+  stopCamera();
   operation++;
   receiptDialog.close();
   render();
@@ -59,6 +62,7 @@ receiptDialog.oncancel = (e) => {
   leaveReceipt();
 };
 window.addEventListener("accountchange", () => {
+  stopCamera();
   operation++;
   receiptDialog.close();
   upload = null;
@@ -73,49 +77,166 @@ window.addEventListener("accountchange", () => {
   review.reset();
   $("#receipt .dismiss").disabled = false;
 });
-photo.onchange = async () => {
-  const id = ++operation,
-    file = photo.files[0];
-  upload = null;
-  $("#scan").disabled = true;
-  $("#preview").hidden = true;
+function setPickingDisabled(disabled) {
+  for (const control of [photo, $("#choosePhoto"), $("#openCamera"), $("#manual")])
+    control.disabled = disabled;
+}
+
+// Files and camera frames share the same upload size limit. Only #scan sends the image.
+function preparePhoto(image, width, height) {
+  if (!width || !height) throw Error();
+  const scale = Math.min(1, 1920 / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  let jpeg;
+  for (const quality of [0.86, 0.72, 0.56, 0.4]) {
+    jpeg = canvas.toDataURL("image/jpeg", quality).split(",")[1];
+    if (jpeg.length <= 2800000) break;
+  }
+  if (!jpeg || jpeg.length > 2800000) throw Error();
+  receiptId = crypto.randomUUID();
+  upload = jpeg;
+  const preview = $("#preview");
+  preview.src = "data:image/jpeg;base64," + jpeg;
+  preview.hidden = false;
+  $("#scan").disabled = false;
+  $("#recover").hidden = true;
   receiptStatus.textContent = "";
+}
+
+$("#choosePhoto").onclick = () => photo.click();
+photo.onchange = async () => {
+  const file = photo.files[0];
   if (!file) return;
+  const id = ++operation;
+  photo.value = "";
+  receiptStatus.textContent = "";
+  setPickingDisabled(true);
+  $("#scan").disabled = $("#recover").disabled = true;
+  let image;
   try {
     if (file.size > 25 * 1024 * 1024) throw Error();
-    const image = await createImageBitmap(file);
-    const scale = Math.min(1, 1920 / Math.max(image.width, image.height)),
-      canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(image.width * scale));
-    canvas.height = Math.max(1, Math.round(image.height * scale));
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "white";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-    image.close();
-    let jpeg;
-    for (const quality of [0.86, 0.72, 0.56, 0.4]) {
-      jpeg = canvas.toDataURL("image/jpeg", quality).split(",")[1];
-      if (jpeg.length <= 2800000) break;
-    }
-    if (!jpeg || jpeg.length > 2800000) throw Error();
-    if (operation !== id) return;
-    receiptId = crypto.randomUUID();
-    upload = jpeg;
-    const preview = $("#preview");
-    preview.src = "data:image/jpeg;base64," + jpeg;
-    preview.hidden = false;
-    $("#scan").disabled = false;
+    image = await createImageBitmap(file);
+    if (id !== operation) return;
+    preparePhoto(image, image.width, image.height);
+    $("#openCamera span").textContent = "카메라로 촬영";
   } catch {
     if (id === operation)
       receiptStatus.textContent =
         "사진을 읽을 수 없어요. 25MB 이하 JPG 또는 PNG를 선택하세요.";
+  } finally {
+    image?.close();
+    if (id === operation) {
+      setPickingDisabled(false);
+      $("#recover").disabled = false;
+      $("#scan").disabled = !upload;
+    }
   }
 };
+
+const cameraView = $("#cameraView"), cameraPane = $("#cameraPane");
+let cameraRequest = 0;
+function stopCamera() {
+  // A permission prompt can resolve after cancel, logout, or a new request.
+  cameraRequest++;
+  cameraView.srcObject?.getTracks().forEach((track) => track.stop());
+  cameraView.srcObject = null;
+  cameraView.hidden = true;
+  $("#takePhoto").disabled = true;
+  if (cameraPane.hidden) return;
+  cameraPane.hidden = true;
+  $("#pick").hidden = false;
+}
+
+function returnToPicker(message = "") {
+  if (cameraPane.hidden) return;
+  stopCamera();
+  receiptStatus.textContent = message;
+  $("#openCamera").focus();
+}
+
+$("#openCamera").onclick = async () => {
+  if (!cameraPane.hidden || !receiptDialog.open) return;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    receiptStatus.textContent = "이 환경에서는 카메라를 열 수 없어요. HTTPS로 접속하거나 사진을 선택해 주세요.";
+    return;
+  }
+  const request = ++cameraRequest;
+  $("#pick").hidden = true;
+  cameraPane.hidden = false;
+  receiptDialog.scrollTop = 0;
+  receiptStatus.textContent = "";
+  $("#cameraHint").textContent = "브라우저에서 카메라 사용을 허용해 주세요.";
+  $("#cancelCamera").focus();
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        facingMode: { ideal: "environment" },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+      },
+    });
+    if (request !== cameraRequest || !receiptDialog.open || document.hidden) {
+      stream.getTracks().forEach((track) => track.stop());
+      if (request === cameraRequest) stopCamera();
+      return;
+    }
+    cameraView.srcObject = stream;
+    const [track] = stream.getVideoTracks();
+    if (!track || track.readyState === "ended") throw Error();
+    track.onended = () => {
+      if (request === cameraRequest) returnToPicker("카메라 연결이 끊겼어요. 다시 열거나 사진을 선택해 주세요.");
+    };
+    cameraView.hidden = false;
+    await cameraView.play();
+    if (request !== cameraRequest) return;
+    $("#cameraHint").textContent = "개인정보를 가리고 영수증 전체가 선명하게 보일 때 촬영해 주세요.";
+    $("#takePhoto").disabled = false;
+  } catch (error) {
+    if (request !== cameraRequest) return;
+    const reason = {
+      NotAllowedError: "카메라 권한이 꺼져 있어요. 브라우저 사이트 설정과 기기의 카메라 권한을 확인해 주세요.",
+      NotFoundError: "연결된 카메라가 없어요.",
+      NotReadableError: "다른 앱에서 카메라를 사용 중인지 확인해 주세요.",
+    };
+    returnToPicker((reason[error.name] || "카메라를 열 수 없어요.") + " 사진을 선택하거나 직접 입력할 수 있어요.");
+  }
+};
+$("#cancelCamera").onclick = () => returnToPicker();
+$("#takePhoto").onclick = () => {
+  try {
+    if (cameraView.readyState < 2) throw Error();
+    preparePhoto(cameraView, cameraView.videoWidth, cameraView.videoHeight);
+    returnToPicker();
+    $("#openCamera span").textContent = "다시 촬영";
+    $("#scan").focus();
+  } catch {
+    returnToPicker("촬영하지 못했어요. 다시 시도하거나 사진을 선택해 주세요.");
+  }
+};
+receiptDialog.addEventListener("close", () => {
+  if (receiptDialog.open) return;
+  stopCamera();
+  upload = null;
+  $("#preview").removeAttribute("src");
+  $("#originalImage").removeAttribute("src");
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) returnToPicker("화면을 벗어나 카메라를 껐어요.");
+});
+window.addEventListener("pagehide", stopCamera);
+
 async function inspectReceipt(send) {
   const id = ++operation;
   $("#recover").hidden = true;
-  photo.disabled = $("#scan").disabled = $("#manual").disabled = true;
+  setPickingDisabled(true);
+  $("#scan").disabled = true;
   receiptStatus.textContent = "영수증의 품목과 금액을 읽고 있어요…";
   try {
     if (send) await api("/receipts", { request_id: receiptId, jpeg: upload });
@@ -135,7 +256,7 @@ async function inspectReceipt(send) {
     $("#recover").hidden = e.message === "failed" || e.status === 422;
     receiptStatus.textContent =
       "분석을 확인할 수 없어요. 결과를 다시 확인하거나 직접 입력해 주세요.";
-    photo.disabled = $("#manual").disabled = false;
+    setPickingDisabled(false);
     $("#scan").disabled = !upload;
   }
 }
