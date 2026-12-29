@@ -44,6 +44,7 @@
   {
     "publisher":"LG전자",
     "url":"https://www.lg.com/za/support/product-support/troubleshoot/help-library/cs-CT52009061-20154844923676/",
+    "clarify":["건조 환경", "냄새가 나는 시점"],
     "sections":[
       ["laundry","세탁물 냄새와 건조","빨래 세탁물 수건 쉰내 냄새 퀴퀴 건조 실내 통세척 세탁조","젖은 세탁물을 오래 두면 냄새가 날 수 있다. 세탁 직후 꺼내 공기가 통하도록 펼쳐 말리고, 냄새가 반복되면 제품 설명서에 따라 세탁조를 관리한다."]
     ]
@@ -51,6 +52,7 @@
   {
     "publisher":"LG전자",
     "url":"https://www.lg.com/uk/lg-experience/helpful-hints/how-to-defrost-a-freezer/",
+    "clarify":["냉장고 제상 방식", "성에가 끼는 위치"],
     "sections":[
       ["defrost","냉동실 성에 제거","냉동실 성에 얼음 서리 냉장고 제상 해동","냉동실 문이 덜 닫히면 습기가 들어와 성에가 생겨요. 제품 설명서에 따라 식품을 옮기고 전원을 끈 뒤 자연 해동하세요. 칼로 떼지 마세요. 문 패킹의 오염과 틈을 확인하세요."]
     ]
@@ -65,8 +67,17 @@
   {
     "publisher":"국토교통부",
     "url":"https://www.myhome.go.kr/",
+    "clarify":["거주 시·군·구", "연령대", "가구원 수", "대략적인 소득과 보증금·월세 범위"],
     "sections":[
       ["housing","주거 지원 정보 확인","주거급여 주거비 월세 지원 부담 보증금 마이홈","주거급여와 지역별 임차료 지원은 마이홈 자가진단과 관할 지자체 공고에서 확인한다. 가구원 수와 소득, 거주 지역, 임차 조건에 따라 대상이 달라질 수 있다. 이 자료에는 현재 접수 상태가 없다."]
+    ]
+  },
+  {
+    "publisher":"Texas A&M AgriLife",
+    "url":"https://aggie-horticulture.tamu.edu/food-technology/nutrition/green-onions/",
+    "clarify":[],
+    "sections":[
+      ["storage","파 종류의 냉장과 냉동","대파 쪽파 실파","바로 먹을 파는 냉장하고 나머지는 잘게 썰어 한 번 쓸 양씩 냉동용 봉투에 나눠 얼리세요. 얼리면 아삭함이 줄어 국이나 볶음에 쓰기 좋아요. 다음엔 평소 다 쓰는 양만큼 소포장으로 사 보세요."]
     ]
   }
 ]

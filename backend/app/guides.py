@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 from fastapi import HTTPException
 
 from .bridge import bridge
-from .guide_index import features, rank
+from .guide_index import documents, features, library, rank
 from .harness import Card
 
 # Order matches the eight coordinates of home_ko_v1.
@@ -28,6 +28,7 @@ TAGS = (
     ["누수", "곰팡이", "침수", "건조"],
 )
 HOSTS = {
+    "aggie-horticulture.tamu.edu",
     "www.kca.go.kr",
     "www.foodsafetykorea.go.kr",
     "www.foodsafety.gov",
@@ -104,6 +105,19 @@ def recovery_topics(question):
     return [get_args(Topic)[scores.index(peak)]]
 
 
+def guidance_fields(source):
+    if any(row == source for _, _, row in library()):
+        return next(
+            (
+                doc["clarify"]
+                for doc in documents()
+                if doc["url"] == source["url"] and "clarify" in doc
+            ),
+            None,
+        )
+    return None
+
+
 def guide_card(sources):
     if not sources:
         return Card(
@@ -111,9 +125,18 @@ def guide_card(sources):
             state="needs_input",
             message="확인한 자료만으로는 판단하기 어려워요. 식품의 포장 표시나 문제가 생긴 장소와 상태를 조금 더 알려 주세요.",
         )
+    lines = [f"[{i}] {x['excerpt']}" for i, x in enumerate(sources, 1)]
+    fields = dict.fromkeys(
+        field for source in sources for field in (guidance_fields(source) or [])
+    )
+    if fields:
+        lines.append(
+            "조금 더 정확히 안내해 드릴 수 있도록 다음 정보를 알려 주실래요? "
+            + " · ".join(fields)
+        )
     return Card(
         type="guide",
-        message="\n\n".join(f"[{i}] {x['excerpt']}" for i, x in enumerate(sources, 1)),
+        message="\n\n".join(lines),
         sources=sources,
     )
 

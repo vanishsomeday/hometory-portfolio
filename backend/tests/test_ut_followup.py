@@ -122,3 +122,62 @@ def test_weekly_tasks_filter(monkeypatch):
         and "정기권" in result.message
         and "간식" not in result.message
     )
+
+
+@pytest.mark.parametrize(
+    "topics,question,expected",
+    [
+        (["egg", "board"], "계란 물로 씻어야 해?", ["달걀"]),
+        (["storage"], "남은 쪽파는 어디에 보관할까?", ["냉장", "냉동"]),
+        (["defrost"], "냉동실 성에가 심해", ["방식", "위치"]),
+        (["housing"], "월세 지원 대상인가?", ["연령대", "소득"]),
+        (["laundry"], "수건에서 쉰내가 나", ["환경", "시점"]),
+    ],
+)
+def test_grounding(topics, question, expected, monkeypatch):
+    from app import guides
+
+    monkeypatch.delenv("GUIDE_EMBEDDING_MODEL", raising=False)
+    sources = asyncio.run(guides.rank(question, dict.fromkeys(topics, []), {}))
+    assert len(sources) == 1
+    answer = guides.guide_card(sources)
+    assert all(word in answer.message for word in expected)
+
+
+def test_walk_inputs_and_weekly_schema():
+    from app import dialogue
+
+    tools = dialogue.Decision.model_json_schema()["properties"]["tool"]["enum"]
+    assert "weekly_tasks" in tools and "weekly_expiry" not in tools
+    body = harness.Input(request_id=uuid4(), message="가볍게 걸을 만한 곳 있을까?")
+    action = dialogue.Decision.model_construct(
+        tool="walk", request="", total_minutes=None
+    )
+    response = action.resolve(body).response
+    assert (
+        response.choices is None
+        and "동네" in response.answer
+        and "왕복" in response.answer
+    )
+
+
+def test_task_subject_in_paraphrase(monkeypatch):
+    async def tasks(ctx, **filters):
+        assert filters["completed_at"] == "not.is.null"
+        return [dict(title="침구 세탁", completed_at="2026-04-03T16:00:00+00:00")]
+
+    monkeypatch.setattr(task_history, "tasks", tasks)
+    card = asyncio.run(
+        task_history.latest(None, "침구 세탁 완료 시점", "침구 마지막으로 언제 빨았지?")
+    )
+    assert "2026-04-04" in card.message
+
+
+def test_same_object_different_tasks():
+    rows = [
+        dict(title=name, completed_at="2026-04-03T16:00:00+00:00")
+        for name in ["커튼 교체", "커튼 세탁", "커튼 세탁"]
+    ]
+    assert "어떤 집안일" in task_history.match_completed(rows, "커튼 언제였지?").message
+    card = task_history.match_completed(rows, "커튼 세탁 언제 했지?")
+    assert "커튼 세탁" in card.message and "교체" not in card.message

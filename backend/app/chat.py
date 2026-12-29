@@ -253,7 +253,11 @@ async def render(body, ctx, q, usage, action, profile):
         return food.direct("식비", await read(action.tool))
     if isinstance(action, dialogue.Guide):
         sources = await guides.evidence(ctx, action.topics, action.question, usage)
-        if len(sources) != 1 or not action.explain:
+        if (
+            len(sources) != 1
+            or not action.explain
+            or guides.guidance_fields(sources[0]) is not None
+        ):
             return guides.guide_card(sources)
         prompt = guides.grounded(
             action.question,
