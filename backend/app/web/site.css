@@ -487,6 +487,7 @@ dialog::backdrop {
   width: min(94vw, 810px);
 }
 #receipt:has(#pick:not([hidden])),
+#receipt:has(#cameraPane:not([hidden])),
 #receipt:has(#saved:not([hidden])) {
   width: min(94vw, 525px);
 }
@@ -496,12 +497,14 @@ dialog::backdrop {
 }
 #editForm,
 #pick,
+#cameraPane,
 #saved,
 #lines {
   display: grid;
   gap: 15px;
 }
 #pick p,
+#cameraPane p,
 #saved p,
 #edit p {
   margin: 0;
@@ -525,10 +528,39 @@ dialog::backdrop {
   color: #625349;
   background: #faf8f4;
 }
-#preview {
+#cameraView, #preview {
   width: 100%;
   max-height: 35vh;
   object-fit: contain;
+  border-radius: 12px;
+  background: var(--paper);
+}
+#cameraView {
+  max-height: min(48dvh, max(120px, 90dvh - 264px));
+  background: var(--ink);
+}
+.receipt-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.receipt-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  padding: 10px 4px;
+  font-size: clamp(14px, 3.7vw, 16px);
+}
+#openCamera, #takePhoto { background: var(--main); color: var(--ink); }
+#pick:has(#preview:not([hidden])) #openCamera {
+  color: var(--accent);
+  background: var(--soft);
+}
+@media (max-height: 680px) {
+  #receipt:has(#pick:not([hidden])) { padding: 16px; }
+  #pick { gap: 10px; }
+  #receiptStatus:empty { display: none; }
 }
 #receipt fieldset {
   padding: 0;

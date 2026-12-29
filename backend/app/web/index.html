@@ -146,16 +146,30 @@
         <button class="dismiss" aria-label="닫기">×</button>
       </div>
       <div id="pick">
-        <p>
-          영수증 사진을 선택하면 AI가 품목과 금액을 읽습니다. 개인정보는 가린 뒤
-          올려 주세요.
-        </p>
-        <label
-          >영수증 사진<input id="photo" type="file" accept="image/*"
-        /></label>
+        <p>개인정보를 가려 주세요. ‘사진 분석하기’를 누를 때만 사진을 전송해 품목과 금액을 읽어요.</p>
+        <div class="receipt-actions">
+          <button type="button" id="openCamera">
+            <img class="symbol" alt="" src="/static/ScanCamera.svg" /><span>카메라로 촬영</span>
+          </button>
+          <button type="button" id="choosePhoto" class="soft">
+            <img class="symbol" alt="" src="/static/ScanPhoto.svg" />사진 선택
+          </button>
+          <input id="photo" type="file" accept="image/*" aria-label="영수증 사진" hidden />
+        </div>
         <img id="preview" alt="선택한 영수증" hidden />
-        <button id="scan" disabled><img class="symbol" alt="" src="/static/ScanCamera.svg" />사진 분석하기</button>
+        <button id="scan" disabled>사진 분석하기</button>
+        <button id="recover" hidden>분석 결과 다시 확인</button>
         <button id="manual" class="soft">직접 입력하기</button>
+      </div>
+      <div id="cameraPane" hidden>
+        <p id="cameraHint" role="status"></p>
+        <video id="cameraView" muted playsinline aria-label="영수증 카메라 미리보기" hidden></video>
+        <div class="receipt-actions">
+          <button id="cancelCamera" type="button" class="soft">취소</button>
+          <button id="takePhoto" type="button" disabled>
+            <img class="symbol" alt="" src="/static/ScanCamera.svg" />촬영
+          </button>
+        </div>
       </div>
       <form id="review" hidden>
         <details id="originalReceipt" hidden>
@@ -194,7 +208,6 @@
         ><button id="viewStock" class="soft">냉장노트 보기</button>
       </div>
       <p id="receiptStatus" role="status"></p>
-      <button id="recover" hidden>분석 결과 다시 확인</button>
     </dialog>
     <template id="itemLine"
       ><fieldset class="itemLine">

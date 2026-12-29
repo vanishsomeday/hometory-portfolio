@@ -22,6 +22,8 @@ def test_web_routes(monkeypatch):
                 and "frame-ancestors 'none'" in index.headers["content-security-policy"]
             )
             assert 'id="calendar"' in index.text and 'href="#calendar"' in index.text
+            assert 'id="openCamera"' in index.text and 'id="cameraView"' in index.text
+            assert 'id="photo" type="file"' in index.text
             assert "data-ask" not in index.text and 'id="clearFridge"' in index.text
             assert index.text.count('aria-controls="drawer"') == 1
             assert '<div class="columns" hidden>' in index.text
@@ -58,6 +60,7 @@ def test_web_routes(monkeypatch):
                 "Meal.svg",
                 "Pencil.svg",
                 "ScanCamera.svg",
+                "ScanPhoto.svg",
                 "Transit.svg",
                 "Trend.svg",
                 "Wallet.svg",
