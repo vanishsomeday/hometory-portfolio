@@ -138,10 +138,11 @@ class Dashboard:
         self.pending = home.get("pending")
 
     def view(self, q: str | None = None, short: bool = False) -> dict:
-        term = (q or "").strip().casefold()
+        term = "".join((q or "").split()).casefold()
         rows = []
         for item in self.stock:
-            if term in item["name"].casefold():
+            name = "".join(item["name"].split()).casefold()
+            if term in name:
                 rows.append(
                     {
                         key: item.get(key)
