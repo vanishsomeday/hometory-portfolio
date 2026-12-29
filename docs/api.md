@@ -51,7 +51,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 ## 근거와 도구
 
-POST /chat에서 명확한 인물 소개 질문 일부는 모델과 계정 도구 호출 없이 처리한다. 그 밖의 질문은 모델이 살림과 무관하다고 분류하면 내부 작업 out_of_scope를 사용한다. 이때 생성문과 선택지, 기억 후보는 버리고 text_delta 없이 고정된 지원 범위 안내를 type=chat으로 보낸다. 일반 생활 답변은 기존처럼 스트리밍한다.
+POST /chat에서 자연어 질문을 모델이 살림과 무관하다고 분류하면 내부 작업 out_of_scope를 사용한다. 이때 생성문과 선택지, 기억 후보는 버리고 text_delta 없이 고정된 지원 범위 안내를 type=chat으로 보낸다. 일반 생활 답변은 기존처럼 스트리밍한다.
 
 POST /chat은 생활 안내에 type=guide를 사용한다. laundry, moving, housing, defrost는 서버 코퍼스에서만 검색해 기존 DB 주제와 인덱스 규격을 유지한다. sources는 단일 주제에서 최대 2개, 복합 질문에서 주제당 최대 1개씩 총 8개까지 반환한다. 답변의 [n]은 배열의 n번째 근거다. 생성문은 전송 전에 인용 번호와 수치, 출처 누락 등을 검사하고 실패하면 번호를 붙인 근거 요약으로 대체한다. 문장의 의미 일치까지 보장하지 않는다.
 
@@ -76,11 +76,11 @@ POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 �
 
 ## 읽기 전용 질문 및 복구
 
-재고·냉장고 단축 명령과 “배고픈데 냉장고에 뭐 있지?” 같은 명확한 보유 재료 조회는 모델 호출 없이 인증된 get_inventory를 한 번 실행한다. inventory 카드에 품목과 수량을 표시하고 actions는 빈 배열로 보낸다. 재고가 없으면 빈 상태를 안내한다. 식비, 가계부, 이번 주 식비, 식사 선택 단축 명령도 모델 없이 처리한다. 자유 질문은 GPT가 작업을 선택한 뒤 필요한 경우에만 계정 도구로 조회한다. 이번 주 남은 기한 조회는 get_inventory에서 한국 시간 기준 오늘부터 일요일까지의 항목을 찾는다. 장보기 전 재고와 재구매를 함께 묻는 경우 get_inventory와 get_restock을 사용한다. 금액과 수량은 서버에서 직접 표시한다. 예산 초과액은 양수로 표시한다. 재고 차감 amount는 소수점 이하 세 자리까지의 양수다. /jobs/{key} 조회 시 시작 후 2분이 지난 running 작업은 해당 사용자·요청·작업 종류와 running 상태가 모두 일치할 때 DB에 failed와 result_unconfirmed를 기록하며 자동으로 같은 요청을 재실행하지 않는다.
+재고·냉장고·냉장노트 단축 명령은 모델 호출 없이 인증된 get_inventory를 한 번 실행한다. inventory 카드에 품목과 수량을 표시하고 actions는 빈 배열로 보낸다. 재고가 없으면 빈 상태를 안내한다. 식비, 가계부, 이번 주 식비, 식사 선택 단축 명령도 모델 없이 처리한다. 자연어 조회는 Decision 한 번으로 해석하며 사용량에 포함한다. list_inventory는 전체 목록, get_inventory와 get_expiry는 질문의 inventory_items와 관련 문답 번호를 대조한 구매 건별 조회다. 품목명이 누락되면 되묻는다. 이전 재고·기한 안내·확인 카드의 답변은 해석 요청에 넣지 않는다. ledger는 기간과 원문 금액을 전달하고 서버가 합산한다. stock_proposal은 같은 Decision의 changes를 검증해 확인 카드만 만든다. 이번 주 남은 기한 조회는 get_inventory에서 한국 시간 기준 오늘부터 일요일까지의 항목을 찾는다. 장보기 전 재고와 재구매를 함께 묻는 경우 get_inventory와 get_restock을 사용한다. 금액과 수량은 서버에서 직접 표시한다. 예산 초과액은 양수로 표시한다. 재고 차감 amount는 소수점 이하 세 자리까지의 양수다. /jobs/{key} 조회 시 시작 후 2분이 지난 running 작업은 해당 사용자·요청·작업 종류와 running 상태가 모두 일치할 때 DB에 failed와 result_unconfirmed를 기록하며 자동으로 같은 요청을 재실행하지 않는다.
 
 ## 재료 등록과 날짜
 
-인증된 POST /food/estimates는 name, location 객체 배열을 1~30개 받아 같은 순서의 days 배열을 반환한다. 0은 당일 확인을 뜻한다. 웹은 영수증의 day에 storage_days를 더하며 구매일 수정 시 자동 날짜만 갱신한다. POST /receipts/confirm에 expiry_date와 expiry_type을 함께 전달한다. label은 사용자 입력, estimate는 추정, check는 확인 권장일이다. 수량만 수정하면 기존 구분을 유지한다. DB 변경을 먼저 적용한다.
+인증된 POST /food/estimates는 name, location 객체 배열을 1~30개 받아 같은 순서의 days 배열을 반환한다. 0은 당일 확인을 뜻한다. 웹과 서버는 /static/storage.json의 보관 장소별 기준을 공유한다. 웹은 영수증의 day에 품목별 상한을 적용한 storage_days를 더하며 구매일 수정 시 자동 날짜만 갱신한다. POST /receipts/confirm에 expiry_date와 expiry_type을 함께 전달한다. label은 사용자 입력, estimate는 추정, check는 확인 권장일이다. 수량만 수정하면 기존 구분을 유지한다. DB 변경을 먼저 적용한다.
 
 ## 웹
 

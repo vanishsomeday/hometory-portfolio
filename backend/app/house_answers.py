@@ -4,7 +4,7 @@ import re
 from datetime import timedelta
 from uuid import NAMESPACE_URL, uuid5
 
-from . import food, restock, rotation, spending, stock_proposals
+from . import restock, rotation
 from .bridge import bridge
 from .harness import Card, card
 from .recipe_stock import key
@@ -64,32 +64,31 @@ async def resolve(message, ctx):
             "chat",
             "저장 결과를 확인하지 못한 기록은 저장됐다고 말씀드릴 수 없어요. 실제 내역을 함께 확인해 볼까요?",
         )
-    amounts = stock_proposals.quantities(message)
-    if amounts:
-        return amounts
-    draft = spending.draft(q)
-    if draft:
-        return draft
-    safety_question = re.search(
-        "먹어도(?:돼|되|괜찮|안전|될)|상했을까|먹으면안될|섭취해도|상한것같", q
-    )
-    if safety_question or re.search(
-        r"(?:소비기한|유통기한)(?:이|은)?(?:언제|지났|얼마|며칠)|언제까지먹", q
-    ):
-        lots = matching_lots(message, (await food.home(ctx))["stock"])
-        if lots or safety_question:
-            return expiry_answer(lots)
     if q.rstrip("?!？.") in ("장보기목록", "장보기예보", "장보기추천", "재구매추천"):
         return card("chat", restock.answer(await bridge.call(ctx, "get_restock")))
-    return await spending.report(q, ctx)
+    return None
 
 
 def mentioned(name, message):
+    # Ground a model extraction at a word start without enumerating Korean endings.
     term = r"\s*".join(map(re.escape, name))
     return name and re.search(
-        rf"(?<!\w){term}(?:은|는|이|가|을|를|도|랑|이랑|와|과)?(?=\W|$|아직|지금|먹어도|소비기한|유통기한|남았|있|없|얼마|몇|\d)",
-        message.casefold().replace("달걀", "계란"),
+        rf"(?<!\w){term}", message.casefold().replace("달걀", "계란")
     )
+
+
+def subject(body, action):
+    if any(mentioned(key(n), body.message) for n in action.items):
+        return body.message
+    for i in reversed(range(len(body.history))):
+        turn = body.history[i]
+        if (
+            i in action.references
+            and turn.kind in ("inventory", "guide")
+            and any(mentioned(key(n), turn.question) for n in action.items)
+        ):
+            return turn.question
+    return body.message
 
 
 def fifo(stock):
@@ -97,11 +96,12 @@ def fifo(stock):
     return sorted(reversed(stock), key=lambda row: row.get("purchased_at") or "9999")
 
 
-def matching_lots(message, stock):
+def matching_lots(message, stock, requested):
+    keys = {key(n) for n in requested if len(n) <= 80 and mentioned(key(n), message)}
     lots = [
         item
         for item in stock
-        if item.get("quantity", 0) > 0 and mentioned(key(item["name"]), message)
+        if item.get("quantity", 0) > 0 and key(item["name"]) in keys
     ]
     return fifo(lots)
 

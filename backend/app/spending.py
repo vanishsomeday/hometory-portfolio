@@ -4,50 +4,61 @@ import calendar
 import re
 from collections import Counter
 from datetime import date, timedelta
+from typing import Literal
 
 from fastapi import HTTPException
 
 from . import food, profile_store, rotation
 from .harness import Card, card
 
-FOOD = r"식비|식사|배달|점심|저녁|아침|간식|커피|카페|밥값|외식"
-AMOUNT = r"(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d+)(?:원|₩)"
+
+class LedgerRequest(food.Contract):
+    operation: Literal[
+        "receipt", "draft", "today", "yesterday", "month", "compare", "allowance"
+    ]
+    days: int | None
+    amount_quote: str
+    label: str
+    food: bool
+    delivery: bool
 
 
-def draft(q):
-    if "영수증" in q and re.search("찍|촬영|올려|보여|사진|등록", q):
+def quoted_won(message, quote):
+    # Validate monetary evidence, never infer a number from the planner's prose.
+    amounts = re.findall(
+        r"(?<![\d.,+억만천백십-])(?:\d{1,3}(?:,\d{3})+|\d+)\s*만?\s*(?:원|₩)", message
+    )
+    if amounts != [quote]:
+        return None
+    raw = "".join(quote[:-1].split()).replace(",", "")
+    value = int(raw.rstrip("만")) * (10000 if raw.endswith("만") else 1)
+    return value if 0 <= value <= 999999999 else None
+
+
+def draft(request, message):
+    if request.operation == "receipt":
         return Card(
             type="receipt",
             state="needs_input",
-            message="영수증을 한 장씩 올려 주세요. 품목과 금액을 확인한 뒤 저장할 수 있어요. 휴지나 세제 같은 생활용품은 식재료에서 제외해 주세요.",
+            message="영수증을 한 장씩 올려 주세요. 품목과 금액을 확인한 뒤 저장할 수 있어요.",
         )
-    if not re.search(r"지출|가계부|살림지갑|원|₩", q):
-        return None
-    if not re.search("기록|등록|적어|추가|결제했|원썼", q) or not re.search(
-        "지출|가계부|살림지갑|원썼|원결제|원기록|" + FOOD, q
-    ):
-        return None
-    if re.search(
-        "취소|말아|말고|하지마|하지않|안했|예정|수정|삭제|어떻게|방법|인가|했나|했어[?？]",
-        q,
-    ):
-        return None
-    amounts = re.findall(AMOUNT, q)
+    amount = quoted_won(message, request.amount_quote)
+    # Today's prefill must not override an explicit different date.
     if (
-        len(amounts) != 1
-        or not 0 < int(amounts[0].replace(",", "")) <= 999999999
-        or re.search(r"만(?:원|\d)|천원|달러|어제|지난|그제|\d+일|\d+월", q)
+        not amount
+        or "만" in request.amount_quote
+        or re.search(r"어제|지난|그제|\d+\s*[일월]|\d{4}[-./]\d", message)
     ):
         return Card(
             type="receipt",
             state="needs_input",
             message="날짜와 실제 결제 금액을 직접 확인해 주세요. 아직 저장하지 않았어요.",
         )
-    amount = int(amounts[0].replace(",", ""))
-    name = re.search(
-        "점심|아침|저녁|간식|배달|교통비|택시|버스|카페|커피|생활용품|식비|외식", q
+    label = (
+        request.label
+        if 0 < len(request.label) <= 80 and request.label in message
+        else "지출"
     )
-    label = name[0] if name else "지출"
     return Card(
         type="receipt",
         state="needs_input",
@@ -57,7 +68,7 @@ def draft(q):
                 "day": rotation.today().isoformat(),
                 "name": label,
                 "amount": amount,
-                "food": bool(re.search(FOOD, q)),
+                "food": request.food,
             }
         },
     )
@@ -173,11 +184,10 @@ async def current_month(ctx):
     }
 
 
-async def report(q, ctx):
-    if not re.search(
-        "지출|생활비|돈이|돈을|썼|나갔|결제|사용가능|써도|식비|가계부|얼마씩", q
-    ):
-        return
+async def report(request, message, ctx):
+    mode = request.operation
+    if mode in ("receipt", "draft"):
+        return draft(request, message)
     day = rotation.today()
 
     async def period(start, end):
@@ -187,10 +197,9 @@ async def report(q, ctx):
             {"first_day": start.isoformat(), "last_day": end.isoformat()},
         )
 
-    if "월급" in q or "하루에얼마" in q:
-        days = re.search(r"(\d{1,2})일", q)
-        n = 7 if "일주일" in q else int(days[1]) if days else 0
-        if not n:
+    if mode == "allowance":
+        n = request.days
+        if not n or not 1 <= n <= 99:
             return card(
                 "budget", "월급날까지 며칠 남았고, 지금 쓸 수 있는 생활비가 얼마인가요?"
             )
@@ -201,42 +210,32 @@ async def report(q, ctx):
             if r["fixed"] and r["day"] > day.isoformat()
             for x in r.get("lines") or []
         )
-        balance = re.search(
-            r"(?:잔액|남은생활비|남은돈)(?:이|은|는)?(\d{1,3}(?:,\d{3})+|\d+)(만?)원", q
-        )
+        balance = quoted_won(message, request.amount_quote)
         note = f"앞으로 {n}일 동안 내일부터 예정된 고정 지출은 {fixed:,}원이에요."
-        if not balance:
+        if balance is None:
             return card(
                 "budget",
                 note
                 + f" 남은 생활비에서 이 금액을 빼고 {n}일로 나눠요. 남은 생활비를 포함해서 다시 알려 주세요.",
             )
-        left = int(balance[1].replace(",", "")) * (10000 if balance[2] else 1) - fixed
+        left = balance - fixed
         return card(
             "budget",
             note
             + f" 하루에 최대 {max(0, left // n):,}원씩 쓸 수 있어요."
             + (f" 고정비가 {-left:,}원 부족해요." if left < 0 else ""),
         )
-    compare = bool(
-        re.search("저번달|지난달|전월", q) and re.search("비교|보다|대비|늘|줄", q)
-    )
-    if not compare and not re.search("오늘|이번달|이달|어제", q):
-        return
-    if re.search(
-        "추천|요리|먹을까|먹지|시킬까|예산설정|기록하지|기록말|기록해|저장해|추가해", q
-    ):
-        return
-    monthly = compare or "이번달" in q or "이달" in q
-    end = day - timedelta(days=1) if "어제" in q else day
+    compare = mode == "compare"
+    monthly = compare or mode == "month"
+    end = day - timedelta(days=1) if mode == "yesterday" else day
     start = end.replace(day=1) if monthly else end
     totals, food_sum, delivery = summarize(await period(start, end))
     label = f"{start:%m/%d}~{end:%m/%d}" if monthly else f"{end:%m/%d}"
-    if "배달" in q and not compare:
+    if request.delivery and not compare:
         share = f"{100 * delivery / food_sum:.1f}%" if food_sum else "비율 계산 불가"
         return card(
             "budget",
-            f"{label} 식비 {food_sum:,}원 중 배달로 표시된 금액은 {delivery:,}원({share})이에요. 상호나 품목에 배달 표시가 없는 건 빠질 수 있어요. 다음 한 끼는 집에 있는 재료로 골라 볼까요?",
+            f"{label} 식비 {food_sum:,}원 중 배달로 표시된 금액은 {delivery:,}원({share})이에요. 상호나 품목에 배달 표시가 없는 건 빠질 수 있어요.",
         )
     text = f"{label} 기록된 지출은 총 {totals.total():,}원이에요."
     if totals:

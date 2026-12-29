@@ -69,6 +69,8 @@ def test_named_meal_uses_actual_stock(message, title, core, side, monkeypatch):
                 cooking_quote="",
                 method_change_quote="",
                 inventory_items=[],
+                changes=[],
+                ledger=None,
                 tool="get_inventory",
                 facts=[],
                 answer="",
@@ -95,7 +97,6 @@ def test_named_meal_uses_actual_stock(message, title, core, side, monkeypatch):
         history=[dict(question="재고", answer="남은반찬", kind="inventory")],
     )
     assert asyncio.run(house_answers.resolve(message, None)) is None
-    assert not dialogue.direct_inventory(message)
     usage = {}
     card = asyncio.run(chat.respond(body, None, asyncio.Queue(), usage))
     assert calls == ["Decision", "get_inventory", "find_recipes", "DishResult"]
@@ -205,6 +206,8 @@ def test_unlisted_name_uses_provider_schema_and_does_not_stream_recipe_plan(
                 cooking_quote="레시피",
                 method_change_quote="",
                 inventory_items=[],
+                changes=[],
+                ledger=None,
                 tool="none",
                 facts=[],
                 answer="미검증 응답",

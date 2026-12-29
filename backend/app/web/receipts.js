@@ -283,6 +283,21 @@ function editReceipt(data) {
   review.elements.total.value = data.total ?? "";
   for (const item of data.items?.length ? data.items : [{}]) addLine(item);
 }
+const storageLimits = new Map();
+fetch("/static/storage.json")
+  .then(response => response.json())
+  .then(groups => {
+    for (const { locations, rules } of groups) {
+      const limits = new Map();
+      for (const rule of rules)
+        for (const name of rule.names) limits.set(name, rule.purchase);
+      for (const location of locations) storageLimits.set(location, limits);
+    }
+    if (!lockedPayload)
+      for (const line of lines.children) line.dispatchEvent(new Event("storage-ready"));
+  })
+  .catch(() => {}); // Manual labels and the server-side checks still work offline.
+
 function updateReceiptDate(line, purchase) {
   if (line.dataset.type === "label" || !line.dataset.duration) return;
   const days = Number(line.dataset.duration);
@@ -317,27 +332,7 @@ function addLine(item = {}) {
     if (line.dataset.type === "label") return;
     const name = f.namedItem("name").value.replace(/\s/g, "")
       .replace(/\d+(?:\.\d+)?(?:kg|g|ml|l|그램|리터)$/i, "");
-    const chilled = ["냉장", "냉장고", "냉장실"].includes(
-      f.location.value.trim(),
-    );
-    const limits = new Map([
-      ["두부", 3],
-      ["계란", 21],
-      ["달걀", 21],
-      ["생계란", 21],
-      ["생달걀", 21],
-      ["생닭", 1],
-      ["생닭고기", 1],
-      ["다진소고기", 1],
-      ["다진쇠고기", 1],
-      ["다진돼지고기", 1],
-      ["닭가슴살", 1],
-      ["소고기", 3],
-      ["돼지고기", 3],
-      ["삶은계란", 7],
-      ["삶은달걀", 7],
-    ]);
-    const bound = chilled ? limits.get(name) : undefined;
+    const bound = storageLimits.get(f.location.value.trim())?.get(name);
     if (!name || (bound === undefined && !Number.isInteger(days))) {
       dateLabel("", "");
       return;
@@ -345,12 +340,17 @@ function addLine(item = {}) {
     const duration = Math.min(bound ?? 365, days ?? 365);
     dateLabel(duration ? "estimate" : "check", duration);
   }
-  estimate(item.storage_days);
+  let suggested = item.storage_days;
+  line.addEventListener("storage-ready", () => estimate(suggested));
+  estimate(suggested);
   f.expiry.oninput = () => {
     line.dataset.type = "label";
     line.querySelector(".storage span").textContent = "소비기한";
   };
-  f.namedItem("name").oninput = f.location.oninput = () => estimate();
+  f.namedItem("name").oninput = f.location.oninput = () => {
+    suggested = undefined;
+    estimate();
+  };
   f.stock.onchange = () => {
     line.querySelector(".storage").hidden = !f.stock.checked;
   };

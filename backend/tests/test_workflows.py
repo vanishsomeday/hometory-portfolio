@@ -11,18 +11,24 @@ from app import workflows as w
 
 
 def test_proposal_no_write(monkeypatch):
-    async def decide(body, profile):
-        return dialogue.StockProposal(tool="stock_proposal"), {}
+    calls = []
 
     async def structured(message, system, schema):
-        return schema(
-            items=[dict(name="두부", kind="use", quantity=0.5, unit="모", location="")]
+        calls.append(schema)
+        return schema.model_construct(
+            tool="stock_proposal",
+            facts=[],
+            changes=[
+                chat.stock_proposals.Suggestion(
+                    name="두부", kind="use", quantity=0.5, unit="모", location=""
+                )
+            ],
         ), {}
 
-    monkeypatch.setattr(dialogue, "decide", decide)
     monkeypatch.setattr(harness, "structured", structured)
     body = harness.Input(request_id=uuid4(), message="두부 반 모 썼어")
     card = asyncio.run(chat.respond(body, None, asyncio.Queue(), {}))
+    assert calls == [dialogue.Decision]
     assert card.type == "confirmation" and card.data["changes"][0]["quantity"] == 0.5
 
 
