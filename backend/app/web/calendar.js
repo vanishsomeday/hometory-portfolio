@@ -43,6 +43,22 @@ const foodCalendar = (() => {
   const priority = Object.keys(levels);
   let midnight;
 
+  function addDots(cell, entries) {
+    const dots = el("span");
+    dots.className = "lot-dots";
+    dots.setAttribute("aria-hidden", "true");
+    const descriptions = [];
+    for (const { item, level, kind, when } of entries.slice(0, 3)) {
+      const dot = el("span");
+      dot.dataset.level = level;
+      dot.title = [item.name, kind, when, levels[level]].join(" · ");
+      descriptions.push(dot.title);
+      dots.append(dot);
+    }
+    cell.setAttribute("aria-description", descriptions.join(", "));
+    cell.append(dots);
+  }
+
   async function load(stock) {
     const id = ++request;
     const today = koreaDay();
@@ -88,7 +104,7 @@ const foodCalendar = (() => {
       if (!byDate.has(key)) byDate.set(key, []);
       byDate.get(key).push({ item, ...calendarTiming(item, today) });
     }
-    // The one visible thumbnail represents the most urgent lot on this date.
+    // Keep the first three dots in the same order as the full list below.
     for (const entries of byDate.values()) {
       entries.sort((a, b) => priority.indexOf(a.level) - priority.indexOf(b.level));
     }
@@ -114,7 +130,6 @@ const foodCalendar = (() => {
     const start = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
     for (let i = 0; i < start; i++) grid.append(el("span"));
     const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
-    const photos = new Map();
     for (let n = 1; n <= last; n++) {
       const key = selected.slice(0, 8) + pad(n);
       const entries = byDate.get(key) || [];
@@ -127,22 +142,7 @@ const foodCalendar = (() => {
       cell.setAttribute("aria-label", key + " · 재료 " + entries.length + "건" +
         (spending ? " · 지출 " + spending.full : ""));
       cell.append(el("span", n));
-      if (entries.length) {
-        const { item, level, kind, when } = entries[0];
-        const badge = el("div");
-        badge.className = "lot-badge";
-        const thumb = row(item.name, "", "", true).firstElementChild;
-        badge.dataset.level = level;
-        badge.title = [item.name, kind, when, levels[level]].join(" · ");
-        badge.classList.toggle("estimate", kind === "추정 소비기한");
-        badge.append(thumb);
-        if (entries.length > 1) badge.append(el("small", "+" + (entries.length - 1)));
-        cell.append(badge);
-        if (auth && thumb.className === "placeholder") {
-          if (!photos.has(item.name)) photos.set(item.name, []);
-          photos.get(item.name).push(badge);
-        }
-      }
+      if (entries.length) addDots(cell, entries);
       if (spending) {
         const label = el("small");
         label.className = "day-spending";
@@ -156,12 +156,13 @@ const foodCalendar = (() => {
     }
     const legend = el("p");
     legend.className = "month-key";
-    for (const [level, label] of Object.entries({ ...levels, estimate: "추정 소비기한" })) {
+    for (const [level, label] of Object.entries(levels)) {
       const key = el("span", label);
       key.dataset.level = level;
       legend.append(key);
     }
     const items = byDate.get(selected) || [];
+    const photos = new Map();
     const details = el("div");
     details.setAttribute("aria-live", "polite");
     const expense = calendarSpending(totals.get(selected));
