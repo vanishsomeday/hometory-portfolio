@@ -12,6 +12,39 @@ def lot(name, quantity=1, days=1):
     return {"name": name, "quantity": quantity, "unit": "개", "days_left": days}
 
 
+def test_menu_excludes_unrequested_variation_and_only_matches_recipe_items():
+    def dish(title, names, variation=False):
+        return dict(
+            title=title,
+            minutes=15,
+            unrequested_variation=variation,
+            ingredients=[dict(name=n, amount="1인분") for n in names],
+            steps=["재료를 준비해요.", " · ".join(names) + " 순서로 조리해요."],
+        )
+
+    stock = [lot("우유"), lot("계란"), lot("된장"), lot("두부", days=-1)]
+    basic = dish("두부된장찌개", ["된장", "두부", "대파"])
+    unexpected = dish("된장찌개", ["된장", "우유", "계란"], True)
+    requested = dish("우유 계란찜", ["우유", "계란"])
+    menu = harness.RecipeMenu(
+        first=unexpected,
+        second=basic,
+        more=dict(first=requested, second=dish("감자국", ["감자"])),
+    )
+    options = menu.as_card(stock).data["options"]
+    assert [x["label"] for x in options] == ["두부된장찌개", "우유 계란찜"]
+    assert options[0]["recipe"]["available"] == ["된장 1인분"]
+    assert options[0]["recipe"]["extra"] == ["두부 1인분", "대파 1인분"]
+    assert options[1]["recipe"]["available"] == ["우유 1인분", "계란 1인분"]
+    assert menu.as_card([]).data["options"][0]["recipe"]["available"] == []
+    assert (
+        harness.RecipeMenu(first=unexpected, second=basic, more=None)
+        .as_card(stock)
+        .state
+        == "needs_input"
+    )
+
+
 def sample(title, owned, missing):
     return harness.Recipe(
         title=title,
@@ -19,6 +52,16 @@ def sample(title, owned, missing):
         available=[{"name": x, "amount": "1개"} for x in owned],
         extra=[{"name": x, "amount": "2개"} for x in missing],
         steps=["재료를 손질해요.", "냄비에 넣고 익혀요."],
+    )
+
+
+def proposal(recipe):
+    return harness.MenuRecipe(
+        title=recipe.title,
+        minutes=recipe.minutes,
+        ingredients=recipe.available + recipe.extra,
+        steps=recipe.steps,
+        unrequested_variation=False,
     )
 
 
@@ -87,7 +130,7 @@ def test_named_meal_uses_actual_stock(message, title, core, side, monkeypatch):
         assert json.loads(prompt)["references"][0]["parts"] == core
         recipe = sample(title, [core], [side])
         recipe.steps = [core + " 손질하기", side + " 넣기"]
-        return schema(recipe=recipe), {"prompt_tokens": 11}
+        return schema(recipe=proposal(recipe)), {"prompt_tokens": 11}
 
     monkeypatch.setattr(bridge, "call", read)
     monkeypatch.setattr(harness, "structured", model)
@@ -141,7 +184,7 @@ def test_dish_must_come_from_question_or_selected_recipe():
                 question="저녁 추천",
                 kind="recipe",
                 answer="추천",
-                selected="감자전",
+                selected="감자전 · 감자 2개 · 소금 한 꼬집",
                 choices=["감자전", "두부전"],
             )
         ],
@@ -150,6 +193,9 @@ def test_dish_must_come_from_question_or_selected_recipe():
     assert dish.grounded(body, [0])
     assert not dish.grounded(body, [])
     assert not dialogue.Dish(name="두부전", core=["두부"]).grounded(body, [0])
+    assert not dialogue.Dish(name="소금", core=["소금"]).grounded(body, [0])
+    assert "소금" in next(dialogue.history(body))["selected"]
+    assert dialogue.selected_title(body.history[0]) == "감자전"
 
 
 def test_ingredient_boundaries():
@@ -233,7 +279,7 @@ def test_unlisted_name_uses_provider_schema_and_does_not_stream_recipe_plan(
         assert schema["name"] == "DishResult"
         dish = sample(title, [], ["소금", "토마토"])
         dish.steps = ["토마토 손질하기", "소금 넣기"]
-        result = recipe_stock.DishResult(recipe=dish)
+        result = recipe_stock.DishResult(recipe=proposal(dish))
         return httpx.Response(
             200,
             json={

@@ -190,6 +190,13 @@ def test_recipe_contract(monkeypatch):
         extra=[],
         steps=["밥을 데워요.", "계란을 풀어요.", "계란을 익혀요.", "밥에 올려요."],
     )
+    draft = dict(
+        title=recipe["title"],
+        minutes=recipe["minutes"],
+        ingredients=recipe["available"],
+        steps=recipe["steps"],
+        unrequested_variation=False,
+    )
     calls = []
 
     def respond(req):
@@ -199,6 +206,8 @@ def test_recipe_contract(monkeypatch):
         shape = body["response_format"]["json_schema"]
         assert shape["strict"] and not shape["schema"]["additionalProperties"]
         assert set(shape["schema"]["required"]) == {"first", "second", "more"}
+        fields = shape["schema"]["$defs"]["MenuRecipe"]["properties"]
+        assert "ingredients" in fields and not {"available", "extra"} & fields.keys()
         return httpx.Response(
             200,
             json={
@@ -208,8 +217,8 @@ def test_recipe_contract(monkeypatch):
                         "message": {
                             "content": json.dumps(
                                 {
-                                    "first": recipe,
-                                    "second": recipe | {"title": "달걀죽"},
+                                    "first": draft,
+                                    "second": draft | {"title": "달걀죽"},
                                     "more": None,
                                 }
                             )
@@ -227,7 +236,8 @@ def test_recipe_contract(monkeypatch):
         "AsyncClient",
         lambda **kw: factory(transport=httpx.MockTransport(respond), **kw),
     )
-    card, usage = asyncio.run(harness.cook_recipe("요리"))
+    stock = [{"name": item["name"], "quantity": 1} for item in draft["ingredients"]]
+    card, usage = asyncio.run(harness.cook_recipe("요리", stock=stock))
     assert len(calls) == 1 and usage["completion_tokens"] == 85
     rendered = card.data["options"][0]["recipe"]
     assert rendered["available"] == ["즉석밥 1팩", "계란 1개"]
