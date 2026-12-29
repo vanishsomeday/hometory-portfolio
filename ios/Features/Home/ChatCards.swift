@@ -143,8 +143,8 @@ struct RecipeCard: View {
         }
       }.font(.subheadline.bold()).buttonStyle(.bordered)
       Divider()
-      if !recipe.available.isEmpty { ingredients("보유 재료", recipe.available) }
-      if !recipe.extra.isEmpty { ingredients("추가 재료", recipe.extra) }
+      if !recipe.available.isEmpty { ingredients("보유 재료", recipe.available, owned: true) }
+      if !recipe.extra.isEmpty { ingredients("추가 재료", recipe.extra, owned: false) }
       Divider()
       Text("만드는 법").font(.headline)
       ForEach(Array(recipe.instructions.enumerated()), id: \.offset) {
@@ -167,11 +167,14 @@ struct RecipeCard: View {
       #endif
   }
 
-  private func ingredients(_ title: String, _ list: [String]) -> some View {
+  private func ingredients(_ title: String, _ list: [String], owned: Bool) -> some View {
     VStack(alignment: .leading, spacing: 5) {
       Text(title).font(.subheadline.bold()).foregroundStyle(.secondary)
       ForEach(Array(list.enumerated()), id: \.offset) { _, item in
-        Text("• " + item).fixedSize(horizontal: false, vertical: true)
+        Text("• " + item)
+          .fontWeight(owned ? .bold : .regular)
+          .foregroundStyle(owned ? Color.primary : Color.secondary)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
   }

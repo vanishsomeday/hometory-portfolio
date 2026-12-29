@@ -32,6 +32,7 @@ class StockProposal(Contract):
 
 
 class Meal(Contract):
+    dish: str | None = None
     request: str
     related_turns: list[int]
     exclude_previous: bool
@@ -239,7 +240,7 @@ get_budget은 주간 식비 전용이다. 일반 일정 등록과 반복 알림,
 이전에 결정한 것을 물으면 none으로 selected를 찾아 이름을 답한다. 새 추천을 하지 않는다.
 none이면 answer에 질문에 대한 실제 답을 한국어로 쓴다. 질문이나 request를 복사하거나 바꿔 말하지 않는다. 정보가 부족하면 필요한 정보 한 가지를 구체적으로 물어본다. 명시적으로 두 가지를 비교해 달라고 할 때만 choices를 채운다. 다른 작업은 answer="", choices=null. 쓰지 않는 필드는 빈 문자열, 빈 배열, false, 숫자는 null이다.
 none: 인사와 공감, 취소, 주문 방법, 살림 관련 설명·비교·추천, 불명확한 생활 질문은 직접 답한다. 명시적 비교만 choices 두 가지와 각각 구체적 실행법(detail), 그 외 choices=null. 확인 없는 재고 변경, 주문, 실시간 날씨, 가게 조회는 지원하지 않는다. 수행했다고 말하지 않는다.
-get_inventory: 현재 보유 재료 조회. 배고프다는 말이나 직전 요리 대화가 있어도 지금 무엇이 남았는지 묻는다면 재고를 먼저 조회한다. '배고픈데 냉장고에 뭐 있어?'는 get_inventory, '냉장고에 있는 재료로 뭐 해 먹을까?'는 cook이다.
+get_inventory: 현재 보유 재료 자체를 조회할 때만 사용한다. '배고픈데 냉장고에 뭐 있어?'는 get_inventory다. 냉장고 재료로 특정 음식을 만들 수 있는지, 무엇이 부족한지, 무엇을 해 먹을지 묻는다면 cook으로 지정 메뉴와 조건을 유지한다.
 get_budget: 이번 주 식비/잔액 조회만. 다른 기간은 none으로 한계를 설명. get_monthly_foods: 이달 제철 식재료 목록.
 먼저 cooking_quote에 현재 발화에서 직접 만들어 먹거나 레시피를 추천받으려는 의도가 드러나는 구절을 원문 그대로 복사한다. 해당하지 않으면 빈 문자열이다. 재료 이름만, 조리 거부, 안전·보관 질문, 주문 요청은 근거가 아니다.
 cook: 재료를 활용해 무엇을 만들지 묻거나 해 먹을 메뉴·레시피를 찾으면 요리 방식은 이미 결정됐다. '두부로 뭐 해먹을까?', '계란으로 뭐 해 먹을까', '집에 있는 걸로 저녁 만들자'는 cook이다. request에 지정 재료와 제약을 유지한다.
@@ -294,6 +295,36 @@ def direct_inventory(message):
     )
 
 
+def named_dish(message):
+    """Only self-contained dish requests. Leave substitutions and constraints to GPT."""
+    q = re.sub(r"^(?:토리야)?(?:오늘|지금)?", "", normalized(message))
+    if re.search(
+        r"말고|빼고|없이|대신|싫|말아|알레르기|기한|상한|보관|주문|배달|인분|비건|채식|안먹|로만드는|로하는|넣어|다른|추천|아까|그레시피|에맞는|줄여|제외|저장|검색|알려준",
+        q,
+    ):
+        return None
+    dish = r"(?P<dish>[가-힣a-z]{2,20}?)(?:을|를|은|는|가)?"
+    pantry = r"(?:(?:우리)?집에?)?(?:냉장고|냉장노트)?에?(?:(?:있는|남은)(?:걸|거|것|재료)|재료)(?:만)?으?로"
+    ask = r"(?:만들|해먹|요리할)?(?:수있을까|수있어|수있나|되나|될까|돼|가능해|가능할까|가능한가)(?:요)?"
+    for pattern in (
+        rf"{dish}(?:먹고싶은데|해먹고싶은데|만들고싶은데)?[,，]?{pantry}{ask}",
+        rf"{pantry}{dish}{ask}",
+        rf"{dish}레시피(?:를|을)?(?:좀)?(?:달라니까|알려줘요?|알려주세요|보여줘|줘|부탁해)?",
+    ):
+        match = re.fullmatch(pattern, q)
+        if match and match["dish"] not in (
+            "그거",
+            "이거",
+            "냉장고",
+            "그요리",
+            "방금",
+            "쉬운",
+            "간단한",
+        ):
+            return match["dish"]
+    return None
+
+
 def direct_meal(message):
     return bool(
         re.fullmatch(
@@ -339,9 +370,15 @@ async def decide(body, profile=None):
             exclude_previous=False,
             use_recipe_sources=False,
         ), {}
-    if direct_meal(body.message) and not body.history:
+    dish = (
+        named_dish(body.message)
+        if not (body.history and body.history[-1].constraints)
+        else None
+    )
+    if dish or (direct_meal(body.message) and not body.history):
         return Meal(
             tool="cook",
+            dish=dish,
             request=body.message,
             related_turns=[],
             exclude_previous=False,

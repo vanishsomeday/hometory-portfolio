@@ -596,7 +596,8 @@ function link(parent, label, url) {
   parent.append(a);
 }
 function answer(card, text, b) {
-  const options = card.data.options || [];
+  const single = card.type === "recipe" && card.data.recipe;
+  const options = single ? [{ label: single.title, recipe: single }] : card.data.options || [];
   const turn = {
     question: text,
     answer: card.message.slice(0, 700),
@@ -637,6 +638,7 @@ function answer(card, text, b) {
     b.append(evidence);
   }
   const detail = el("div");
+  if (card.type === "recipe" && options.length) b.append(el("br"));
   for (const x of options)
     b.append(
       action(x.label, () => {
@@ -644,9 +646,19 @@ function answer(card, text, b) {
         detail.replaceChildren(el("h3", x.label));
         const r = x.recipe;
         if (r) {
-          detail.append(
-            el("p", [r.minutes + "분", ...r.available, ...r.extra].join(" · ")),
-          );
+          const ingredients = el("dl");
+          ingredients.className = "recipe-ingredients";
+          for (const [title, items, owned] of [
+            ["보유 재료", r.available, true],
+            ["추가 재료", r.extra, false],
+          ]) {
+            if (!items?.length) continue;
+            const row = el("dd");
+            for (const item of items)
+              row.append(el(owned ? "strong" : "span", item));
+            ingredients.append(el("dt", title), row);
+          }
+          detail.append(el("p", "약 " + r.minutes + "분"), ingredients);
           const list = el("ol");
           for (const step of r.steps) list.append(el("li", step));
           detail.append(list);

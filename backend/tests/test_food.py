@@ -91,7 +91,7 @@ def test_food_routes(monkeypatch):
         yield "kind", "chat"
         yield "text_delta", "두부 소면"
 
-    async def cook(message):
+    async def cook(message, **kwargs):
         calls.append(message)
         dish = harness.Recipe(
             title="두부 소면",

@@ -92,6 +92,7 @@ struct ChatView: View {
                     }
                   }.id(turn.id)
                 } else if turn.reply.type == "recipe", let recipe = turn.reply.data?.recipe {
+                  Text(turn.reply.message).textSelection(.enabled)
                   CookingView(model: model, recipe: recipe).id(turn.id)
                 } else if !turn.reply.options.isEmpty && turn.id != model.conversation.last?.id {
                   Text(turn.reply.options.map(\.label).joined(separator: " · ")).foregroundStyle(
