@@ -43,7 +43,9 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 ## 질문별 선택 카드
 
-일반 추천과 지정 요리는 모델 출력에 같은 MenuRecipe를 사용한다. 모델은 ingredients에 한 가지 재료 목록을 작성하고, 요청하지 않은 변형이 남았는지를 unrequested_variation에 표시한다. 서버는 모델이 변형으로 표시한 후보를 제외한 뒤 유효 재고로 available과 extra를 분류한다. 지정 요리의 핵심 재료 검증과 기기용 응답 형식은 유지한다. 추가 모델 호출은 없다.
+일반 추천과 지정 요리는 MenuRecipe의 재료와 조리 단계 형식을 공유한다. 모델은 ingredients에 한 가지 재료 목록을 작성하고, 요청하지 않은 변형이 남았는지를 unrequested_variation에 표시한다. 서버는 모델이 변형으로 표시한 후보를 제외한 뒤 유효 재고로 available과 extra를 분류한다. 지정 요리의 핵심 재료 검증과 기기용 응답 형식은 유지한다. 추가 모델 호출은 없다.
+
+일반 추천의 RecommendedRecipe에는 한국어 설명인 title과 별도 통용명인 common_name을 받는다. 모델이 통용명을 확신하지 못하면 null을 보낸다. 서버는 설명 중복을 먼저 검사하고 label과 recipe.title에 같은 통용명(설명)을 넣는다. 별도 이름이 없거나 중복되거나 합쳐서 50자를 넘으면 설명만 쓴다. 기존 대화의 선택 기록은 변환하지 않는다.
 
 요리 추천은 완성된 component를 보낸다. 일반 답변에 비교 선택지가 붙으면 안내 문장은 먼저 표시될 수 있고 선택지는 최종 component에서만 읽는다. data.options는 서로 다른 label을 가진 2개 또는 4개의 항목이다. 요리는 각 항목의 recipe에 title, minutes, available, extra, steps(2~8단계)를 넣는다. 이전 앱을 위해 prepare, cook, finish도 함께 보낸다. 메뉴명에는 제품 형태를 생략하고 재료에 필요한 분량을 적는다. 일반 비교의 항목에는 detail을 담는다.
 

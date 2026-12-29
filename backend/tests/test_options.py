@@ -195,6 +195,7 @@ def test_live_context_per_request_and_model_selected_count(monkeypatch):
             assert name == "RecipeMenu"
             return dict(
                 title=label,
+                common_name=None,
                 minutes=15,
                 ingredients=[dict(name="재료", amount="1개")],
                 unrequested_variation=False,
