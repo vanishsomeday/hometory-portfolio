@@ -40,7 +40,9 @@ def test_web_routes(monkeypatch):
             assert index.text.index("/static/menu.js") < index.text.index(
                 "/static/house.js"
             )
-            for route in ("home", "fridge", "money", "calendar"):
+            assert "토리와 대화" not in drawer and "새 채팅" in drawer
+            assert 'id="newChat"' in drawer and 'data-menu-key="#home"' in drawer
+            for route in ("fridge", "money", "calendar"):
                 assert f'href="#{route}"' in drawer
             for action in ("journalMenu", "helpOpen", "settingsOpen", "drawerAccount"):
                 assert f'id="{action}"' in drawer

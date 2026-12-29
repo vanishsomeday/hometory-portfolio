@@ -6,7 +6,7 @@ const $ = (s) => document.querySelector(s),
     return n;
   };
 const views = {
-  home: "토리와 대화",
+  home: "새 채팅",
   fridge: "냉장노트",
   money: "살림지갑",
   calendar: "캘린더",
@@ -80,6 +80,11 @@ function requireUser() {
 const threads = [];
 let activeThread;
 function showRecent() {
+  $("#newChat").disabled = $("#reset").disabled = busy;
+  if (current) {
+    const title = current === "home" && activeThread ? "채팅" : views[current];
+    document.title = "차곡 · " + title;
+  }
   $("#recent").hidden = !threads.length;
   $("#recent div").replaceChildren(...threads.map((thread) => {
     const button = action(thread.title, () => {
@@ -130,7 +135,6 @@ function changeAccount(session) {
   resetChat();
   foodCalendar.reset();
   $("#send").disabled = false;
-  $("#reset").disabled = false;
   $("#search").oninput = null;
   for (const id of [
     "#alert",
@@ -530,7 +534,6 @@ async function render() {
   $("h1").textContent = home ? "차곡" : views[current];
   withIcon($("h1"), viewIcons[current]);
   showRecent();
-  document.title = "차곡 · " + views[current];
   for (const a of document.querySelectorAll("#drawer a")) {
     if (a.hash === "#" + (current === "season" ? "fridge" : current)) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
@@ -673,7 +676,6 @@ async function send(text, command, retry) {
   const id = epoch;
   busy = true;
   $("#send").disabled = true;
-  $("#reset").disabled = true;
   if (!activeThread) {
     activeThread = { title: text, content: document.createDocumentFragment() };
   } else {
@@ -732,7 +734,6 @@ async function send(text, command, retry) {
     if (id === epoch) {
       busy = false;
       $("#send").disabled = false;
-      $("#reset").disabled = false;
       showRecent();
     }
   }
@@ -754,10 +755,13 @@ $("#question").onkeydown = (e) => {
     $("#ask").requestSubmit();
   }
 };
-$("#reset").onclick = () => {
+$("#newChat").onclick = $("#reset").onclick = () => {
+  household.closeOverlay();
   resetChat();
+  const focus = () => $("#question").focus();
+  if (current === "home") focus();
+  else window.addEventListener("hashchange", focus, { once: true });
   location.hash = "home";
-  requestAnimationFrame(() => $("#question").focus());
 };
 $("#clearFridge").onclick = () => {
   if (!requireUser() || busy) return;

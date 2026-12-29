@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>차곡 · 토리와 대화</title>
+    <title>차곡 · 새 채팅</title>
     <link rel="icon" href="/static/HouseMark.png" />
     <link rel="stylesheet" href="/static/site.css" />
     <script src="/static/site.js" defer></script>
@@ -24,9 +24,9 @@
         <h1>차곡</h1>
         <button id="addReceipt" hidden>영수증 등록</button>
         <small id="mode">예시 데이터</small>
-        <button id="reset" aria-label="새 대화" title="새 대화">
+        <button id="reset" aria-label="새 채팅" title="새 채팅">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M9 15l1-4 8-8a2.1 2.1 0 0 1 3 3l-8 8z"/>
+            <path id="composeIcon" d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M9 15l1-4 8-8a2.1 2.1 0 0 1 3 3l-8 8z"/>
           </svg>
         </button>
       </header>
@@ -259,7 +259,11 @@
         </button>
       </div>
       <nav id="mainNav" aria-label="주요 메뉴">
-        <a href="#home"><img src="/static/DiaryChat.svg" alt="" />토리와 대화</a>
+        <button id="newChat" type="button" data-menu-key="#home">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <use href="#composeIcon"/>
+          </svg>새 채팅
+        </button>
         <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
         <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
         <a href="#calendar"><img src="/static/MenuCalendar.svg" alt="" />캘린더</a>
