@@ -33,7 +33,13 @@ def test_web_routes(monkeypatch):
             assert "#today" not in drawer and "오늘의 살림" not in index.text
             assert "식재료 캘린더" not in drawer
             assert drawer.index("#calendar") < drawer.index("journalMenu")
-            assert 'id="editMenu"' in drawer
+            assert "메뉴 순서 변경" not in drawer
+            assert 'id="editMenu"' not in drawer
+            assert '<template id="menuSettings">' in index.text
+            assert 'id="editMenu"' in index.text
+            assert index.text.index("/static/menu.js") < index.text.index(
+                "/static/house.js"
+            )
             for route in ("home", "fridge", "money", "calendar"):
                 assert f'href="#{route}"' in drawer
             for action in ("journalMenu", "helpOpen", "settingsOpen", "drawerAccount"):
@@ -44,6 +50,7 @@ def test_web_routes(monkeypatch):
                 "site.js",
                 "pantry.js",
                 "calendar.js",
+                "menu.js",
                 "house.js",
                 "site.css",
                 "MenuInfo.svg",

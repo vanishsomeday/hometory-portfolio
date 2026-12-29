@@ -11,6 +11,7 @@
     <script src="/static/stock.js" defer></script>
     <script src="/static/calendar.js" defer></script>
     <script src="/static/receipts.js" defer></script>
+    <script src="/static/menu.js" defer></script>
     <script src="/static/house.js" defer></script>
   </head>
   <body>
@@ -268,11 +269,6 @@
           </svg>토리로그
         </button>
       </nav>
-      <button id="editMenu">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/>
-        </svg>메뉴 순서 변경
-      </button>
       <section id="recent" aria-label="최근 대화" hidden>
         <h2>최근 대화</h2>
         <div></div>
@@ -287,6 +283,13 @@
         <img src="/static/MenuLogout.svg" alt="" /><span>로그인</span>
       </button>
     </dialog>
+    <template id="menuSettings">
+      <button id="editMenu">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/>
+        </svg>메뉴 순서 변경
+      </button>
+    </template>
     <dialog id="housePanel" aria-labelledby="panelTitle">
       <div class="heading">
         <h2 id="panelTitle"></h2>

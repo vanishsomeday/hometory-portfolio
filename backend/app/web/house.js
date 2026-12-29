@@ -37,21 +37,28 @@ const household = (() => {
     return input;
   }
   const nav = $("#mainNav");
-  const menuItems = new Map([...nav.children].map((node) => [node.hash || node.id, node]));
-  function applyMenu() {
-    const stored = profile?.menu;
+  const menuId = (node) => node.hash || node.id;
+  const menuItems = new Map([...nav.children].map((node) => [menuId(node), node]));
+  function applyMenu(stored = profile?.menu) {
     const order = Array.isArray(stored) ? stored.filter((id) => menuItems.has(id)) : [];
     for (const id of new Set([...order, ...menuItems.keys()])) nav.append(menuItems.get(id));
   }
-  $("#editMenu").onclick = () => {
-    closeOverlay();
-    if (!requireUser()) return;
+  function saveMenu(order) {
+    if (auth && !persist({ ...profile, menu: order })) {
+      if (!panel.open) $("#alert").textContent = "메뉴 순서를 저장하지 못했어요.";
+      return false;
+    }
+    applyMenu(order);
+    return true;
+  }
+  const cancelMenuDrag = installMenuDrag(nav, (items) => saveMenu(items.map(menuId)));
+  function editMenu() {
+    const icon = $("#editMenu svg").cloneNode(true);
     open("메뉴 순서 변경");
-    $("#panelTitle").prepend($("#editMenu svg").cloneNode(true));
-    if (!profile) return notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
+    $("#panelTitle").prepend(icon);
     const list = el("div");
     list.className = "menu-order";
-    const order = [...nav.children].map((node) => node.hash || node.id);
+    const order = [...nav.children].map(menuId);
     function draw() {
       list.replaceChildren();
       order.forEach((id, i) => {
@@ -76,19 +83,19 @@ const household = (() => {
       });
     }
     draw();
-    body.append(list, el("small", "이 브라우저에서 계정별로 저장돼요."),
+    body.append(list, el("small", auth
+      ? "이 브라우저에서 계정별로 저장돼요."
+      : "로그인 전에는 현재 화면에서만 순서가 유지돼요."),
       action("기본 순서로", () => {
         order.splice(0, order.length, ...menuItems.keys());
         draw();
         notice("");
       }),
       action("순서 저장", () => {
-        if (persist({ ...profile, menu: order })) {
-          applyMenu();
-          panel.close();
-        }
+        if (saveMenu(order)) panel.close();
       }));
-  };
+    list.querySelector("button:enabled").focus();
+  }
 
   function showName() {
     const name = profile?.name?.trim();
@@ -111,6 +118,8 @@ const household = (() => {
     }
   }
   async function connect(session) {
+    cancelMenuDrag();
+    nav.classList.toggle("sortable", !session);
     key = profile = null;
     applyMenu();
     journal = [];
@@ -130,6 +139,7 @@ const household = (() => {
       };
       showName();
       applyMenu();
+      nav.classList.add("sortable");
       if (
         !profile.seen &&
         !document.querySelector("dialog:modal") &&
@@ -160,6 +170,10 @@ const household = (() => {
   }
   function settings() {
     open("설정", "MenuSettings");
+    if (!auth || profile) {
+      body.append($("#menuSettings").content.cloneNode(true));
+      $("#editMenu").onclick = editMenu;
+    }
     body.append(action("처음 안내 다시 보기", intro));
     if (auth && profile) {
       const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
@@ -579,6 +593,7 @@ const household = (() => {
     if (drawer.matches(":modal")) drawer.close();
   }
   function syncMenu() {
+    if (!drawer.open) cancelMenuDrag();
     $("#openMenu").setAttribute("aria-expanded", String(drawer.open));
   }
   function layoutMenu() {
