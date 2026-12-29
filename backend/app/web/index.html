@@ -36,6 +36,13 @@
           <h2>무엇을 도와드릴까요?</h2>
         </div>
         <div id="messages" role="log" aria-label="토리와의 대화" hidden></div>
+        <div id="choicePanel" role="region" aria-labelledby="choiceTitle" hidden>
+          <div class="choice-heading">
+            <h2 id="choiceTitle"></h2>
+            <button type="button" id="typeAnswer" aria-controls="question">직접 입력</button>
+          </div>
+          <div id="choiceList"></div>
+        </div>
         <form id="ask">
           <button type="button" id="receiptOpen" aria-label="영수증 등록" title="영수증 등록" hidden>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>

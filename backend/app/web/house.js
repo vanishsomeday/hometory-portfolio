@@ -583,10 +583,11 @@ const household = (() => {
         if (save.disabled) return;
         commit(form, "/food/batch", { request_id, items: plan.items }, () => {
           bubble.textContent = "냉장노트에 저장했어요.\n" + plan.changes.join("\n");
+          if (activeThread?.pending?.owner === bubble) showChoices();
         });
       };
     });
-    bubble.append(button);
+    return button;
   }
   const wide = matchMedia("(min-width: 800px)");
   function closeOverlay() {
