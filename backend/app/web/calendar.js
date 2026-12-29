@@ -1,9 +1,20 @@
 "use strict";
+function expiryLevel(item, days) {
+  if (item.expiry_type === "check") return "check";
+  if (days <= 1) return "urgent";
+  const span = (Date.parse(item.check_date) - Date.parse(item.purchased_at)) / 86400000;
+  // A missing or future purchase date cannot define a usable interval.
+  // Use the 3/6-day cutoffs in that case, without inventing a purchase date.
+  const duration = span >= days ? span : 10;
+  if (days * 3 <= duration) return "urgent";
+  return days * 3 <= duration * 2 ? "middle" : "early";
+}
+
 function calendarTiming(item, today) {
   // Both keys are Korean calendar dates. Ignore the device's time zone and DST.
   const days = (Date.parse(item.check_date) - Date.parse(today)) / 86400000;
   const check = item.expiry_type === "check";
-  const level = check ? "check" : days < 0 ? "past" : days <= 3 ? "soon" : "later";
+  const level = expiryLevel(item, days);
   const kind = check ? "확인일" : item.estimated || item.expiry_type === "estimate"
     ? "추정 소비기한" : "소비기한";
   const when = days < 0 ? `${-days}일 경과`
@@ -19,6 +30,8 @@ const foodCalendar = (() => {
   let request = 0;
   const iso = (date) => date.toISOString().slice(0, 10);
   const pad = (n) => String(n).padStart(2, "0");
+  const levels = { urgent: "임박·경과", middle: "중간", early: "여유", check: "확인일" };
+  const priority = Object.keys(levels);
   let midnight;
 
   async function load(stock) {
@@ -64,7 +77,11 @@ const foodCalendar = (() => {
       const key = item.check_date;
       if (!key) continue;
       if (!byDate.has(key)) byDate.set(key, []);
-      byDate.get(key).push(item);
+      byDate.get(key).push({ item, ...calendarTiming(item, today) });
+    }
+    // The one visible thumbnail represents the most urgent lot on this date.
+    for (const entries of byDate.values()) {
+      entries.sort((a, b) => priority.indexOf(a.level) - priority.indexOf(b.level));
     }
     function choose(key) {
       const sameMonth = key.slice(0, 7) === selected.slice(0, 7);
@@ -101,12 +118,12 @@ const foodCalendar = (() => {
         (amount ? " · 지출 " + won(amount) : ""));
       cell.append(el("span", n));
       if (entries.length) {
-        const item = entries[0];
+        const { item, level, kind, when } = entries[0];
         const badge = el("div");
         badge.className = "lot-badge";
         const thumb = row(item.name, "", "", true).firstElementChild;
-        const { level, kind } = calendarTiming(item, today);
         badge.dataset.level = level;
+        badge.title = [item.name, kind, when, levels[level]].join(" · ");
         badge.classList.toggle("estimate", kind === "추정 소비기한");
         badge.append(thumb);
         if (entries.length > 1) badge.append(el("small", "+" + (entries.length - 1)));
@@ -133,10 +150,7 @@ const foodCalendar = (() => {
     }
     const legend = el("p");
     legend.className = "month-key";
-    for (const [level, label] of [
-      ["past", "경과"], ["soon", "3일 이내"], ["later", "4일 이상"],
-      ["check", "확인일"], ["estimate", "추정 소비기한"],
-    ]) {
+    for (const [level, label] of Object.entries({ ...levels, estimate: "추정 소비기한" })) {
       const key = el("span", label);
       key.dataset.level = level;
       legend.append(key);
@@ -149,14 +163,14 @@ const foodCalendar = (() => {
     if (expense) title.append(withIcon(el("strong", "지출 " + won(expense)), "Wallet"));
     details.append(title);
     if (!items.length) details.append(el("p", "이날 확인할 재료가 없어요."));
-    for (const x of items) {
-      const { kind, level, when } = calendarTiming(x, today);
+    for (const { item: x, kind, level, when } of items) {
       const line = row(x.name, "",
         x.unit === "보유분" ? "보유" : x.quantity + displayUnit(x), true);
       const info = line.querySelector("small");
       const timing = el("strong", when);
       timing.className = "lot-timing";
       timing.dataset.level = level;
+      if (level !== "check") timing.title = levels[level];
       if (level !== "check" || selected < today) info.append(kind + " ");
       info.append(timing);
       if (selected < today) info.append(" ·\u00a0상태 확인");
@@ -169,7 +183,7 @@ const foodCalendar = (() => {
       details.append(line);
     }
     const names = new Set();
-    for (const x of items) {
+    for (const { item: x } of items) {
       if (selected < today || x.expiry_type === "check") continue;
       if ([...names,x.name].join(", ").length <= 360) names.add(x.name);
     }

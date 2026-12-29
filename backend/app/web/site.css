@@ -943,10 +943,10 @@ body:has(#drawer[open]) #reset { display: none; }
 .month-grid [aria-current] > span { border:1px solid var(--accent); }
 .month-grid [aria-pressed="true"] > span { background:var(--main); color:var(--ink); }
 .lot-badge { display:flex; align-items:center; gap:3px; font-size:13px; }
-:is(.lot-badge, .month-key span)[data-level="past"] { --tone:#c53d3d; }
-:is(.lot-badge, .month-key span)[data-level="soon"] { --tone:#e07a22; }
-:is(.lot-badge, .month-key span)[data-level="later"] { --tone:#338455; }
-:is(.lot-badge, .month-key span)[data-level="check"] { --tone:#787878; }
+#calendar [data-level="urgent"] { --tone:#bd3131; }
+#calendar [data-level="middle"] { --tone:#217343; }
+#calendar [data-level="early"] { --tone:var(--ink); }
+#calendar [data-level="check"] { --tone:var(--muted); }
 .month-grid .lot-badge > :first-child { border:2px solid var(--tone); object-fit:cover; border-radius:50%; }
 .month-grid .lot-badge.estimate > :first-child { border-style:dashed; }
 #calendar .lot-badge > :first-child { width:26px; height:26px; font-size:11px; }
@@ -999,10 +999,7 @@ body:has(#drawer[open]) #reset { display: none; }
   #calendar .row { gap:6px; }
   #calendar .row small:first-of-type { letter-spacing:-0.35px; }
 }
-.lot-timing { white-space:nowrap; color:var(--click); }
-.lot-timing[data-level="past"] { color:#b73736; }
-.lot-timing[data-level="soon"] { color:var(--accent); }
-.lot-timing[data-level="later"] { color:#276b45; }
+.lot-timing { white-space:nowrap; color:var(--tone); }
 #calendar .row a { text-decoration:underline; }
 #calendar [aria-live] > button { width:100%; margin-top:12px; background:var(--main); color:var(--ink); }
 @media(max-width:520px) {
