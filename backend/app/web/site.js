@@ -6,22 +6,13 @@ const $ = (s) => document.querySelector(s),
     return n;
   };
 const views = {
-  home: ["오늘의 살림", "M3 11 12 3 21 11V21H15V14H9V21H3Z"],
-  fridge: ["냉장노트", "M5 3H19V21H5ZM5 10H19M9 6V7M9 13V16"],
-  money: ["살림지갑", "M20 7H4V4L17 2V7M4 7V21H20V7M20 12H15V16H20"],
-  calendar: ["식재료 캘린더", "M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7"],
-  season: ["제철 재료", "M5 19C1 8 9 6 21 3C20 15 17 22 5 19ZM3 21L15 10"],
+  home: "토리와 대화",
+  today: "오늘의 살림",
+  fridge: "냉장노트",
+  money: "살림지갑",
+  calendar: "식재료 캘린더",
+  season: "제철 재료",
 };
-for (const [key, [label, path]] of Object.entries(views)) {
-  const a = el("a");
-  a.href = "#" + key;
-  a.innerHTML =
-    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
-    path +
-    '"/></svg>';
-  a.append(key === "home" ? "홈" : key === "calendar" ? "캘린더" : label);
-  $("nav").append(a);
-}
 const sample = {
   stock: [
     ["두부", 1, "모", "냉장"],
@@ -73,13 +64,44 @@ function requireUser() {
   dialog.showModal();
   return false;
 }
+const threads = [];
+let activeThread;
+function showRecent() {
+  $("#recent").hidden = !threads.length;
+  $("#recent div").replaceChildren(...threads.map((thread) => {
+    const button = action(thread.title, () => {
+      if (busy) return;
+      household.closeOverlay();
+      if (thread !== activeThread) {
+        resetChat();
+        activeThread = thread;
+        historyRows = thread.history;
+        $("#messages").append(thread.content);
+        $("#messages").hidden = false;
+        $("#welcome").hidden = true;
+      }
+      location.hash = "home";
+      showRecent();
+      requestAnimationFrame(() => { $("#messages").scrollTop = $("#messages").scrollHeight; });
+    });
+    button.disabled = busy;
+    if (thread === activeThread && current === "home") button.setAttribute("aria-current", "true");
+    return button;
+  }));
+}
 function resetChat() {
+  if (activeThread) {
+    activeThread.content.append(...$("#messages").childNodes);
+    activeThread.history = historyRows;
+    activeThread = null;
+  }
   historyRows = [];
   $("#messages").replaceChildren();
   $("#messages").hidden = true;
   $("#welcome").hidden = false;
-  $("#reset").hidden = true;
   $("#question").value = "";
+  resizeQuestion();
+  showRecent();
 }
 function changeAccount(session) {
   epoch++;
@@ -91,9 +113,10 @@ function changeAccount(session) {
   household.connect(session);
   refreshing = null;
   busy = false;
+  threads.length = 0;
   resetChat();
   foodCalendar.reset();
-  $("#ask button").disabled = false;
+  $("#send").disabled = false;
   $("#reset").disabled = false;
   $("#search").oninput = null;
   for (const id of [
@@ -107,8 +130,7 @@ function changeAccount(session) {
     $(id).replaceChildren();
   $("#search").value = "";
   $("#bar").hidden = true;
-  $("#mode").textContent = auth ? "계정 연결됨" : "예시 데이터";
-  $("#account").textContent = auth ? "로그아웃" : "로그인";
+  $("#mode").hidden = !!auth;
   render();
 }
 async function request(path, body, token, onDelta) {
@@ -211,7 +233,8 @@ async function api(path, body, onDelta) {
     throw e;
   }
 }
-$("#account").onclick = async () => {
+$("#drawerAccount").onclick = async () => {
+  household.closeOverlay();
   if (!requireUser()) return;
   const token = auth.access_token;
   if (
@@ -219,7 +242,7 @@ $("#account").onclick = async () => {
     !confirm("저장이 진행 중입니다. 저장을 확인하지 않고 로그아웃할까요?")
   )
     return;
-  $("#account").disabled = true;
+  $("#drawerAccount").disabled = true;
   try {
     await webSession("logout");
     changeAccount(null);
@@ -230,7 +253,7 @@ $("#account").onclick = async () => {
       ? "연결을 확인하고 로그아웃을 다시 시도해 주세요."
       : "이 기기에서 로그아웃했습니다. 서버 종료 여부는 확인하지 못했습니다.";
   } finally {
-    $("#account").disabled = false;
+    $("#drawerAccount").disabled = false;
   }
 };
 $("#close").onclick = () => dialog.close();
@@ -255,6 +278,7 @@ $("#login").onsubmit = async (e) => {
     $("#email").value = "";
     changeAccount(session);
     $("#question").value = draft;
+    resizeQuestion();
   } catch (e) {
     $("#error").textContent =
       e.status === 401 ? "이메일과 비밀번호를 확인해 주세요." : e.message;
@@ -326,7 +350,7 @@ function show(data) {
   const items = $("#items");
   items.replaceChildren();
   const rows = new Map();
-  for (const x of stock.slice(0, current === "home" ? 4 : undefined)) {
+  for (const x of stock.slice(0, current === "today" ? 4 : undefined)) {
     const { entry, container } = pantryRow(x);
     items.append(container);
     if (auth && entry.querySelector(".placeholder")) {
@@ -358,33 +382,31 @@ async function render() {
     ? location.hash.slice(1)
     : "home";
   const home = current === "home",
+    today = current === "today",
     id = ++version;
-  $("#date").textContent = new Date().toLocaleDateString("ko-KR", {
-    month: "long",
-    day: "numeric",
-    weekday: "long",
-    timeZone: "Asia/Seoul",
-  });
-  $("h1").textContent = views[current][0];
-  document.title = "차곡 · " + views[current][0];
-  for (const a of document.querySelectorAll("nav a")) {
-    if (a.hash === "#" + current) a.setAttribute("aria-current", "page");
+  $("h1").textContent = home ? "차곡" : views[current];
+  showRecent();
+  document.title = "차곡 · " + views[current];
+  for (const a of document.querySelectorAll("#drawer a")) {
+    if (a.hash === "#" + (current === "season" ? "fridge" : current)) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
   }
   $("#talk").hidden = !home;
-  $(".columns").classList.toggle("full", !home);
-  $("#stock").hidden = !home && current !== "fridge";
-  $("#wallet").hidden = !home && current !== "money";
+  $("#addReceipt").hidden = !auth || !["today", "fridge", "money"].includes(current);
+  $(".columns").hidden = !today && !["fridge", "money"].includes(current);
+  for (const a of document.querySelectorAll(".heading a")) a.hidden = !today;
+  $("#stock").hidden = !today && current !== "fridge";
+  $("#wallet").hidden = !today && current !== "money";
   $("#calendar").hidden = current !== "calendar";
   $("#season").hidden = current !== "season";
-  for (const a of document.querySelectorAll(".heading a")) a.hidden = !home;
-  $("#clearFridge").hidden = current !== "fridge";
-  $("#search").hidden = home;
-  if (home) $("#search").value = "";
+  $("#seasonLink").hidden = $("#clearFridge").hidden = current !== "fridge";
+  $("#search").hidden = current !== "fridge";
+  if (current !== "fridge") $("#search").value = "";
+  if (home) resizeQuestion();
   $("#alert").textContent = "";
-  if (!home && !["fridge", "money", "calendar"].includes(current)) return;
+  if (!["today", "fridge", "money", "calendar"].includes(current)) return;
   try {
-    const data = auth ? await api("/web/home?short=" + home) : sample;
+    const data = auth ? await api("/web/home?short=" + today) : sample;
     if (data && id === version) {
       if (current === "calendar") foodCalendar.draw(data.stock);
       else show(data);
@@ -407,7 +429,6 @@ function action(label, fn) {
 }
 function bubble(text, mine = false) {
   $("#welcome").hidden = true;
-  $("#reset").hidden = false;
   const log = $("#messages");
   log.hidden = false;
   const b = el("article", text);
@@ -507,9 +528,19 @@ async function send(text, command, retry) {
   }
   const id = epoch;
   busy = true;
-  $("#ask button").disabled = true;
+  $("#send").disabled = true;
   $("#reset").disabled = true;
-  if (!retry) $("#question").value = "";
+  if (!activeThread) {
+    activeThread = { title: text, content: document.createDocumentFragment() };
+  } else {
+    threads.splice(threads.indexOf(activeThread), 1);
+  }
+  threads.unshift(activeThread);
+  showRecent();
+  if (!retry) {
+    $("#question").value = "";
+    resizeQuestion();
+  }
   if (!retry) bubble(text, true);
   const b = retry || bubble("토리가 답변을 준비하고 있어요…");
   if (retry) b.textContent = "다시 답해 볼게요…";
@@ -556,8 +587,9 @@ async function send(text, command, retry) {
   } finally {
     if (id === epoch) {
       busy = false;
-      $("#ask button").disabled = false;
+      $("#send").disabled = false;
       $("#reset").disabled = false;
+      showRecent();
     }
   }
 }
@@ -566,7 +598,23 @@ $("#ask").onsubmit = (e) => {
   const text = $("#question").value.trim();
   send(text, text === "냉장고 털기" ? "clear_fridge" : null);
 };
-$("#reset").onclick = resetChat;
+function resizeQuestion() {
+  const field = $("#question");
+  field.style.height = "auto";
+  field.style.height = field.scrollHeight + "px";
+}
+$("#question").oninput = resizeQuestion;
+$("#question").onkeydown = (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    $("#ask").requestSubmit();
+  }
+};
+$("#reset").onclick = () => {
+  resetChat();
+  location.hash = "home";
+  requestAnimationFrame(() => $("#question").focus());
+};
 $("#clearFridge").onclick = () => {
   if (!requireUser() || busy) return;
   location.hash = "home";

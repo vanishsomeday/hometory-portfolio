@@ -38,7 +38,7 @@ function startReceipt() {
   receiptStage("pick");
   receiptDialog.showModal();
 }
-$("#receiptOpen").onclick = startReceipt;
+$("#receiptOpen").onclick = $("#addReceipt").onclick = startReceipt;
 $("#again").onclick = startReceipt;
 $("#viewStock").onclick = () => {
   receiptDialog.close();
