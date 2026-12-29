@@ -2,12 +2,42 @@
 const foodCalendar = (() => {
   const root = $("#calendar");
   let selected = koreaDay();
+  let request = 0;
   const iso = (date) => date.toISOString().slice(0, 10);
   const pad = (n) => String(n).padStart(2, "0");
   const kind = (item) => item.expiry_type === "check" ? "확인일"
     : item.estimated ? "추정 소비기한" : "소비기한";
 
-  function draw(stock) {
+  async function load(stock) {
+    const id = ++request;
+    const today = koreaDay();
+    const first = selected.slice(0, 8) + "01";
+    const [year, month] = first.split("-").map(Number);
+    const last = iso(new Date(Date.UTC(year, month, 0)));
+    const totals = new Map();
+    if (!auth || first > today) {
+      if (!auth && first <= today && today <= last) totals.set(today, sample.spent);
+      draw(stock, totals);
+      return;
+    }
+    draw(stock, totals, "loading");
+    try {
+      const rows = await api("/expenses/period", {
+        first_day: first,
+        last_day: last < today ? last : today,
+      });
+      if (id !== request || !rows || current !== "calendar") return;
+      for (const record of rows) {
+        const amount = (record.lines || []).reduce((sum, line) => sum + line.amount, 0);
+        if (amount > 0) totals.set(record.day, (totals.get(record.day) || 0) + amount);
+      }
+      draw(stock, totals);
+    } catch {
+      if (id === request && current === "calendar") draw(stock, totals, "error");
+    }
+  }
+
+  function draw(stock, totals, status) {
     const today = koreaDay();
     const [year, month, day] = selected.split("-").map(Number);
     const byDate = new Map();
@@ -19,8 +49,10 @@ const foodCalendar = (() => {
       byDate.get(key).push(item);
     }
     function choose(key) {
+      const sameMonth = key.slice(0, 7) === selected.slice(0, 7);
       selected = key;
-      draw(stock);
+      if (sameMonth) draw(stock, totals, status);
+      else void load(stock);
       root.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
     }
     const shift = (n) => choose(iso(new Date(Date.UTC(year, month - 1 + n, 1))));
@@ -46,7 +78,9 @@ const foodCalendar = (() => {
       cell.dataset.day = key;
       cell.setAttribute("aria-pressed", String(selected === key));
       if (key === today) cell.setAttribute("aria-current", "date");
-      cell.setAttribute("aria-label", key + " · 재료 " + entries.length + "건");
+      const amount = totals.get(key);
+      cell.setAttribute("aria-label", key + " · 재료 " + entries.length + "건" +
+        (amount ? " · 지출 " + won(amount) : ""));
       cell.append(el("span", n));
       if (entries.length) {
         const item = entries[0];
@@ -65,6 +99,19 @@ const foodCalendar = (() => {
           photos.get(item.name).push(badge);
         }
       }
+      if (amount) {
+        const label = el("small");
+        label.className = "day-spending";
+        label.title = won(amount);
+        const exact = el("b", amount.toLocaleString("ko-KR"));
+        const short = el("b", amount.toLocaleString("ko-KR", {
+          notation: "compact", maximumSignificantDigits: 2,
+        }));
+        label.classList.toggle("large", amount >= 100000);
+        label.classList.toggle("huge", amount >= 10000000);
+        label.append(exact, short);
+        cell.append(label);
+      }
       grid.append(cell);
     }
     const legend = el("p", "빨강 경과 · 주황 3일 이내 · 초록 4일 이상 · 회색 확인일 · 점선 추정 소비기한");
@@ -72,7 +119,10 @@ const foodCalendar = (() => {
     const items = byDate.get(selected) || [];
     const details = el("div");
     details.setAttribute("aria-live", "polite");
-    details.append(el("h3", month + "월 " + day + "일 · " + items.length + "건"));
+    const expense = totals.get(selected);
+    const title = el("h3", month + "월 " + day + "일 · 재료 " + items.length + "건");
+    if (expense) title.append(el("strong", "지출 " + won(expense)));
+    details.append(title);
     if (!items.length) details.append(el("p", "이날 확인할 재료가 없어요."));
     for (const x of items) {
       const label = kind(x) + (selected < today ? " 경과 · 상태 확인" : "");
@@ -95,17 +145,27 @@ const foodCalendar = (() => {
       location.hash = "home";
       $("#question").focus();
     }));
+    const activeDay = root.contains(document.activeElement) && document.activeElement.dataset.day;
     root.replaceChildren(toolbar, grid, legend, details);
+    if (activeDay === selected)
+      grid.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
+    if (status === "error") {
+      const warning = el("p", "지출을 불러오지 못했어요. ");
+      warning.append(action("다시 시도", () => load(stock)));
+      grid.after(warning);
+    } else if (status === "loading") {
+      grid.after(el("small", "지출 조회 중…"));
+    }
     if (!auth) root.prepend(el("small", "예시 재료 · 로그인하면 내 냉장노트와 연결돼요."));
     void fillPhotos(photos);
   }
   return {
     draw(stock) {
-      draw(auth ? stock : stock.map((x, i) => ({
+      void load(auth ? stock : stock.map((x, i) => ({
         ...x, check_date: koreaDay([0,0,2,5,-1][i]), estimated: i === 1 || i === 2,
         expiry_type: i === 3 ? "check" : "label",
       })));
     },
-    reset() { selected = koreaDay(); root.replaceChildren(); },
+    reset() { request++; selected = koreaDay(); root.replaceChildren(); },
   };
 })();

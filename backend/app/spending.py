@@ -3,9 +3,11 @@
 import calendar
 import re
 from collections import Counter
-from datetime import timedelta
+from datetime import date, timedelta
 
-from . import food, rotation
+from fastapi import HTTPException
+
+from . import food, profile_store, rotation
 from .harness import Card, card
 
 FOOD = r"식비|식사|배달|점심|저녁|아침|간식|커피|카페|밥값|외식"
@@ -89,19 +91,70 @@ def summarize(rows):
     return totals, food_sum, delivery
 
 
+class WalletBudget(food.Contract):
+    as_of: date
+    monthly: food.Won | None
+    weekly: food.Won | None
+
+
+def periods(day):
+    return {
+        "monthly": day.replace(day=1).isoformat(),
+        "weekly": (day - timedelta(days=day.weekday())).isoformat(),
+    }
+
+
+async def save_budget(ctx, value):
+    dates = periods(rotation.today())
+    if periods(value.as_of) != dates:
+        raise HTTPException(409, "period_changed")
+    saved = {}
+    for key, start in dates.items():
+        amount = getattr(value, key)
+        if amount is not None:
+            saved[key] = [start, amount]
+    await profile_store.save_wallet(ctx, saved, food.rpc)
+    return True
+
+
 async def current_month(ctx):
     """Read the full month independently of the dashboard's recent 30 entries."""
     end = rotation.today()
-    start = end.replace(day=1)
-    rows = await food.rpc(
+    dates = periods(end)
+    start, monday = dates["monthly"], dates["weekly"]
+    # A week can begin in the previous month. Read both periods in one query.
+    entries = await food.rpc(
         ctx[1],
         "expense_period",
-        {"first_day": start.isoformat(), "last_day": end.isoformat()},
+        {"first_day": min(start, monday), "last_day": end.isoformat()},
     )
+    rows = [row for row in entries if row["day"] >= start]
     totals, _, _ = summarize(rows)
+    home = await food.rpc(ctx[1], "food_home")
+    stored = home["preferences"].get(profile_store.WALLET, {})
+    budgets = {}
+    for key, first in dates.items():
+        pair = stored.get(key) if isinstance(stored, dict) else None
+        if (
+            isinstance(pair, list)
+            and len(pair) == 2
+            and pair[0] == first
+            and type(pair[1]) is int
+            and 0 <= pair[1] <= 999999999
+        ):
+            budgets[key] = pair[1]
     return {
         "start": start,
         "end": end,
+        "week_start": monday,
+        "week_total": sum(
+            line["amount"]
+            for row in entries
+            if row["day"] >= monday
+            for line in row["lines"]
+        ),
+        "budgets": budgets,
+        "recent": food.Dashboard(home).wallet(),
         "total": totals.total(),
         "categories": totals.most_common(),
         "expenses": [

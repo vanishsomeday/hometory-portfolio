@@ -165,9 +165,10 @@ class Dashboard:
                         )
                     }
                 )
-        result = {
-            "stock": rows,
-            "pending": self.pending,
+        return {"stock": rows, "pending": self.pending, **self.wallet(short)}
+
+    def wallet(self, short: bool = False) -> dict:
+        return {
             "spent": self.spent,
             "weekly": self.weekly,
             "remaining": None if self.weekly is None else self.weekly - self.spent,
@@ -176,7 +177,6 @@ class Dashboard:
                 for row in (self.ledger[:3] if short else self.ledger)
             ],
         }
-        return result
 
 
 class EstimateItem(Contract):
