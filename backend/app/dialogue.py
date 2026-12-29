@@ -203,7 +203,8 @@ get_budget은 주간 식비 전용이다. 일반 일정 등록과 반복 알림,
 이전에 결정한 것을 물으면 none으로 selected를 찾아 이름을 답한다. 새 추천을 하지 않는다.
 none이면 answer에 질문에 대한 실제 답을 한국어로 쓴다. 질문이나 request를 복사하거나 바꿔 말하지 않는다. 정보가 부족하면 필요한 정보 한 가지를 구체적으로 물어본다. 명시적으로 두 가지를 비교해 달라고 할 때만 choices를 채운다. 다른 작업은 answer="", choices=null. 쓰지 않는 필드는 빈 문자열, 빈 배열, false, 숫자는 null이다.
 none: 일상 대화, 취소, 주문 방법, 설명, 일반 비교·추천, 불명확한 질문은 직접 답한다. 명시적 비교만 choices 두 가지와 각각 구체적 실행법(detail), 그 외 choices=null. 확인 없는 재고 변경, 주문, 실시간 날씨, 가게 조회는 지원하지 않는다. 수행했다고 말하지 않는다.
-get_inventory: 현재 보유 재료 조회. get_budget: 이번 주 식비/잔액 조회만. 다른 기간은 none으로 한계를 설명. get_monthly_foods: 이달 제철 식재료 목록.
+get_inventory: 현재 보유 재료 조회. 배고프다는 말이나 직전 요리 대화가 있어도 지금 무엇이 남았는지 묻는다면 재고를 먼저 조회한다. '배고픈데 냉장고에 뭐 있어?'는 get_inventory, '냉장고에 있는 재료로 뭐 해 먹을까?'는 cook이다.
+get_budget: 이번 주 식비/잔액 조회만. 다른 기간은 none으로 한계를 설명. get_monthly_foods: 이달 제철 식재료 목록.
 먼저 cooking_quote에 현재 발화에서 직접 만들어 먹거나 레시피를 추천받으려는 의도가 드러나는 구절을 원문 그대로 복사한다. 해당하지 않으면 빈 문자열이다. 재료 이름만, 조리 거부, 안전·보관 질문, 주문 요청은 근거가 아니다.
 cook: 재료를 활용해 무엇을 만들지 묻거나 해 먹을 메뉴·레시피를 찾으면 요리 방식은 이미 결정됐다. '두부로 뭐 해먹을까?', '계란으로 뭐 해 먹을까', '집에 있는 걸로 저녁 만들자'는 cook이다. request에 지정 재료와 제약을 유지한다.
 배달 메뉴 추천이나 산책 경로 요청은 none으로 지원 범위를 짧게 안내하고 choices=null로 둔다.
@@ -225,6 +226,36 @@ def history(body):
             yield dict(id=index, kind=turn.kind, question=turn.question)
         else:
             yield dict(id=index, **turn.model_dump(exclude_none=True))
+
+
+def direct_inventory(message):
+    """Match a complete stock lookup, leaving compound requests to the planner."""
+    q = re.sub(r"[,，.!?。！？…~]", "", normalized(message))
+    hunger = (
+        r"(?:나|저)?(?:지금)?(?:너무|진짜|좀)?배가?고(?:파요?|프다|픈데요?|프네|프니까)"
+    )
+    q = re.sub(r"^(?:토리야)?(?:아+|근데)?", "", q)
+    q = re.sub(rf"^{hunger}|{hunger}$", "", q)
+    q = re.sub(r"^(?:지금|현재|오늘)?(?:우리집|우리|내)?", "", q)
+    if q in ("냉장고", "냉장노트", "재고"):
+        return True
+    location = r"(?:냉장고|냉장노트)(?:안)?(?:에는?|엔|의)?"
+    item = r"(?:식재료|재료|음식|먹을거|먹을것|재고)"
+    ask = r"(?:좀|바로)?(?:알려|보여|확인해|말해)(?:줘요?|주세요|줄래요?)"
+    what = rf"(?:뭐가?|무엇이?|어떤{item}(?:이|가)?)"
+    remaining = r"(?:있|남았|남아있|들어있)(?:어|지|나|니|냐|을까|는지|었지|습니까)"
+    return bool(
+        re.fullmatch(
+            rf"(?:{location}|재고는?)(?:지금|현재)?(?:{item}(?:이|가|은|는)?)?"
+            rf"{what}{remaining}(?:요|{ask})?",
+            q,
+        )
+        or re.fullmatch(
+            rf"(?:{location}(?:(?:남은|있는|남아있는)?{item})?|재고)"
+            rf"(?:목록|리스트)?(?:을|를)?{ask}",
+            q,
+        )
+    )
 
 
 def direct_meal(message):

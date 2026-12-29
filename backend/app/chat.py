@@ -395,9 +395,10 @@ async def chat(
             if profile
             else "대화에서 기억한 내용이 아직 없어요.",
         )
-    if body.message in ("재고", "냉장고", "식비", "가계부", "이번 주 식비"):
-        tool = "get_inventory" if body.message in ("재고", "냉장고") else "get_budget"
-        local = food.direct(body.message, await bridge.call(ctx, tool))
+    if not local and not command and dialogue.direct_inventory(body.message):
+        local = food.direct("재고", await bridge.call(ctx, "get_inventory"))
+    elif body.message in ("식비", "가계부", "이번 주 식비"):
+        local = food.direct(body.message, await bridge.call(ctx, "get_budget"))
     if local and local.type == "meal_selection":
         local.message += "\n" + food.direct("식비", await food.home(ctx)).message
     if local:
