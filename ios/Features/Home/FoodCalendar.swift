@@ -1,25 +1,55 @@
 import SwiftUI
 
+extension LotTiming.Level {
+  fileprivate var color: Color {
+    switch self {
+    case .urgent: .red
+    case .middle: Color(red: 0.07, green: 0.47, blue: 0.28)
+    case .early: .chagokBlack
+    case .check: .secondary
+    }
+  }
+}
+
 struct FoodCalendar: View {
+  let model: ChatModel
+  let revision: Int
   let stock: [FoodHome.Stock]
   let photos: [String: IngredientPhoto]
   let edit: (FoodHome.Stock) -> Void
   let ask: (String) -> Void
   @State private var selected = FoodMonth.today
-  private var rows: [FoodHome.Stock] {
-    stock.filter { $0.quantity > 0 && $0.check_date != nil }
+  @State private var totals: [String: Int] = [:]
+  @State private var failed = false
+  @State private var retry = 0
+  @State private var today = FoodMonth.today
+
+  private struct Entry: Identifiable {
+    let item: FoodHome.Stock
+    let timing: LotTiming
+    var id: UUID { item.id }
   }
-  private func kind(_ x: FoodHome.Stock) -> String {
-    if x.expiry_type == "check" { return "확인일" }
-    return x.estimated == true ? "추정 소비기한" : "소비기한"
+  private var entries: [String: [Entry]] {
+    var result: [String: [Entry]] = [:]
+    let formatter = ReceiptLine.day
+    guard let now = formatter.date(from: today) else { return [:] }
+    for item in stock where item.quantity > 0 {
+      guard let day = item.check_date, let due = formatter.date(from: day) else { continue }
+      let span = item.purchased_at.flatMap(formatter.date(from:)).map {
+        Int(due.timeIntervalSince($0) / 86400)
+      }
+      let timing = LotTiming(
+        days: Int(due.timeIntervalSince(now) / 86400), span: span,
+        check: item.expiry_type == "check",
+        estimated: item.estimated == true || item.expiry_type == "estimate")
+      result[day, default: []].append(Entry(item: item, timing: timing))
+    }
+    return result.mapValues { $0.sorted { $0.timing.level.rawValue < $1.timing.level.rawValue } }
   }
-  private func tone(_ x: FoodHome.Stock) -> Color {
-    if x.expiry_type == "check" { return .secondary }
-    let days = x.days_left ?? 4
-    return days < 0 ? .red : days <= 3 ? .inkOrange : .green
-  }
-  private func dayCell(_ day: String, items: [FoodHome.Stock]) -> some View {
+
+  private func dayCell(_ day: String, items: [Entry]) -> some View {
     let active = selected == day
+    let amount = totals[day] ?? 0
     let number = String(Int(day.suffix(2)) ?? 0)
     return Button {
       selected = day
@@ -29,67 +59,95 @@ struct FoodCalendar: View {
           .foregroundStyle(active ? Color.white : .primary)
           .frame(width: 27, height: 27)
           .background(active ? Color.inkOrange : .clear, in: Circle())
-          .overlay(Circle().stroke(day == FoodMonth.today ? Color.inkOrange : .clear))
-        HStack(spacing: 1) {
-          if let item = items.first {
-            PantryArt(name: item.name, photo: photos[item.name], size: 17)
-              .frame(width: 17, height: 17).clipShape(Circle())
-              .overlay(Circle().stroke(tone(item), style: StrokeStyle(
-                lineWidth: 1.6, dash: item.estimated == true && item.expiry_type != "check" ? [3,2] : [])))
-            if items.count > 1 {
-              Text("+\(items.count - 1)").font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.5)
-            }
+          .overlay(Circle().stroke(day == today ? Color.inkOrange : .clear))
+        HStack(spacing: 3) {
+          ForEach(items.prefix(3)) { entry in
+            Circle().fill(entry.timing.level.color).frame(width: 7, height: 7)
           }
-        }.frame(height: 19)
-      }.frame(maxWidth: .infinity, minHeight: 58)
-        .background(active ? Color.apricot.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        }.frame(height: 8)
+        Group {
+          if amount > 0 {
+            ViewThatFits(in: .horizontal) {
+              Text("-" + amount.formatted()).fixedSize()
+              Text(
+                "-"
+                  + amount.formatted(
+                    .number.notation(.compactName).precision(.significantDigits(1...2))
+                      .locale(Locale(identifier: "ko_KR")))
+              ).minimumScaleFactor(0.65)
+            }.font(.system(size: 11, weight: .medium)).foregroundStyle(Color.inkOrange).lineLimit(1)
+          } else {
+            Color.clear
+          }
+        }.frame(height: 14)
+      }.frame(maxWidth: .infinity, minHeight: 64)
+        .background(
+          active ? Color.apricot.opacity(0.15) : .clear, in: RoundedRectangle(cornerRadius: 10)
+        )
         .contentShape(Rectangle())
     }.buttonStyle(.plain)
-      .accessibilityLabel("\(day), 재료 \(items.count)건")
+      .accessibilityLabel("\(day), 재료 \(items.count)건" + (amount > 0 ? ", 지출 \(amount)원" : ""))
       .accessibilityAddTraits(active ? .isSelected : [])
   }
   var body: some View {
     let month = FoodMonth(selected)
-    let grouped = Dictionary(grouping: rows) { $0.check_date ?? "" }
+    let grouped = entries
     let items = grouped[selected] ?? []
     VStack(alignment: .leading, spacing: 14) {
       HStack {
-        Button { selected = month.shift(-1) } label: {
+        Button {
+          selected = month.shift(-1)
+        } label: {
           Image(systemName: "chevron.left").frame(width: 36, height: 44)
         }.accessibilityLabel("이전 달")
         Text(month.title).font(.headline)
-        Button { selected = month.shift(1) } label: {
+        Button {
+          selected = month.shift(1)
+        } label: {
           Image(systemName: "chevron.right").frame(width: 36, height: 44)
         }.accessibilityLabel("다음 달")
         Spacer()
         Button("오늘") { selected = FoodMonth.today }.font(.subheadline.bold())
       }.tint(.inkOrange)
-      LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 1), count: 7), spacing: 4) {
-        ForEach(["일","월","화","수","목","금","토"], id: \.self) { day in
+      LazyVGrid(
+        columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 1), count: 7), spacing: 4
+      ) {
+        ForEach(["일", "월", "화", "수", "목", "금", "토"], id: \.self) { day in
           Text(day).font(.caption.bold()).foregroundStyle(day == "일" ? Color.red : .secondary)
         }
         ForEach(month.cells.indices, id: \.self) { index in
           if let day = month.cells[index] {
             dayCell(day, items: grouped[day] ?? [])
-          } else { Color.clear.frame(height: 1) }
+          } else {
+            Color.clear.frame(height: 1)
+          }
         }
       }
-      Text("빨강 경과 · 주황 3일 이내 · 초록 4일 이상\n점선은 추정 소비기한, 회색은 상태 확인일이에요.")
+      if failed { Button("지출 조회 실패 · 다시 시도") { retry += 1 }.foregroundStyle(Color.inkOrange) }
+      Text("빨강 임박·경과 · 초록 중간 · 검정 여유 · 회색 확인일")
         .font(.caption).foregroundStyle(.secondary)
       Divider()
-      Text("\(month.month)월 \(month.day)일 · \(items.count)건").font(.headline)
+      Text("\(month.month)월 \(month.day)일 · 재료 \(items.count)건").font(.headline)
+      if let amount = totals[selected], amount > 0 {
+        Label("지출 -\(amount.formatted())원", systemImage: "wallet.pass").font(.subheadline)
+      }
       if items.isEmpty {
         Text("이날 확인할 재료가 없어요.").foregroundStyle(.secondary)
       }
-      ForEach(items) { item in
-        Button { edit(item) } label: {
+      ForEach(items) { entry in
+        let item = entry.item
+        Button {
+          edit(item)
+        } label: {
           HStack {
             PantryArt(name: item.name, photo: photos[item.name], size: 42)
               .frame(width: 42, height: 42).clipShape(Circle())
             VStack(alignment: .leading, spacing: 4) {
               Text(item.name).font(.body.bold())
-              Text(kind(item) + ((item.days_left ?? 0) < 0 ? " 경과 · 상태 확인" : ""))
-                .font(.caption).foregroundStyle(tone(item))
+              Text(entry.timing.label).font(.caption).foregroundStyle(entry.timing.level.color)
+              if let location = item.location, !location.isEmpty {
+                Text(location).font(.caption).foregroundStyle(.secondary)
+              }
             }
             Spacer()
             Text(item.unit == "보유분" ? "보유" : item.quantity.formatted() + item.displayUnit)
@@ -101,11 +159,34 @@ struct FoodCalendar: View {
           Link("사진 · " + photo.credit, destination: photo.source).font(.caption)
         }
       }
-      let names = items.filter { ($0.days_left ?? -1) >= 0 && $0.expiry_type != "check" }.map(\.name)
+      let names = items.filter { selected >= today && $0.timing.level != .check }.map(\.item.name)
       if !names.isEmpty {
-        Button { ask(FoodMonth.question(names)) } label: {
+        Button {
+          ask(FoodMonth.question(names))
+        } label: {
           Text("이 재료로 요리 추천받기").houseAction()
         }
+      }
+    }.task(id: "\(month.title)-\(today)-\(revision)-\(retry)") {
+      totals = [:]
+      failed = false
+      let days = month.cells.compactMap { $0 }
+      guard let first = days.first, let last = days.last, first <= today else { return }
+      do {
+        let payload = try JSONEncoder().encode(["first_day": first, "last_day": min(last, today)])
+        let records: [ExpenseRecord] = try await model.food("expenses/period", payload)
+        try Task.checkCancellation()
+        totals = records.reduce(into: [:]) { $0[$1.day, default: 0] += $1.total }
+      } catch { if !Task.isCancelled { failed = true } }
+    }.task(id: revision) {
+      today = FoodMonth.today
+      var cal = Calendar(identifier: .gregorian)
+      cal.timeZone = ReceiptLine.day.timeZone
+      while !Task.isCancelled, let end = cal.dateInterval(of: .day, for: Date())?.end {
+        do { try await Task.sleep(for: .seconds(max(1, end.timeIntervalSinceNow + 0.1))) } catch {
+          return
+        }
+        today = FoodMonth.today
       }
     }
   }

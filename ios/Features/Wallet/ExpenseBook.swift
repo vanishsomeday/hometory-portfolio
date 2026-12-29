@@ -30,7 +30,7 @@ struct ExpensePeriod: Encodable, Hashable {
 
 struct ExpenseBook: View {
   let model: ChatModel
-  @State private var mode = 0
+  @State private var mode = 1
   @State private var date = Date()
   @State private var records: [ExpenseRecord] = []
   @State private var prior: Int?
@@ -68,6 +68,10 @@ struct ExpenseBook: View {
             HStack {
               VStack(alignment: .leading) {
                 Text(row.merchant).bold()
+                ForEach(row.lines) { line in
+                  Text(line.name + " · " + line.amount.formatted() + "원").font(.caption)
+                    .foregroundStyle(.secondary)
+                }
                 Text(row.day + (row.fixed ? " · 고정지출" : "")).font(.caption)
               }
               Spacer()

@@ -3,6 +3,22 @@ import Foundation
 @main
 struct JournalSmoke {
   @MainActor static func main() throws {
+    let model = ChatModel(base: URL(string: "https://example.invalid")!)
+    model.recordChange(UUID(), title: "첫 대화", summary: "1")
+    let firstThread = model.recentChats.first!.threadID!
+    model.startConversation()
+    model.recordChange(UUID(), title: "둘째 대화", summary: "2")
+    let secondThread = model.recentChats.first!.threadID!
+    model.resumeConversation(firstThread)
+    model.recordChange(UUID(), title: "첫 대화 이어쓰기", summary: "3")
+    precondition(model.conversation.map(\.question) == ["첫 대화", "첫 대화 이어쓰기"])
+    precondition(model.recentChats.map(\.question) == ["첫 대화", "둘째 대화"])
+    model.resumeConversation(secondThread)
+    precondition(model.conversation.map(\.question) == ["둘째 대화"])
+    model.select(0, for: model.conversation.last!.id)
+    precondition(model.turns[1].selected == 0 && model.turns[2].selected == nil)
+    model.startConversation()
+    precondition(model.conversation.isEmpty)
     let root = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent(
       UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

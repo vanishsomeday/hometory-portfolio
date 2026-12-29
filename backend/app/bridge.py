@@ -19,6 +19,7 @@ log = logging.getLogger(__name__)
 ALLOWED = frozenset(
     {
         "get_chat_profile",
+        "get_restock",
         "get_inventory",
         "get_budget",
         "search_guides",
@@ -30,7 +31,7 @@ ALLOWED = frozenset(
 
 
 HOUSEHOLD = frozenset(
-    {"get_chat_profile", "get_inventory", "get_budget", "search_guides"}
+    {"get_chat_profile", "get_restock", "get_inventory", "get_budget", "search_guides"}
 )
 
 

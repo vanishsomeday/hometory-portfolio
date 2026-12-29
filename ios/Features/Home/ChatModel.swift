@@ -10,6 +10,7 @@ final class ChatModel: ObservableObject {
     var selected: Int?
     var result: String?
     var topic: String?
+    var threadID: UUID?
     var category: String { topic ?? ChatModel.topic(question, reply.type) }
     func context(reference: String?) -> ConversationEntry {
       ConversationEntry(
@@ -62,7 +63,35 @@ final class ChatModel: ObservableObject {
   // Only completed turns enter history and the on-device journal.
   @Published private(set) var outgoing: Outgoing?
   @Published private var firstTurn = 0
-  var conversation: ArraySlice<Turn> { turns.dropFirst(firstTurn) }
+  // Untagged turns predate thread support. Only the saved active suffix has a known boundary.
+  private var activeThread: UUID? {
+    turns.indices.contains(firstTurn) ? turns[firstTurn].threadID : nil
+  }
+  var conversation: [Turn] {
+    let thread = activeThread
+    return turns.dropFirst(firstTurn).filter { $0.threadID == thread }
+  }
+  var recentChats: [Turn] {
+    var seen = Set<UUID>()
+    var ids = [UUID]()
+    for turn in turns.reversed() {
+      guard let thread = turn.threadID, seen.insert(thread).inserted else { continue }
+      ids.append(thread)
+      if ids.count == 5 { break }
+    }
+    return ids.compactMap { thread in turns.first { $0.threadID == thread } }
+  }
+  func resumeConversation(_ thread: UUID) {
+    guard !busy, pending == nil, let first = turns.firstIndex(where: { $0.threadID == thread }) else { return }
+    firstTurn = first
+    outgoing = nil
+    issue = nil
+    conversationID = UUID()
+    persistJournal()
+  }
+  private var nextThread: UUID? {
+    firstTurn == turns.count ? conversationID : activeThread
+  }
   @Published var conversationID = UUID()
   func startConversation() {
     guard !busy, pending == nil else { return }
@@ -73,9 +102,9 @@ final class ChatModel: ObservableObject {
     persistJournal()
   }
   func select(_ index: Int?, for id: UUID) {
-    guard !busy, let last = turns.last, last.id == id else { return }
-    turns[turns.count - 1].selected = index
-    persistJournal(changed: turns.count - 1)
+    guard !busy, conversation.last?.id == id, let position = turns.lastIndex(where: { $0.id == id }) else { return }
+    turns[position].selected = index
+    persistJournal(changed: position)
   }
   @Published private(set) var signedIn = false
   @Published private(set) var busy = false
@@ -101,6 +130,14 @@ final class ChatModel: ObservableObject {
     introComplete = value
     if let nameKey { UserDefaults.standard.set(value, forKey: nameKey + ".intro") }
   }
+  #if os(iOS)
+  @Published private(set) var menuOrder = HousePage.defaultMenu
+  func saveMenu(_ pages: [HousePage]) {
+    guard let nameKey, pages.count == HousePage.allCases.count, Set(pages) == Set(HousePage.allCases) else { return }
+    menuOrder = pages
+    UserDefaults.standard.set(pages.map(\.rawValue), forKey: nameKey + ".menu")
+  }
+  #endif
   private var nameKey: String?
   @Published private(set) var displayName = ""
   func setDisplayName(_ value: String) {
@@ -125,6 +162,11 @@ final class ChatModel: ObservableObject {
     guard path != journal?.legacy else { return }
     let key = "home.name." + store.host + "." + uid.uuidString
     nameKey = key
+    #if os(iOS)
+    let saved = UserDefaults.standard.stringArray(forKey: key + ".menu") ?? []
+    let pages = saved.compactMap(HousePage.init(rawValue:))
+    menuOrder = pages.count == HousePage.allCases.count && Set(pages) == Set(HousePage.allCases) ? pages : HousePage.defaultMenu
+    #endif
     introComplete =
       UserDefaults.standard.object(forKey: key + ".intro") as? Bool
       ?? UserDefaults.standard.bool(forKey: "chagok.intro.v1")
@@ -142,7 +184,9 @@ final class ChatModel: ObservableObject {
 
   func deleteHistory(_ ids: Set<UUID>) throws {
     guard canDeleteHistory, let journal else { throw APIError.invalid }
-    let updated = try journal.deleting(ids, from: turns, reminders: reminders, firstTurn: firstTurn)
+    let thread = activeThread
+    let next = turns.indices.first { $0 >= firstTurn && turns[$0].threadID == thread && !ids.contains(turns[$0].id) }
+    let updated = try journal.deleting(ids, from: turns, reminders: reminders, firstTurn: next ?? turns.count)
     firstTurn = updated.firstTurn ?? 0
     #if os(iOS)
       for id in ids { reviewDrafts.removeValue(forKey: id)?.estimate?.cancel() }
@@ -224,7 +268,11 @@ final class ChatModel: ObservableObject {
     outgoing = nil
     partial = ""
     nameKey = nil
+    #if os(iOS)
+    menuOrder = HousePage.defaultMenu
+    #endif
     introComplete = false
+    conversationID = UUID()
     displayName = ""
     journal = nil
     reminders = []
@@ -428,7 +476,7 @@ final class ChatModel: ObservableObject {
     if outgoing?.id == id { outgoing = nil }
     guard !turns.contains(where: { $0.id == id }) else { return }
     let category = Self.topic(text, card.type, previous: conversation.last?.category)
-    turns.append(Turn(id: id, question: text, reply: card, topic: category))
+    turns.append(Turn(id: id, question: text, reply: card, topic: category, threadID: nextThread))
     persistJournal()
   }
 }
@@ -466,7 +514,7 @@ extension ChatModel {
       let card = Card(
         version: 1, type: "inventory", state: "saved", message: "냉장노트에 반영했어요.", sources: nil,
         actions: [], data: nil)
-      var turn = Turn(id: id, question: title, reply: card)
+      var turn = Turn(id: id, question: title, reply: card, threadID: nextThread)
       turn.result = summary
       turns.append(turn)
       persistJournal()

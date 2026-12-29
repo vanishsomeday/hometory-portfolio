@@ -130,6 +130,10 @@ def test_stdio_isolation(monkeypatch):
                 "spent": amount,
                 "preferences": {},
             }
+            if "inventory_lots" in header:
+                data = []
+            if "food_home" in header:
+                data["preferences"]["_shopping_v1"] = {str(amount): "list"}
             if "chat_profile" in header:
                 data = (
                     {}
@@ -175,6 +179,12 @@ def test_stdio_isolation(monkeypatch):
                     and a["stock"][0]["quantity"] == 1
                     and c["stock"][0]["quantity"] == 2
                 )
+                lists = await asyncio.gather(
+                    b.call(ctx("first"), "get_restock"),
+                    b.call(ctx("second"), "get_restock"),
+                )
+                assert [r["shopping"] for r in lists] == [["1"], ["2"]]
+                assert "_shopping_v1" not in a["preferences"]
                 profiles = await asyncio.gather(
                     b.call(ctx("first"), "get_chat_profile"),
                     b.call(ctx("second"), "get_chat_profile"),

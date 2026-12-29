@@ -142,6 +142,7 @@ function changeAccount(session) {
     "#ledger",
     "#monthReport",
     "#items",
+    "#restock",
     "#amounts",
     "#left",
   ])
@@ -542,6 +543,8 @@ async function render() {
   $("#addReceipt").hidden = !auth || !["fridge", "money"].includes(current);
   $(".columns").hidden = !["fridge", "money"].includes(current);
   $("#stock").hidden = current !== "fridge";
+  $("#restock").hidden = true;
+  if (auth && current === "fridge") void loadRestock(id);
   $("#wallet").hidden = current !== "money";
   $("#calendar").hidden = current !== "calendar";
   $("#season").hidden = current !== "season";

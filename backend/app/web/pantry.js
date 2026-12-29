@@ -80,3 +80,71 @@ function allocateUsage(group, quantity) {
   }
   return remaining ? null : result;
 }
+
+async function loadRestock(id) {
+  const root = $("#restock");
+  const live = () => id === version && current === "fridge" && auth;
+  const message = el("small");
+  function control(name, title, choice) {
+    const button = action(title, async () => {
+      if (!live()) return;
+      const buttons = root.querySelectorAll("button");
+      buttons.forEach((item) => { item.disabled = true; });
+      try {
+        await api("/food/restock", { name, action: choice });
+        if (live()) await loadRestock(id);
+      } catch (e) {
+        if (!live()) return;
+        message.textContent = e.status === 409 ? "목록 공간이 부족해요. 기존 항목을 정리해 주세요." : e.message;
+        buttons.forEach((item) => { item.disabled = false; });
+      }
+    });
+    button.className = choice === "list" ? "soft" : "plain-action";
+    button.setAttribute("aria-label", name + " " + title);
+    if (choice === "later") button.title = "7일 동안 추천을 쉬어요";
+    return button;
+  }
+  function saved(name, title) {
+    const line = el("div");
+    line.className = "saved-item";
+    line.append(el("span", name), control(name, title, "remove"));
+    return line;
+  }
+  try {
+    const data = await api("/food/restock");
+    if (!live() || !data) return;
+    root.replaceChildren(withIcon(el("h2", "토리의 장보기 예보"), "Bag"));
+    if (data.shopping.length) {
+      root.append(el("h3", "장보기 목록"));
+      for (const name of data.shopping) root.append(saved(name, "목록에서 빼기"));
+    }
+    if (data.suggestions.length) {
+      root.append(el("h3", "슬슬 살 때예요"));
+      for (const { name, reason } of data.suggestions) {
+        const line = el("div");
+        const info = el("div");
+        const choices = el("div");
+        line.className = "suggestion";
+        info.append(el("b", name), el("small", reason));
+        choices.append(control(name, "장보기 추가", "list"),
+          control(name, "아직 있어요", "later"), control(name, "추천 안 받기", "mute"));
+        line.append(info, choices);
+        root.append(line);
+      }
+    } else if (!data.shopping.length) {
+      root.append(el("small", "지금은 추천할 재료가 없어요. 세 번 이상 구매한 재료의 주기와 재고를 살펴봐요."));
+    }
+    if (data.hidden.length) {
+      const details = el("details");
+      details.append(el("summary", "보류한 재료 " + data.hidden.length + "개"));
+      for (const name of data.hidden) details.append(saved(name, "다시 추천받기"));
+      root.append(details);
+    }
+    root.append(message);
+  } catch {
+    if (!live()) return;
+    root.replaceChildren(el("small", "장보기 예보를 불러오지 못했어요."),
+      action("다시 시도", () => loadRestock(id)));
+  }
+  root.hidden = false;
+}
