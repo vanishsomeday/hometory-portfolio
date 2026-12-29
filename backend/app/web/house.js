@@ -8,17 +8,19 @@ const household = (() => {
     journal = [],
     saving = false;
   const notice = (text) => ($("#panelNotice").textContent = text);
-  function open(title) {
+  function open(title, icon) {
     closeOverlay();
     $("#panelTitle").textContent = title;
+    withIcon($("#panelTitle"), icon);
     notice("");
     body.replaceChildren();
     if (!panel.open) panel.showModal();
     panel.scrollTop = 0;
   }
-  function field(parent, label, value, type = "text", max = 80) {
-    const wrap = el("label", label),
+  function field(parent, label, value, type = "text", max = 80, icon) {
+    const wrap = el("label"),
       input = el("input");
+    wrap.append(icon ? withIcon(el("span", label), icon) : label);
     input.type = type;
     if (type === "checkbox") input.checked = !!value;
     else {
@@ -45,6 +47,7 @@ const household = (() => {
     closeOverlay();
     if (!requireUser()) return;
     open("메뉴 순서 변경");
+    $("#panelTitle").prepend($("#editMenu svg").cloneNode(true));
     if (!profile) return notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
     const list = el("div");
     list.className = "menu-order";
@@ -54,7 +57,7 @@ const household = (() => {
       order.forEach((id, i) => {
         const line = el("div");
         const name = menuItems.get(id).textContent.trim();
-        line.append(el("b", name));
+        line.append(menuItems.get(id).querySelector("img, svg").cloneNode(true), el("b", name));
         for (const step of [-1, 1]) {
           const target = i + step;
           const move = action(step < 0 ? "↑" : "↓", () => {
@@ -156,7 +159,7 @@ const household = (() => {
     body.append(action("설정 열기", settings));
   }
   function settings() {
-    open("설정");
+    open("설정", "MenuSettings");
     body.append(action("처음 안내 다시 보기", intro));
     if (auth && profile) {
       const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
@@ -183,7 +186,7 @@ const household = (() => {
     if (profile && !profile.seen) persist({ ...profile, seen: true });
   }
   function help() {
-    open("고객센터");
+    open("고객센터", "MenuInfo");
     body.append(el("h3", "자주 묻는 질문"));
     for (const [question, answer] of [
       ["음성으로 재료를 추가하려면요?", "홈에서 음성 입력을 누르고 ‘우유 한 팩 샀어’처럼 말하세요. 입력한 문장을 보낸 뒤 품목과 수량을 확인하고 저장하세요."],
@@ -249,13 +252,14 @@ const household = (() => {
   function historyView(filter = "전체") {
     closeOverlay();
     if (!requireUser()) return;
-    open("토리로그");
+    open("토리로그", "DiaryChat");
     const tabs = el("div");
     tabs.className = "filters";
-    for (const label of ["전체", "냉장고", "식사", "지출", "생활"]) {
+    const filters = { 전체: null, 냉장고: "DiaryFridge", 식사: "Meal", 지출: "Wallet", 생활: "MenuHome" };
+    for (const [label, icon] of Object.entries(filters)) {
       const btn = action(label, () => historyView(label));
       btn.setAttribute("aria-pressed", String(filter === label));
-      tabs.append(btn);
+      tabs.append(withIcon(btn, icon));
     }
     body.append(
       tabs,
@@ -307,14 +311,14 @@ const household = (() => {
   }
   function editBudget(data) {
     if (!requireUser()) return;
-    open("예산 설정");
+    open("예산 설정", "Wallet");
     const form = el("form");
     const fields = [];
     for (const [key, label, spent] of [
       ["monthly", "이번 달 예산", data.total],
       ["weekly", "이번 주 예산", data.week_total],
     ]) {
-      const input = field(form, label + " (원)", data.budgets[key], "text", 11);
+      const input = field(form, label + " (원)", data.budgets[key], "text", 11, periodIcons[key]);
       input.inputMode = "numeric";
       input.required = false;
       input.placeholder = "미설정";
@@ -361,7 +365,7 @@ const household = (() => {
     return entry;
   }
   async function editExpense(x) {
-    open("지출 수정");
+    open("지출 수정", "Bag");
     const loading = el("p", "결제 내역을 불러오고 있어요…");
     body.append(loading);
     try {

@@ -12,6 +12,20 @@ const views = {
   calendar: "캘린더",
   season: "제철 재료",
 };
+const viewIcons = {
+  fridge: "DiaryFridge", money: "DiaryAcorn", calendar: "MenuCalendar", season: "FoodMandarin",
+};
+const periodIcons = { monthly: "MenuCalendar", weekly: "Clock" };
+function withIcon(node, asset) {
+  if (asset) {
+    const icon = el("img");
+    icon.className = "symbol";
+    icon.src = "/static/" + asset + ".svg";
+    icon.alt = "";
+    node.prepend(icon);
+  }
+  return node;
+}
 const sample = {
   stock: [
     ["두부", 1, "모", "냉장"],
@@ -372,7 +386,7 @@ function monthReport(data) {
   const hasLimit = Object.keys(data.budgets).length > 0;
   heading.append(
     el("h2", "지출과 예산"),
-    action(hasLimit ? "예산 수정" : "예산 설정", () => household.editBudget(data)),
+    withIcon(action(hasLimit ? "예산 수정" : "예산 설정", () => household.editBudget(data)), "Wallet"),
   );
   const periods = el("div");
   periods.className = "budget-periods";
@@ -382,10 +396,11 @@ function monthReport(data) {
   ]) {
     const limit = data.budgets[key];
     const card = el("div");
+    card.className = key;
     const balance = el("b", balanceText(limit, spent));
     balance.className = limit == null ? "unset" : spent > limit ? "over" : "available";
     card.append(
-      el("h3", label + " 지출"),
+      withIcon(el("h3", label + " 지출"), periodIcons[key]),
       el("small", date(start) + " – " + date(data.end)),
       el("strong", won(spent)),
     );
@@ -406,17 +421,21 @@ function monthReport(data) {
   }
   const categories = el("div");
   categories.className = "spend-groups";
-  categories.append(el("h3", "이번 달 항목별 지출"), el("small", "상호와 품목명으로 추정한 분류예요."));
+  categories.append(withIcon(el("h3", "이번 달 항목별 지출"), "Trend"),
+    el("small", "상호와 품목명으로 추정한 분류예요."));
+  const categoryIcons = {
+    식비: "Meal", 생활용품: "Bag", 카페: "Cafe", 교통: "Transit", "과제 재료": "Pencil",
+  };
   for (const [category, amount] of data.categories) {
     const line = el("div");
     const bar = el("progress");
     bar.max = data.total || 1;
     bar.value = amount;
     bar.setAttribute("aria-label", category + " 지출 비중");
-    line.append(el("span", category), bar, el("b", won(amount)));
+    line.append(withIcon(el("span", category), categoryIcons[category] || "Wallet"), bar, el("b", won(amount)));
     categories.append(line);
   }
-  report.append(categories, el("h3", "이번 달 결제 내역 · " + data.expenses.length + "건"));
+  report.append(categories, withIcon(el("h3", "이번 달 결제 내역 · " + data.expenses.length + "건"), "Bag"));
   for (const item of data.expenses) {
     const entry = el("div");
     entry.className = "purchase";
@@ -509,6 +528,7 @@ async function render() {
   const home = current === "home",
     id = ++version;
   $("h1").textContent = home ? "차곡" : views[current];
+  withIcon($("h1"), viewIcons[current]);
   showRecent();
   document.title = "차곡 · " + views[current];
   for (const a of document.querySelectorAll("#drawer a")) {
