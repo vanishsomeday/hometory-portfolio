@@ -97,6 +97,35 @@ def test_live_leftovers_after_recipe():
     assert action.tool == "get_inventory" and action.items == ["두부"]
 
 
+def test_live_seasoning_feedback():
+    body = harness.Input(
+        request_id=uuid4(),
+        message="지난번에 알려준 대로 제육볶음을 했는데 조금 짰어. 다음에는 뭘 조절할까?",
+        history=[
+            dict(
+                kind="recipe",
+                question="저녁 추천",
+                answer="메뉴 선택",
+                selected="제육볶음 · 돼지고기 300g · 간장 2큰술 · 고추장 1큰술",
+            )
+        ],
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    assert action.tool == "none" and action.response.choices is None
+    assert any(name in action.response.answer for name in ("간장", "고추장"))
+
+
+def test_live_choices_for_clarification():
+    body = harness.Input(
+        request_id=uuid4(),
+        message="정리할 공간을 먼저 고르게 해줘. 집에 방, 거실, 주방, 욕실이 있어.",
+    )
+    action, _ = asyncio.run(dialogue.decide(body))
+    assert action.tool == "none"
+    card = action.response.render()
+    assert len(card.data["options"]) == 4 and "번호" not in card.message
+
+
 def test_live_waste_advice_gives_purchase_and_storage_actions():
     body = harness.Input(
         message="대파 한 다 사면 맨날 반은 버리는데 어케하지", request_id=uuid4()

@@ -10,7 +10,7 @@ from uuid import UUID
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, create_model, model_validator
 
-from . import answer_stream
+from . import answer_stream, memory
 
 
 def model_name():
@@ -402,14 +402,66 @@ class ChoicePair(AlternativePair):
         )
 
 
+AdviceChoices = AlternativePair | list[str]
+
+
+def reply_options(labels):
+    """Only visible, short user replies. Never turn a generated label into a memory command."""
+    labels = [s.strip() for s in labels]
+    if (
+        not 2 <= len(labels) <= 4
+        or len({"".join(s.split()).casefold() for s in labels}) != len(labels)
+        or any(
+            not s or len(s) > 60 or not s.isprintable() or memory.command(s)
+            for s in labels
+        )
+    ):
+        return []
+    return [{"label": s} for s in labels]
+
+
+def numbered_prompt(card):
+    """Recover explicit number-to-reply prompts, including old web turns, without rewriting history."""
+    if card.type != "chat" or card.data or card.actions or card.sources:
+        return card
+    lines = [line.strip() for line in card.message.splitlines() if line.strip()]
+    if not 3 <= len(lines) <= 6:
+        return card
+    if re.search(r"번호.*(?:골라|고르|선택|알려|답해|입력)", lines[-1]):
+        lines.pop()
+    elif not re.search(r"골라|고르|선택|어느 쪽", lines[0]):
+        return card
+    labels = []
+    for index, line in enumerate(lines[1:], 1):
+        match = re.fullmatch(rf"{index}[.)]\s*(.+)", line)
+        if not match:
+            return card
+        labels.append(match[1])
+    options = reply_options(labels)
+    if not options:
+        return card
+    return Card(
+        type="chat", state="needs_input", message=lines[0], data={"options": options}
+    )
+
+
 class Advice(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answer: str
-    choices: AlternativePair | None
+    choices: AdviceChoices | None
 
     def render(self):
         if self.choices is None:
-            return card("chat", self.answer)
+            return numbered_prompt(card("chat", self.answer))
+        if isinstance(self.choices, list):
+            options = reply_options(self.choices)
+            prompt = numbered_prompt(card("chat", self.answer)).message
+            return Card(
+                type="chat",
+                state="needs_input",
+                message=prompt,
+                data={"options": options},
+            )
         return ChoicePair(question=self.answer, **self.choices.model_dump()).as_card(
             "comparison"
         )
@@ -469,10 +521,15 @@ async def structured(message, system, schema):
             client, os.environ["OPENAI_API_KEY"], payload
         ) as response:
             if emit and "text/event-stream" in response.headers.get("content-type", ""):
-                return await answer_stream.read_decision(response, schema, emit)
+                try:
+                    return await answer_stream.read_decision(response, schema, emit)
+                except answer_stream.IncompleteDecision as exc:
+                    raise ProviderError(str(exc)) from exc
             await response.aread()
             obj = response.json()
         choices = obj.get("choices")
+        if choices and choices[0]["finish_reason"] == "length":
+            raise ProviderError("output_limit")
         if not choices or choices[0]["finish_reason"] != "stop":
             raise ProviderError("incomplete")
         result = schema.model_validate_json(choices[0]["message"]["content"])

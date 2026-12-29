@@ -29,7 +29,9 @@ def test_history_requires_sign_in_and_uses_authenticated_client(monkeypatch):
                     request_id=str(uuid4()),
                     title="첫 대화",
                     question=q,
-                    card=harness.card("chat", "답").model_dump(),
+                    card=harness.card(
+                        "chat", "어떤 걸 할까요?\n1) 환기\n2) 세탁\n번호로 골라 주세요."
+                    ).model_dump(),
                     selected=None,
                 )
                 for q in ("나중", "처음")
@@ -67,6 +69,9 @@ def test_history_requires_sign_in_and_uses_authenticated_client(monkeypatch):
             rows = await c.get(f"/web/history?thread={thread}&before={req}")
             assert rows.headers["cache-control"] == "no-store"
             assert [r["question"] for r in rows.json()["turns"]] == ["처음", "나중"]
+            restored = rows.json()["turns"][0]["card"]
+            assert restored["message"] == "어떤 걸 할까요?"
+            assert restored["data"]["options"] == [{"label": "환기"}, {"label": "세탁"}]
             choice = dict(thread=str(thread), request_id=str(req), selected="메뉴")
             assert (await c.post("/web/history/choice", json=choice)).status_code == 200
             assert (
