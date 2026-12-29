@@ -20,6 +20,10 @@ def test_web_routes(monkeypatch):
             assert "frame-ancestors 'none'" in index.headers["content-security-policy"]
             assert "<title>홈토리 · 새 채팅</title>" in index.text
             assert "<h1>홈토리</h1>" in index.text
+            talk = index.text.split('id="talk"', 1)[1].split("</section>", 1)[0]
+            assert talk.index('id="messages"') < talk.index('id="choicePanel"')
+            assert talk.index('id="choiceList"') < talk.index('id="ask"')
+            assert talk.count("<textarea") == 1
             assert (
                 "홈토리 로그인" in index.text
                 and 'aria-label="홈토리 메뉴"' in index.text

@@ -97,6 +97,7 @@ function showRecent() {
         $("#messages").append(thread.content);
         $("#messages").hidden = false;
         $("#welcome").hidden = true;
+        showChoices(thread.pending);
       }
       location.hash = "home";
       showRecent();
@@ -114,6 +115,7 @@ function resetChat() {
     activeThread = null;
   }
   historyRows = [];
+  showChoices();
   $("#messages").replaceChildren();
   $("#messages").hidden = true;
   $("#welcome").hidden = false;
@@ -580,6 +582,20 @@ function action(label, fn) {
 function nearBottom(log) {
   return log.scrollHeight - log.scrollTop - log.clientHeight < 48;
 }
+// The panel belongs to one conversation. Messages and progress stay in the log.
+function showChoices(pending) {
+  const previous = activeThread?.pending;
+  if (previous?.reopen) previous.reopen.hidden = false;
+  if (pending?.reopen) pending.reopen.hidden = true;
+  if (activeThread) activeThread.pending = pending;
+  const panel = $("#choicePanel");
+  panel.hidden = !pending;
+  $("#choiceTitle").textContent = pending?.title || "";
+  $("#choiceList").replaceChildren(...(pending?.buttons || []));
+  panel.scrollTop = 0;
+}
+$("#typeAnswer").onclick = () => $("#question").focus();
+
 function bubble(text, mine = false) {
   $("#welcome").hidden = true;
   const log = $("#messages");
@@ -611,10 +627,12 @@ function answer(card, text, b) {
   historyRows = [...historyRows, turn].slice(-8);
   b.textContent = card.message;
   household.record(card, text);
+  const buttons = [];
+  const pending = { buttons, owner: b };
   if (card.type === "receipt") {
     const expense = card.data.expense;
     const request = crypto.randomUUID();
-    b.append(action(expense ? "지출 확인 및 수정" : "영수증 등록", () => {
+    buttons.push(action(expense ? "지출 확인 및 수정" : "영수증 등록", () => {
       startReceipt();
       if (expense) {
         receiptId = request;
@@ -626,9 +644,9 @@ function answer(card, text, b) {
     }));
   }
   if (card.type === "confirmation" && card.data.changes?.length)
-    household.stockReview(card.data.changes, b);
+    buttons.push(household.stockReview(card.data.changes, b));
   for (const x of card.actions)
-    b.append(action(x.label, () => send(x.label, x.id)));
+    buttons.push(action(x.label, () => send(x.label, x.id)));
   for (const [i, s] of card.sources.entries()) {
     if (card.type !== "guide") {
       link(b, s.title || "출처", s.url);
@@ -641,10 +659,12 @@ function answer(card, text, b) {
     b.append(evidence);
   }
   const detail = el("div");
-  if (card.type === "recipe" && options.length) b.append(el("br"));
   for (const x of options)
-    b.append(
+    buttons.push(
       action(x.label, () => {
+        showChoices(pending.returnTo);
+        if (options.length === 1) pending.reopen.remove();
+        else pending.reopen.textContent = "다른 후보 보기";
         turn.selected = x.label;
         detail.replaceChildren(el("h3", x.label));
         const r = x.recipe;
@@ -681,7 +701,28 @@ function answer(card, text, b) {
         detail.scrollIntoView({ block: "nearest" });
       }),
     );
-  b.append(detail);
+  if (options.length) b.append(detail);
+  if (!buttons.length && card.state !== "needs_input") return;
+  pending.title = {
+    meal_selection: "요리 방식 선택",
+    recipe: single ? "레시피 보기" : "메뉴 선택",
+    confirmation: "재료 확인",
+    receipt: "입력 필요",
+  }[card.type] || (buttons.length ? "선택 필요" : "입력 필요");
+  if (options.length) {
+    const reopen = action(single ? "레시피 보기" : "선택지 다시 보기", () => {
+      if (busy) return;
+      const currentPanel = activeThread.pending;
+      pending.returnTo = currentPanel?.owner === $("#messages").lastElementChild
+        ? currentPanel : currentPanel?.returnTo;
+      showChoices(pending);
+      buttons[0].focus({ preventScroll: true });
+    });
+    reopen.className = "review-choices";
+    pending.reopen = reopen;
+    b.append(reopen);
+  }
+  showChoices(pending);
 }
 async function send(text, command, retry) {
   if (!text || busy) return;
@@ -699,6 +740,7 @@ async function send(text, command, retry) {
     threads.splice(threads.indexOf(activeThread), 1);
   }
   threads.unshift(activeThread);
+  showChoices();
   showRecent();
   if (!retry) {
     $("#question").value = "";
