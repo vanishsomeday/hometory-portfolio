@@ -8,7 +8,6 @@ struct ChatView: View {
   @State private var panel: FoodPanel?
   let settingsOpen: Bool
   @State private var recording = false
-  @State private var walk: ChatModel.Turn?
   let listen: Bool
   let startTyping: Bool
   @State private var started = false
@@ -34,7 +33,7 @@ struct ChatView: View {
       return turn.selected == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
     }
     let ids = Set(model.conversation.last?.reply.actions.map(\.id) ?? [])
-    return ids == ["cook", "delivery"] ? ChatChoice.meals : []
+    return ids == ["cook", "clear_fridge"] ? ChatChoice.meals : []
   }
 
   var body: some View {
@@ -47,7 +46,7 @@ struct ChatView: View {
                 VStack(spacing: 12) {
                   ToriPortrait()
                   Text("안녕하세요, 토리예요!").font(.title3.bold())
-                  Text("오늘 뭐 해 먹을지 같이 골라볼까요?").foregroundStyle(Color.noteInk)
+                  Text("취향이나 집에 있는 도구를 알려 주세요.").foregroundStyle(Color.noteInk)
                 }.frame(maxWidth: .infinity).padding(.vertical, 24)
               }
               ForEach(model.conversation) { turn in
@@ -100,14 +99,6 @@ struct ChatView: View {
                     Text("먼저 쓸 재료 · " + reasons.joined(separator: " · ")).font(.subheadline.bold())
                   }
                   if turn.reply.type == "guide" { IssueFollowup(model: model, turn: turn) }
-                }
-                if turn.reply.type == "walk" {
-                  if let summary = turn.walkSummary { Text(summary).font(.headline) }
-                  Button {
-                    walk = turn
-                  } label: {
-                    Label("실제 산책 경로 보기", systemImage: "figure.walk").houseAction()
-                  }
                 }
                 if let sources = turn.reply.sources, !sources.isEmpty {
                   GuideSources(sources: sources)
@@ -163,7 +154,6 @@ struct ChatView: View {
               if model.outgoing != nil { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: model.conversation.count) {
-              if let last = model.conversation.last, last.reply.type == "walk" { walk = last }
               if let last = model.conversation.last, last.reply.data?.recipe != nil {
                 proxy.scrollTo(last.id, anchor: .top)
               } else {
@@ -225,16 +215,6 @@ struct ChatView: View {
         if text.count > 400 { Text("400자 이하로 입력해 주세요.").font(.caption) }
       }
     }
-    .sheet(item: $walk) { turn in
-      NavigationStack {
-        WalkingView(
-          model: model, origin: turn.id == model.conversation.last?.id ? model.lastOrigin : "",
-          minutes: turn.walkMinutes ?? turn.reply.data?.minutes ?? 30
-        ) { summary, minutes, origin in
-          model.recordWalk(summary, minutes: minutes, origin: origin, id: turn.id)
-        }.toolbar { Button("닫기") { walk = nil } }
-      }.presentationDetents([.large])
-    }
     .sheet(item: $receiptTurn) { turn in
       FoodView(model: model, initial: .receipt, expense: turn.reply.data?.expense, request: turn.id)
     }
@@ -279,14 +259,14 @@ struct ChatView: View {
     case .receipt: panel = .receipt
     case .stock: panel = .stock
     case .taste: panel = .taste
-    case .meal: submit("식사 선택")
+    case .memory: submit("기억 보여줘")
     case .option(let id, let index, _, _):
       guard let turn = model.conversation.last, turn.id == id,
         turn.reply.options.indices.contains(index)
       else { return }
       model.select(index, for: id)
-    case .cook, .delivery:
-      model.send(choice.label, action: choice == .cook ? "cook" : "delivery")
+    case .cook, .clearFridge:
+      model.send(choice.label, action: choice == .cook ? "cook" : "clear_fridge")
     }
   }
 

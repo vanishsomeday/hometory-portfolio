@@ -107,19 +107,11 @@ def test_food_routes(monkeypatch):
             [dish, dish.model_copy(update={"title": "계란밥"})]
         ), {}
 
-    async def alternatives(message, mode):
-        calls.append(message)
-        return harness.ChoicePair(
-            question="골라 보세요",
-            first={"label": "두부 소면", "detail": "국수"},
-            second={"label": "비빔밥", "detail": "밥"},
-        ).as_card("delivery"), {}
-
-    monkeypatch.setattr(harness, "alternatives", alternatives)
-
     tools = []
 
     async def read(ctx, name):
+        if name == "get_chat_profile":
+            return {}
         tools.append(name)
         return snapshot
 
@@ -158,25 +150,23 @@ def test_food_routes(monkeypatch):
             ] == "두부"
             assert (await client.get("/receipts/" + str(uuid4()))).status_code == 404
             assert calls == ["scan"]
-            for action in ("cook", "delivery"):
-                r = await client.post(
-                    "/chat", json={"request_id": str(uuid4()), "action": action}
-                )
-                assert "두부 소면" in r.text
-                if action == "cook":
-                    assert "event: text_delta" not in r.text
-                    card = json.loads(
-                        r.text.split("event: component\ndata: ")[1].splitlines()[0]
-                    )
-                    suggestions = card["data"]["options"]
-                    assert [x["label"] for x in suggestions] == ["두부 소면", "계란밥"]
-                    assert suggestions[0]["recipe"]["minutes"] == 10
-                assert "고수" in calls[-1] and "22000" in calls[-1]
+            r = await client.post(
+                "/chat", json={"request_id": str(uuid4()), "action": "cook"}
+            )
+            assert "두부 소면" in r.text
+            assert "event: text_delta" not in r.text
+            card = json.loads(
+                r.text.split("event: component\ndata: ")[1].splitlines()[0]
+            )
+            suggestions = card["data"]["options"]
+            assert [x["label"] for x in suggestions] == ["두부 소면", "계란밥"]
+            assert suggestions[0]["recipe"]["minutes"] == 10
+            assert "고수" in calls[-1] and "22000" in calls[-1]
             r = await client.post(
                 "/chat", json={"request_id": str(uuid4()), "message": "재고"}
             )
-            assert "미조리" in r.text and len(calls) == 3
-            assert tools == ["get_inventory", "get_budget", "get_inventory"]
+            assert "미조리" in r.text and len(calls) == 2
+            assert tools == ["get_inventory", "get_inventory"]
             for text, tool, value in [
                 ("냉장고", "get_inventory", "미조리"),
                 ("이번 주 식비", "get_budget", "8,000원"),
@@ -186,7 +176,7 @@ def test_food_routes(monkeypatch):
                     headers={"X-Local-Only": "true"},
                     json={"request_id": str(uuid4()), "message": text},
                 )
-                assert value in r.text and tools[-1] == tool and len(calls) == 3
+                assert value in r.text and tools[-1] == tool and len(calls) == 2
 
     asyncio.run(run())
 

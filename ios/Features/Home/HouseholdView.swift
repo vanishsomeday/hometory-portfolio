@@ -14,7 +14,6 @@ struct HouseholdView: View {
   @State private var panel: FoodPanel?
   @State private var purchases: StockGroup?
   @State private var lot: FoodHome.Stock?
-  @State private var reminder: ChatModel.Reminder?
   @State private var draft = ""
   @State private var voice = false
   @State private var chat = false
@@ -216,9 +215,8 @@ struct HouseholdView: View {
           page = .stock
         }
       }
-      .sheet(item: $reminder) { r in ReminderEditor(item: r, model: model) }
       .sheet(isPresented: $notices) {
-        HouseNotices(stock: snapshot?.stock ?? [], reminders: model.reminders, remaining: remaining)
+        HouseNotices(stock: snapshot?.stock ?? [], remaining: remaining)
         { tab in
           notices = false
           page = tab
@@ -303,11 +301,7 @@ struct HouseholdView: View {
   private var intro: some View {
     Tutorial(
       ask: { text, mic in
-        if text.hasPrefix("월세") {
-          introduced = true
-          page = .calendar
-          reminder = .init(title: "월세 납부", category: "고정지출", date: Date())
-        } else if text == "냉장고 털기" {
+        if text == "냉장고 털기" {
           if model.send(text, action: "clear_fridge") { open() }
         } else {
           open(text, mic, keyboard: !mic)
@@ -342,33 +336,15 @@ struct HouseholdView: View {
     }.font(.title3).padding(.horizontal, 20).frame(height: 48)
   }
   private var plan: HomePlan {
-    let calendar = Calendar.current
-    let today = calendar.startOfDay(for: Date())
-    let reminders = model.reminders.filter { !$0.done }.map { item in
-      let days =
-        calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: item.date)).day
-        ?? 0
-      let fixed = item.category == "고정지출"
-      return HomePlan.Task(
-        id: item.id, kind: fixed ? .wallet : .calendar, title: item.title,
-        subtitle: fixed ? "살림지갑" : "생활정보",
-        due:
-          "\(calendar.component(.month,from:item.date))/\(calendar.component(.day,from:item.date))",
-        days: days)
-    }
     let foods = (snapshot?.stock ?? []).filter { $0.quantity > 0 }.map {
       HomePlan.Food(
         id: $0.id, name: $0.name, days: $0.days_left, estimated: $0.estimated == true,
         checkOnly: $0.expiry_type == "check")
     }
-    return HomePlan(foods: foods, reminders: reminders, remaining: remaining)
+    return HomePlan(foods: foods, remaining: remaining)
   }
   private func selectTask(_ task: HomePlan.Task) {
-    if task.isFood {
-      lot = snapshot?.stock.first { $0.id == task.id }
-    } else {
-      reminder = model.reminders.first { $0.id == task.id }
-    }
+    lot = snapshot?.stock.first { $0.id == task.id }
   }
   private var dashboard: some View {
     HomeDashboard(
@@ -490,36 +466,22 @@ struct HouseholdView: View {
     }
   }
   @ViewBuilder private var calendar: some View {
-    let deadlines = plan.tasks.filter(\.isFood)
-    if !deadlines.isEmpty {
-      TodayView(items: deadlines, title: "냉장노트 자동 일정", select: selectTask)
+    FoodCalendar(stock: snapshot?.stock ?? [], photos: photos, edit: { lot = $0 }) { question in
+      open(question, keyboard: true)
     }
-    Button {
-      addReminder()
-    } label: {
-      Text("일정 추가").houseAction()
-    }
-    Text("일정은 이 기기에 저장됩니다. 별도 알림은 발송되지 않아요.").font(.footnote).foregroundStyle(.secondary)
-    NavigationLink {
-      WalkingView(model: model)
-    } label: {
-      Label("시간별 산책 코스", systemImage: "figure.walk").houseAction(primary: false)
-    }
+    Divider()
+    Text("생활정보").font(.headline)
     NavigationLink {
       NearbyView()
     } label: {
       Label("우리 동네 상권", systemImage: "map").houseAction(primary: false)
     }
-    MoveChecklist(model: model, reminder: $reminder)
     NavigationLink {
       IssueDesk(model: model)
     } label: {
       Label("생활 문제 상담 · 사진과 모델명", systemImage: "wrench.and.screwdriver").houseAction(primary: false)
     }
-    Text("내 일정").font(.headline)
-    ReminderList(model: model, reminder: $reminder, limit: nil)
   }
-  private func addReminder() { reminder = .init(title: "", category: "루틴", date: Date()) }
 }
 
 private struct PurchaseList: View {

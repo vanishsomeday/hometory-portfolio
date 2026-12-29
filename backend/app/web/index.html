@@ -9,9 +9,9 @@
     <script src="/static/site.js" defer></script>
     <script src="/static/pantry.js" defer></script>
     <script src="/static/stock.js" defer></script>
+    <script src="/static/calendar.js" defer></script>
     <script src="/static/receipts.js" defer></script>
     <script src="/static/house.js" defer></script>
-    <script src="/static/walk.js" defer></script>
   </head>
   <body>
     <p id="boot" role="status">로그인 확인 중…</p>
@@ -48,8 +48,8 @@
       <section id="talk">
         <div id="welcome">
           <div>
-            <h2>오늘 뭐 해 먹을까요?</h2>
-            <p>냉장고에 뭐가 있나요? 제가 메뉴를 같이 골라 볼게요.</p>
+            <h2>무엇을 도와드릴까요?</h2>
+            <p>취향과 집에 있는 도구를 알려주면 다음 대화에도 참고해요.</p>
           </div>
           <img src="/static/Tori.png" alt="손을 흔드는 토리" />
         </div>
@@ -65,10 +65,7 @@
           /><button aria-label="보내기">↑</button>
         </form>
         <div id="suggest">
-          <button data-ask="냉장고 털기">냉장고 털기</button
-          ><button data-ask="배고파">오늘 뭐 먹지?</button
-          ><button data-ask="이번 주 식비 얼마 남았어?">남은 식비 확인</button
-          ><button id="journalOpen">토리로그</button
+          <button id="journalOpen">토리로그</button
           ><button id="reset" hidden>새 대화</button>
         </div>
       </section>
@@ -77,6 +74,7 @@
           <div class="heading">
             <h2>냉장노트</h2>
             <a href="#fridge">전체 보기 →</a>
+            <button id="clearFridge" hidden>냉장고 털기</button>
           </div>
           <input
             id="search"
@@ -100,39 +98,12 @@
           <div id="ledger"></div>
         </section>
       </div>
+      <section id="calendar" hidden aria-label="식재료 캘린더"></section>
       <section id="season" hidden>
         <h2>이달의 식재료</h2>
         <p>냉장노트에 없는 제철 재료를 찾아보세요.</p>
         <button id="monthly">제철 재료 조회</button>
         <div id="foods" aria-live="polite"></div>
-      </section>
-      <section id="walk" hidden>
-        <h2>동네 산책</h2>
-        <p>
-          출발지로 돌아오는 시간까지 포함합니다. 조회 시 장소명을 TMAP에
-          전달합니다.
-        </p>
-        <form id="route">
-          <label
-            >출발지<input
-              id="origin"
-              placeholder="예시 · 서울시청"
-              required
-              maxlength="100"
-          /></label>
-          <label
-            >왕복 시간(분)<input
-              type="number"
-              id="minutes"
-              min="5"
-              max="240"
-              value="30"
-              required
-          /></label>
-          <button>산책길 찾기</button>
-        </form>
-        <p id="walkStatus" role="status"></p>
-        <div id="trips" aria-live="polite"></div>
       </section>
     </main>
     <dialog aria-labelledby="signTitle">
@@ -296,12 +267,9 @@
         <img src="/static/DiaryChat.svg" alt="" />토리로그
       </button>
       <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
+      <a href="#calendar"><img src="/static/MenuCalendar.svg" alt="" />식재료 캘린더</a>
       <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
-      <button id="moveOpen">
-        <img src="/static/MenuCalendar.svg" alt="" />입주 체크리스트 · 생활 일정
-      </button>
       <a href="#season">제철 재료</a>
-      <a href="#walk">동네 산책</a>
       <button id="introOpen">
         <img src="/static/MenuSettings.svg" alt="" />처음 안내와 설정
       </button>

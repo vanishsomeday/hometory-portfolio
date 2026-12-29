@@ -12,7 +12,6 @@ struct IssueFollowup: View {
   @State private var photo: PhotosPickerItem?
   @State private var busy = false
   @State private var issue = ""
-  @State private var reminder: ChatModel.Reminder?
   var body: some View {
     DisclosureGroup("사진·제품 정보로 다시 물어보기", isExpanded: $expanded) {
       VStack(alignment: .leading, spacing: 12) {
@@ -39,11 +38,6 @@ struct IssueFollowup: View {
     }.onAppear { if standalone { expanded = true } }.onChange(of: photo) {
       Task { await inspect() }
     }
-    Button("생활달력에 할 일 추가") {
-      reminder = .init(
-        title: turn.question.contains("결로") || turn.reply.message.contains("환기")
-          ? "환기하기" : turn.question, category: "루틴", date: Date())
-    }.sheet(item: $reminder) { item in ReminderEditor(item: item, model: model) }
   }
   private func inspect() async {
     busy = true

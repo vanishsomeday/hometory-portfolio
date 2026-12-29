@@ -5,6 +5,7 @@ from typing import Any
 from mcp.server.fastmcp import Context, FastMCP
 from mcp.types import ToolAnnotations
 
+from . import profile_store
 from .external import lookup
 from .household import search_params, snapshot
 from .session import database
@@ -22,10 +23,18 @@ async def read(ctx: Context, function: str, params: dict):
         raise ValueError("authentication required")
     # Each call is bound to its own JWT. Both RPCs verify auth.uid and team membership.
     async with database(token) as client:
+        if function == "chat_profile":
+            return await profile_store.read(client)
         response = await client.post("/rest/v1/rpc/" + function, json=params)
         if not response.is_success:
             raise ValueError("read failed")
         return response.json()
+
+
+@server.tool(annotations=READ_ONLY)
+async def get_chat_profile(ctx: Context) -> dict[str, Any]:
+    """Read bounded household facts for this authenticated account only."""
+    return await read(ctx, "chat_profile", {})
 
 
 @server.tool(annotations=READ_ONLY)
@@ -37,7 +46,7 @@ async def get_inventory(ctx: Context) -> dict[str, Any]:
 
 @server.tool(annotations=READ_ONLY)
 async def get_budget(ctx: Context) -> dict[str, Any]:
-    """Read weekly food spending and delivery preferences without purchase details."""
+    """Read weekly food spending without purchase details."""
     data = await read(ctx, "food_home", {})
     return snapshot(data, False)
 
@@ -75,15 +84,6 @@ async def get_monthly_foods(params: dict) -> dict[str, Any]:
 )
 async def find_recipes(params: dict) -> dict[str, Any]:
     return await lookup("FOODSAFETY", params)
-
-
-@server.tool(
-    annotations=ToolAnnotations(
-        readOnlyHint=True, destructiveHint=False, openWorldHint=True
-    )
-)
-async def get_walk_routes(params: dict) -> dict[str, Any]:
-    return await lookup("TMAP", params)
 
 
 if __name__ == "__main__":

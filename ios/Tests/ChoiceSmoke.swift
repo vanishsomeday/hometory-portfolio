@@ -49,13 +49,6 @@ struct ChoiceSmoke {
     precondition(paired.options[1].detail == "타일 닦기")
     let entry = ConversationEntry(question: "청소", reply: paired, index: 1)
     precondition(entry.selected == "욕실 · 타일 닦기" && entry.choices == ["주방", "욕실"])
-    let walk =
-      #"{"version":1,"type":"walk","state":"needs_input","message":"경로","actions":[],"data":{"origin":"비공개","minutes":45}}"#
-    let route = try JSONDecoder().decode(Card.self, from: Data(walk.utf8))
-    let previous = ConversationEntry(question: "비공개", reply: route, index: nil)
-    let encoded = try JSONEncoder().encode(previous)
-    precondition(
-      previous.minutes == 45 && !String(decoding: encoded, as: UTF8.self).contains("비공개"))
     let follow = ConversationEntry(
       question: "청소", reply: paired, index: 0, reference: "두 번째는 어떻게 해?")
     precondition(follow.answer.contains("타일 닦기") && follow.selected?.contains("싱크대") == true)
@@ -73,7 +66,8 @@ struct ChoiceSmoke {
       of: "www.foodsafetykorea.go.kr", with: "unverified.invalid")
     let unknown = try JSONDecoder().decode(Card.self, from: Data(bad.utf8))
     precondition(unknown.sources?.first?.link == nil)
-    precondition(ChatChoice.meals.count == 2 && ChatChoice.home.count == 4)
+    precondition(ChatChoice.home.map(\.label) == ["내 살림", "내 취향", "대화 기억", "영수증"])
+    precondition(ChatChoice.meals.map(\.label) == ["집에서 요리", "냉장고 털기"] && ChatChoice.home.count == 4)
     for size in [
       CGSize(width: 320, height: 450), CGSize(width: 393, height: 700),
       CGSize(width: 430, height: 760), CGSize(width: 740, height: 275),

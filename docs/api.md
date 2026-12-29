@@ -16,13 +16,13 @@
 
 ## 이벤트
 
-SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 식사 선택 버튼은 cook, delivery다. 냉장노트의 clear_fridge는 기한을 고려해 보유 재료를 조회하고 추천한다. /food의 stock은 revision, purchased_at, opened_at, expiry_date와 날짜 계산이 가능한 경우 check_date, estimated, days_left를 포함한다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 자유 대화에서 GPT가 meal_selection을 고르면 계정 데이터 조회 없이 cook과 delivery를 제시한다. cook과 delivery는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
+SSE는 progress, 선택적 plan(작업명과 model/button 구분), 선택적 tool(성공한 계정·제철 조회명), 선택적 text_delta, component, completed 순이다. 실패 시 error로 안내한다. 클라이언트는 텍스트를 이어 붙이고 최종 component로 대체한다. 식사 선택 버튼은 cook, clear_fridge다. 냉장노트의 clear_fridge는 기한을 고려해 보유 재료를 조회하고 추천한다. /food의 stock은 revision, purchased_at, opened_at, expiry_date와 날짜 계산이 가능한 경우 check_date, estimated, days_left를 포함한다. 식사 선택 단축 명령에는 이번 주 식비를 표시한다. 명확한 메뉴 요청은 cook으로 진행한다. ‘배고파’처럼 모호한 경우 meal_selection에서 cook과 clear_fridge를 제시한다. cook과 clear_fridge는 후보가 포함된 카드를 반환한다. X-Local-Only가 true이면 모델이 필요한 요청은 호출 전 409로 종료한다.
 
 모델 작업에는 호출 전 예약한 요청 ID를 사용한다. 동일 요청의 재전송은 이미 저장된 응답을 반환하고 요청 내용이 바뀌면 409를 반환한다. 서버가 종료되면 running이 남을 수 있어 자동 재호출하지 않는다. 작업 결과는 개인 데이터이며 원문 질문 대신 해시를 보관한다. 응답 보존 기간은 추가 결정이 필요하다.
 
 ## 비용과 권한
 
-강사 제공 OpenAI 연결만 사용한다. 시연·개발 두 테스트 계정에는 앱 자체 일일 호출 횟수 제한이 없다. 그 외 계정은 서울 시간 기준 사진과 채팅 합산 하루 10회다. 질문 400자, 의도와 직접 답변을 함께 생성하는 Decision 출력 700토큰, 근거 설명과 첫 배달 제안 출력 300토큰, 요리 추천 출력 최대 1,500토큰, 배달 조건 검토·시간 계획 출력 700토큰, 사진 출력 2,400토큰, 자동 재시도 0회다. 제공사 할당량과 속도 제한은 그대로 적용되며, 테스트 계정의 일일 사용량과 비용에 앱 자체 상한은 없다. 모델과 키는 Render 환경변수로 관리한다. 호출 기록은 참고용이며 청구의 근거는 제공사 사용량이다. Gemini로 자동 전환하지 않는다.
+강사 제공 OpenAI 연결만 사용한다. 시연·개발 두 테스트 계정에는 앱 자체 일일 호출 횟수 제한이 없다. 그 외 계정은 서울 시간 기준 사진과 채팅 합산 하루 10회다. 질문 400자, 의도와 직접 답변을 함께 생성하는 Decision 출력 700토큰, 근거 설명 출력 300토큰, 요리 추천 출력 최대 1,500토큰, 시간 계획 출력 700토큰, 사진 출력 2,400토큰, 자동 재시도 0회다. 제공사 할당량과 속도 제한은 그대로 적용되며, 테스트 계정의 일일 사용량과 비용에 앱 자체 상한은 없다. 모델과 키는 Render 환경변수로 관리한다. 호출 기록은 참고용이며 청구의 근거는 제공사 사용량이다. Gemini로 자동 전환하지 않는다.
 
 Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 자신이 소유한 데이터를 조회하고 본인의 채팅 작업 및 사용량만 제한적으로 입력한다. 거래·재고 저장은 팀 권한과 로그인 계정을 확인하는 트랜잭션 RPC로만 수행한다. 마이그레이션은 supabase/migrations에 시간순으로 보관한다. 이미 적용한 파일을 다시 실행하지 않는다.
 
@@ -31,7 +31,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 | 요청 | 동작 |
 |---|---|
 | GET /food | 본인 재고 최대 300건, 최근 지출 30건, 서울 월요일 기준 주간 식비, 취향, 최근 7일 미확정 분석 ID |
-| POST /food/preferences | likes, avoid, tools와 weekly를 교체한다. 빈 객체로 기억을 지운다. |
+| POST /food/preferences | likes, avoid, tools와 weekly를 교체한다. 빈 객체로 수동 식사 설정만 지운다. |
 | POST /food/stock | lot, revision, request_id, expected, quantity, unit, purchased_at, opened_at, expiry_date를 받아 남은 수량과 날짜를 교정한다. 성공한 request_id가 다음 revision이다. 날짜 생략은 해당 날짜를 지운다. 충돌 시 409를 반환한다. |
 | POST /food/use | lot, amount, request_id로 사용량을 기록한다. 잔량을 초과할 수 없다. |
 | POST /receipts | request_id와 base64 jpeg(최대 280만 자)를 받아 분석 작업을 예약한다. |
@@ -43,9 +43,9 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 ## 질문별 선택 카드
 
-요리와 배달 추천은 완성된 component를 보낸다. 일반 답변에 비교 선택지가 붙으면 안내 문장은 먼저 표시될 수 있고 선택지는 최종 component에서만 읽는다. data.options는 서로 다른 label을 가진 2개 또는 4개의 항목이다. 요리는 각 항목의 recipe에 title, minutes, available, extra, steps(2~8단계)를 넣는다. 이전 앱을 위해 prepare, cook, finish도 함께 보낸다. 메뉴명에는 제품 형태를 생략하고 재료에 필요한 분량을 적는다. 배달과 일반 비교의 항목에는 detail을 담는다. 탭은 해당 대화의 항목을 화면에 표시하기만 한다. 이전 단일 data.recipe도 읽을 수 있다.
+요리 추천은 완성된 component를 보낸다. 일반 답변에 비교 선택지가 붙으면 안내 문장은 먼저 표시될 수 있고 선택지는 최종 component에서만 읽는다. data.options는 서로 다른 label을 가진 2개 또는 4개의 항목이다. 요리는 각 항목의 recipe에 title, minutes, available, extra, steps(2~8단계)를 넣는다. 이전 앱을 위해 prepare, cook, finish도 함께 보낸다. 메뉴명에는 제품 형태를 생략하고 재료에 필요한 분량을 적는다. 일반 비교의 항목에는 detail을 담는다. 탭은 해당 대화의 항목을 화면에 표시하기만 한다. 이전 단일 data.recipe도 읽을 수 있다.
 
-직전 카드가 식사 추천이고 후속 요청도 식사 추천이면 방식 전환 시 GPT가 제시한 변경 근거가 현재 발화에 있는지 검사한다. 요리에는 get_inventory, 배달에는 get_budget을 사용한다. 요청마다 한 번 결정한 조회 범위와 대화 상태를 사용한다. 배달 후속 요청에서는 모델이 분류한 종류와 조건별 충족 여부를 검사하고 다른 후보 요청 시 앞선 메뉴를 제외한다. 적합한 후보가 2개 미만이면 조건 조정을 요청한다. data.constraints는 이전 조건을 전달하는 선택 필드로 history에도 같은 이름으로 최대 8개, 항목당 60자까지 보낸다. 조건과 선택 기록은 참고용이며 실제 주문을 실행하지 않는다. 일반 상담은 선택지가 필요하면 비교 카드, 그 외에는 텍스트를 반환한다.
+요리 추천은 get_inventory로 재고와 취향을 조회한다. data.constraints는 이전 조건을 전달하는 선택 필드로 history에도 같은 이름으로 최대 8개, 항목당 60자까지 보낸다. 조건과 선택 기록은 참고용이며 실제 주문을 실행하지 않는다. 일반 상담은 선택지가 필요하면 비교 카드, 그 외에는 텍스트를 반환한다.
 
 ## 근거와 도구
 
@@ -55,7 +55,7 @@ POST /chat은 생활 안내에 type=guide를 사용한다. sources는 단일 주
 
 sources의 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. excerpt는 기관 문서의 한국어 요약이다. 생성 작업은 답변과 출처를 같은 작업 결과에 보관한다. 간단한 자료 조회는 GPT가 주제를 고른 뒤 추가 생성 없이 근거를 표시한다. 근거가 부족하면 needs_input으로 추가 정보를 요청한다.
 
-서버가 get_inventory, get_budget, search_guides와 아래 외부 조회 도구 네 개를 stdio로 호출한다. 사용자 인증 후 공통 지식의 태그와 주제 가중치에 한해 최대 128개 검색 결과를 5분간 재사용한다. 요청 원문과 개인 데이터는 검색 캐시에 넣지 않는다. 일반 조회의 도구 연결 오류는 503을 반환한다. 채팅 스트림 시작 후 도구 오류는 error 이벤트로 반환한다. 거래, 사용량 차감, 취향 저장은 기존 경로를 유지한다.
+서버가 get_inventory, get_budget, search_guides와 아래 외부 조회 도구 세 개를 stdio로 호출한다. 사용자 인증 후 공통 지식의 태그와 주제 가중치에 한해 최대 128개 검색 결과를 5분간 재사용한다. 요청 원문과 개인 데이터는 검색 캐시에 넣지 않는다. 일반 조회의 도구 연결 오류는 503을 반환한다. 채팅 스트림 시작 후 도구 오류는 error 이벤트로 반환한다. 거래, 사용량 차감, 취향 저장은 기존 경로를 유지한다.
 
 ## 외부 조회 계약
 
@@ -63,15 +63,12 @@ sources의 각 항목은 chunk_id, publisher, title, url, excerpt를 담는다. 
 
 - GET /external/month → get_monthly_foods. 농사로 월별 공개 목록에서 재료명을 중복 제거하고 첫 후보의 이름과 월을 공공데이터포털 allbaroFoodMonth/foodList에 보내 일치 여부를 확인한다. 나머지 후보의 출처는 농사로 목록이다. confirmed는 직접 검증된 항목만 담는다. 포털 확인이 실패한 경우 snapshot과 농사로 목록 기준일 as_of를 반환한다. 월별 공개 목록만 프로세스 메모리에 보관하고 계정의 최신 재고와 이름이 일치하는 항목을 응답에서 제외한다.
 - POST /external/price → get_retail_prices. day(YYYY-MM-DD), region(조사 도시), name, 선택값 category(100~600 부류 코드)·variety·grade, grams(총중량), amount(할인 후 총액)를 받는다. 공공데이터포털 periodRetail/price에 도시, 구매일과 이전 7일의 날짜 조건을 전달한다. 분류는 지정한 경우에만 요청한다. 품종·등급을 생략하면 해당 품목의 조합별로 variety와 grade가 붙은 후보를 돌려준다. 서로 다른 등급의 가격을 섞지 않는다. 페이지당 1,000건으로 전체 응답을 확인한다. 공개 조회 결과는 한국 날짜가 바뀌면 재사용하지 않는다. 동일 조건의 g·kg 상품에 대해 기관이 제공한 kg 환산가를 시장별로 모아 중앙값 reference, 결제 단가 paid, 총액 차액 difference, 차이율 percent, 실제 기준일 day를 반환한다.
-- POST /external/walk → get_walk_routes. minutes(5~240)와 origin(장소명) 또는 lat, lon을 받는다. 장소명 검색 시 첫 결과를 출발점으로 표시한다. 장소 검색은 최대 1회다. 자동 추천은 북쪽부터 시계 방향으로 45도씩 나눈 heading(0~7, 기본 무작위)에서 시작한다. 2방향을 시도하고 필요하면 1회 보정해 보행자 경로를 최대 6회 요청한다. waypoint는 직접 선택한 반환점 {lat, lon}이며 왕복 두 번만 조회한다. 직접 선택한 경우 시간 범위 밖이어도 예상 시간을 반환한다. outLines와 backLines는 각 방향에서 받은 도로별 [경도, 위도] 배열의 목록이다. 도로 사이를 직선으로 연결하지 않는다. 출발지와 경로는 캐시하지 않는다.
 - POST /chat에 request_id, action=cook, seasonal_ingredient를 보내면 대화 이력 없이 재료별 요리를 추천한다. 재료명은 농사로 월별 목록에 있는 값만 허용한다. 서버는 식사 방식 선택 및 의도 분류를 건너뛰며 최신 재고와 취향을 조회한다.
 - find_recipes는 제철 재료 선택 시 해당 재료명으로, 일반 요리 대화에서 모델이 자료를 요청하면 대표 재고명으로 COOKRCP01을 조회한다. 최대 세 건의 메뉴명, 재료, 조리 방식을 참고 정보로 제공하며 레시피를 저장하지 않는다. 키가 없거나 조회가 실패하면 기존 AI 추천을 유지한다.
 
-## 대화 맥락과 산책
+## 대화 맥락
 
-POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 문답을 보내며 각 항목은 question, answer, kind, choices(최대 4개), selected(선택한 내용), minutes(산책 목표 시간)를 담는다. 이전 기록은 참고 자료로만 사용한다. 새 대화는 history를 생략한다.
-
-GPT가 산책 요청과 시간 변경을 파악하면 walk 카드를 반환한다. 자유 입력에 직접 쓴 주소는 해당 요청에서 OpenAI로 전송된다. 작업 결과에는 출발지 필드를 비워 저장한다. data.origin과 data.minutes를 확인한 뒤 별도로 POST /external/walk를 호출한다. 각 결과에는 outbound, inbound 길 안내 배열과 outMeters, backMeters 구간 거리가 포함된다. seconds는 양방향 소요 시간의 합이고 minutes는 분 단위 올림이다. 자동 추천은 요청 시간의 80~100%만 반환한다. turnLat와 turnLon은 반환점이며 지도 링크를 열면 Apple 지도에 전달된다. 장소명 검색 최대 1회와 보행자 경로 최대 6회를 사용한다. 산책 출발지와 좌표는 대화 이력으로 모델에 전달하지 않는다.
+POST /chat의 history는 선택 사항이다. 오래된 순으로 최대 8개 문답을 보내며 각 항목은 question, answer, kind, choices(최대 4개), selected(선택한 내용)를 담는다. 이전 기록은 참고 자료로만 사용한다. 새 대화는 history를 생략한다.
 
 ## 읽기 전용 질문 및 복구
 
@@ -114,4 +111,14 @@ GET / 및 /static/ 아래 전용 자산은 공개한다. GET /web/home은 앱과
 
 ### 가계·생활 질문
 
-인증된 /chat에서 영수증과 지출 초안은 receipt, 기기 일정 요청은 checklist로 반환한다. data.expense가 있으면 day, name, amount, food로 초안을 만들고 stock=false로 시작한다. 저장은 확인 후 기존 /receipts/confirm만 사용한다. data.lookup은 week 또는 bedding이며 주간 구간은 한국 시간 start와 end를 포함한다. 기기 일정 내용은 모델에 보낼 필요가 없다. 생활 안내·지출 합계 등 서버에서 계산한 결과는 component로 전달한다.
+인증된 /chat에서 영수증과 지출 초안은 receipt, 주간 식재료 기한 조회는 checklist로 반환한다. data.expense가 있으면 day, name, amount, food로 초안을 만들고 stock=false로 시작한다. 저장은 확인 후 기존 /receipts/confirm만 사용한다. data.lookup은 week이며 주간 구간은 한국 시간 start와 end를 포함한다. 개인 일정은 조회하지 않는다. 생활 안내·지출 합계 등 서버에서 계산한 결과는 component로 전달한다.
+
+
+## 계정별 대화 기억
+
+`POST /chat`의 요청 형식은 그대로다. 모델 작업을 예약한 뒤 인증된 읽기 전용 MCP 도구 `get_chat_profile`로 현재 조건을 읽는다. MCP 시작 중에는 같은 RPC와 필드 검사를 사용한다. 프로필은 다른 계정과 공유하거나 외부 시세·레시피 검색에 보내지 않는다.
+
+- LLM의 Decision이 현재 발화에서 facts(name, state, quote)를 함께 제안한다. API는 대상과 상태의 허용 목록, 원문 구절, 일시적 조건과 부정 표현을 검토한다. 한 번에 4개, 계정당 24개까지다. 기억 추출용 모델 호출을 추가하지 않는다.
+- 전용 RPC 적용 후 기존 memories 테이블에서 household/chat_v1만 갱신한다. 이관 전에는 함수 미등록(PGRST202)에 한해 meal_v1 내부 _chat_v1을 이용한다. 동일 프로세스에서 계정별 저장을 직렬화하며 수동 취향과 식사 API 응답에서 기억 필드를 분리한다. 권한 오류나 장애에 대해서는 대체 쓰기를 하지 않는다. 로그인 계정은 JWT로 결정하며 RPC replace_chat_profile은 동시 변경 시 덮어쓰지 않는다. 저장 결과는 최종 component에서 확인한다. 일반 대화는 text_delta를 계속 사용한다.
+- 요리는 재고와 수동 취향에 조리 관련 기억을 더한다. 생활 안내 생성은 검색한 근거와 집 조건을 구분하며 인용을 검증한다. 모델에 보내는 정보는 원래 질문과 최근 대화 외에 해당 경로의 프로필을 포함한다.
+- ‘기억 보여줘’와 ‘오븐 기억 지워줘’, ‘기억 전부 지워줘’는 모델 없이 처리한다. 삭제 요청은 재전송 방지를 위해 채팅 작업으로 예약한다. 대화 기억 삭제가 기존 작업 결과나 토리로그까지 지우지는 않는다.

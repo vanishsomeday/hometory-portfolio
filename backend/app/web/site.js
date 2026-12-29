@@ -9,8 +9,8 @@ const views = {
   home: ["오늘의 살림", "M3 11 12 3 21 11V21H15V14H9V21H3Z"],
   fridge: ["냉장노트", "M5 3H19V21H5ZM5 10H19M9 6V7M9 13V16"],
   money: ["살림지갑", "M20 7H4V4L17 2V7M4 7V21H20V7M20 12H15V16H20"],
+  calendar: ["식재료 캘린더", "M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7"],
   season: ["제철 재료", "M5 19C1 8 9 6 21 3C20 15 17 22 5 19ZM3 21L15 10"],
-  walk: ["동네 산책", "M3 5L9 3 15 6 21 4V19L15 21 9 18 3 20ZM9 3V18M15 6V21"],
 };
 for (const [key, [label, path]] of Object.entries(views)) {
   const a = el("a");
@@ -19,7 +19,7 @@ for (const [key, [label, path]] of Object.entries(views)) {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
     path +
     '"/></svg>';
-  a.append(key === "home" ? "홈" : label);
+  a.append(key === "home" ? "홈" : key === "calendar" ? "캘린더" : label);
   $("nav").append(a);
 }
 const sample = {
@@ -92,12 +92,12 @@ function changeAccount(session) {
   refreshing = null;
   busy = false;
   resetChat();
+  foodCalendar.reset();
   $("#ask button").disabled = false;
   $("#reset").disabled = false;
   $("#search").oninput = null;
   for (const id of [
     "#alert",
-    "#trips",
     "#foods",
     "#ledger",
     "#items",
@@ -106,8 +106,6 @@ function changeAccount(session) {
   ])
     $(id).replaceChildren();
   $("#search").value = "";
-  $("#origin").value = "";
-  $("#minutes").value = 30;
   $("#bar").hidden = true;
   $("#mode").textContent = auth ? "계정 연결됨" : "예시 데이터";
   $("#account").textContent = auth ? "로그아웃" : "로그인";
@@ -309,7 +307,7 @@ async function fillPhotos(rows) {
         entry.querySelector(".placeholder")?.replaceWith(image);
         const credit = el("small");
         link(credit, "사진 · " + photo.credit, photo.source);
-        entry.querySelector("div").append(credit);
+        entry.querySelector("div")?.append(credit);
       };
       image.src = photo.url;
     }
@@ -377,16 +375,20 @@ async function render() {
   $(".columns").classList.toggle("full", !home);
   $("#stock").hidden = !home && current !== "fridge";
   $("#wallet").hidden = !home && current !== "money";
+  $("#calendar").hidden = current !== "calendar";
   $("#season").hidden = current !== "season";
-  $("#walk").hidden = current !== "walk";
   for (const a of document.querySelectorAll(".heading a")) a.hidden = !home;
+  $("#clearFridge").hidden = current !== "fridge";
   $("#search").hidden = home;
   if (home) $("#search").value = "";
   $("#alert").textContent = "";
-  if (!home && !["fridge", "money"].includes(current)) return;
+  if (!home && !["fridge", "money", "calendar"].includes(current)) return;
   try {
     const data = auth ? await api("/web/home?short=" + home) : sample;
-    if (data && id === version) show(data);
+    if (data && id === version) {
+      if (current === "calendar") foodCalendar.draw(data.stock);
+      else show(data);
+    }
   } catch (e) {
     if (id === version) $("#alert").textContent = e.message;
   }
@@ -424,15 +426,12 @@ function link(parent, label, url) {
 }
 function answer(card, text, b) {
   const options = card.data.options || [];
-  if (card.type === "checklist")
-    card.message = household.schedule(card);
   const turn = {
     question: text,
     answer: card.message.slice(0, 700),
     kind: card.type,
     choices: options.map((x) => x.label),
     constraints: card.data.constraints || [],
-    minutes: card.data.minutes ?? null,
   };
   historyRows = [...historyRows, turn].slice(-8);
   b.textContent = card.message;
@@ -455,15 +454,6 @@ function answer(card, text, b) {
     household.stockReview(card.data.changes, b);
   for (const x of card.actions)
     b.append(action(x.label, () => send(x.label, x.id)));
-  if (card.type === "walk")
-    b.append(
-      action("출발지와 시간 확인", () => {
-        walks.clear();
-        $("#origin").value = card.data.origin;
-        $("#minutes").value = card.data.minutes;
-        location.hash = "walk";
-      }),
-    );
   for (const [i, s] of card.sources.entries()) {
     if (card.type !== "guide") {
       link(b, s.title || "출처", s.url);
@@ -577,12 +567,11 @@ $("#ask").onsubmit = (e) => {
   send(text, text === "냉장고 털기" ? "clear_fridge" : null);
 };
 $("#reset").onclick = resetChat;
-for (const b of document.querySelectorAll("[data-ask]"))
-  b.onclick = () =>
-    send(
-      b.dataset.ask,
-      b.dataset.ask === "냉장고 털기" ? "clear_fridge" : null,
-    );
+$("#clearFridge").onclick = () => {
+  if (!requireUser() || busy) return;
+  location.hash = "home";
+  send("냉장고 털기", "clear_fridge");
+};
 $("#monthly").onclick = async (e) => {
   if (!requireUser()) return;
   const btn = e.currentTarget;

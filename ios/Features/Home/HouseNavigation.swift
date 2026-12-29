@@ -3,7 +3,6 @@ import UserNotifications
 
 struct HouseNotices: View {
   let stock: [FoodHome.Stock]
-  let reminders: [ChatModel.Reminder]
   let remaining: Int?
   let select: (HousePage) -> Void
   @Environment(\.dismiss) private var dismiss
@@ -14,17 +13,11 @@ struct HouseNotices: View {
     let tab: HousePage
   }
   private var entries: [Entry] {
-    var rows = stock.filter { ($0.days_left ?? 4) <= 3 }
+    var rows = stock.filter { $0.quantity > 0 && ($0.days_left ?? 4) <= 3 }
       .sorted { ($0.days_left ?? 4) < ($1.days_left ?? 4) }
       .map {
         Entry(category: "냉장고", title: $0.name, detail: $0.dateHint ?? "보관 상태 확인", tab: .stock)
       }
-    for item in reminders.filter({ !$0.done }).sorted(by: { $0.date < $1.date }) {
-      rows.append(
-        Entry(
-          category: "생활", title: item.title,
-          detail: item.date.formatted(date: .abbreviated, time: .omitted), tab: .calendar))
-    }
     if let remaining {
       rows.append(
         Entry(
@@ -39,7 +32,7 @@ struct HouseNotices: View {
           NavigationLink("재료별 알림 설정") { StockAlerts(items: stock) }
           Text("토리가 챙겨온 소식").font(.title3.bold()).foregroundStyle(Color.inkOrange)
           HStack {
-            ForEach(["전체", "냉장고", "생활", "지출"], id: \.self) { name in
+            ForEach(["전체", "냉장고", "지출"], id: \.self) { name in
               Button {
                 filter = name
               } label: {

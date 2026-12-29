@@ -9,13 +9,11 @@ final class ChatModel: ObservableObject {
     let reply: Card
     var selected: Int?
     var result: String?
-    var walkSummary: String?
-    var walkMinutes: Int?
     var topic: String?
     var category: String { topic ?? ChatModel.topic(question, reply.type) }
     func context(reference: String?) -> ConversationEntry {
       ConversationEntry(
-        question: question, reply: reply, index: selected, walk: walkSummary, minutes: walkMinutes,
+        question: question, reply: reply, index: selected,
         reference: reference)
     }
   }
@@ -23,11 +21,9 @@ final class ChatModel: ObservableObject {
     -> String
   {
     switch kind {
-    case "recipe", "meal_selection", "delivery": return "식사"
-    case "inventory", "confirmation": return "냉장고"
+    case "recipe", "meal_selection": return "식사"
+    case "inventory", "confirmation", "checklist": return "냉장고"
     case "budget", "receipt": return "지출"
-    case "checklist": return "생활"
-    case "walk": return "생활"
     default: break
     }
     let q = question.filter { !$0.isWhitespace }
@@ -39,11 +35,11 @@ final class ChatModel: ObservableObject {
       (
         "식사",
         [
-          "냉장고털기", "레시피", "메뉴", "뭐먹", "뭐해먹", "배달", "식사", "요리", "조리법", "아침", "점심", "저녁", "만들까", "맛집",
+          "냉장고털기", "레시피", "메뉴", "뭐먹", "뭐해먹", "식사", "요리", "조리법", "아침", "점심", "저녁", "만들까", "맛집",
           "배고",
         ]
       ),
-      ("생활", ["산책", "청소", "세탁", "환기", "누수", "일정", "입주", "분리배출", "정리", "곰팡이"]),
+      ("생활", ["청소", "세탁", "환기", "누수", "일정", "입주", "분리배출", "정리", "곰팡이"]),
       (
         "냉장고",
         ["냉장", "냉동", "재고", "재료", "소비기한", "유통기한", "보관", "남았", "샀어", "추가해", "계란", "달걀", "우유", "두부"]
@@ -72,7 +68,6 @@ final class ChatModel: ObservableObject {
     guard !busy, pending == nil else { return }
     outgoing = nil
     firstTurn = turns.count
-    lastOrigin = ""
     conversationID = UUID()
     issue = nil
     persistJournal()
@@ -81,13 +76,6 @@ final class ChatModel: ObservableObject {
     guard !busy, let last = turns.last, last.id == id else { return }
     turns[turns.count - 1].selected = index
     persistJournal(changed: turns.count - 1)
-  }
-  func recordWalk(_ summary: String, minutes: Int, origin: String, id: UUID) {
-    guard let index = turns.firstIndex(where: { $0.id == id }) else { return }
-    if turns.last?.id == id { lastOrigin = origin }
-    turns[index].walkSummary = summary
-    turns[index].walkMinutes = minutes
-    persistJournal(changed: index)
   }
   @Published private(set) var signedIn = false
   @Published private(set) var busy = false
@@ -101,12 +89,13 @@ final class ChatModel: ObservableObject {
     var category: String
     var date: Date
     var done = false
-    var recurrence: Recurrence?
+    var recurrence: String?
     var anchorDay: Int?
     var completedAt: Date?
     var moveTemplate: String?
   }
-  @Published var reminders: [Reminder] = []
+  // Preserve legacy schedule data when saving the local journal.
+  private var reminders: [Reminder] = []
   @Published private(set) var introComplete = false
   func setIntroComplete(_ value: Bool) {
     introComplete = value
@@ -154,7 +143,6 @@ final class ChatModel: ObservableObject {
   func deleteHistory(_ ids: Set<UUID>) throws {
     guard canDeleteHistory, let journal else { throw APIError.invalid }
     let updated = try journal.deleting(ids, from: turns, reminders: reminders, firstTurn: firstTurn)
-    if let last = turns.last, ids.contains(last.id) { lastOrigin = "" }
     firstTurn = updated.firstTurn ?? 0
     #if os(iOS)
       for id in ids { reviewDrafts.removeValue(forKey: id)?.estimate?.cancel() }
@@ -167,9 +155,8 @@ final class ChatModel: ObservableObject {
     guard let journal else { return }
     do {
       try journal.save(turns, reminders: reminders, firstTurn: firstTurn, changed: changed)
-    } catch { issue = "이 기기에 토리로그와 달력을 저장할 수 없어요." }
+    } catch { issue = "이 기기에 토리로그를 저장할 수 없어요." }
   }
-  private(set) var lastOrigin = ""
   static weak var activeHousehold: ChatModel?
   private var active: UserSession?
   private var expires = Date.distantPast
@@ -236,7 +223,6 @@ final class ChatModel: ObservableObject {
     Self.activeHousehold = nil
     outgoing = nil
     partial = ""
-    lastOrigin = ""
     nameKey = nil
     introComplete = false
     displayName = ""
@@ -417,7 +403,7 @@ final class ChatModel: ObservableObject {
       let access = try await token()
       pending = id
       UserDefaults.standard.set(id.uuidString, forKey: pendingKey)
-      let history = conversation.suffix(8).map {
+      let history = conversation.suffix(8).filter { !["walk", "delivery"].contains($0.reply.type) }.map {
         $0.context(reference: $0.id == conversation.last?.id ? text : nil)
       }
       let card = try await api.stream(body, token: access, history: history) { chunk in
@@ -438,48 +424,11 @@ final class ChatModel: ObservableObject {
     } catch { issue = "연결이 끊겼어요. 다시 보내기 전에 처리 결과를 확인해 주세요." }
   }
 
-  private func withSchedule(_ card: Card) -> Card {
-    guard card.type == "checklist", let info = card.data else { return card }
-    let day = ReceiptLine.day
-    var message = card.message
-    if info.lookup == "week", let start = info.start, let end = info.end {
-      let items = reminders.filter { !$0.done && (start...end).contains(day.string(from: $0.date)) }
-        .sorted { $0.date < $1.date }
-      let lines = items.prefix(12).map { "\(day.string(from: $0.date).suffix(5)) · \($0.title)" }
-      message += lines.isEmpty ? "\n이번 주 미완료 일정은 없어요." : "\n아직 남은 일정\n" + lines.joined(separator: "\n")
-      if items.count > 12 { message += "\n외 \(items.count - 12)건" }
-    } else if info.lookup == "bedding" {
-      if let last = reminders.filter({ ($0.title.contains("이불") || $0.title.contains("침구")) && ($0.title.contains("빨") || $0.title.contains("세탁")) }).compactMap(\.completedAt).max() {
-        message = "마지막으로 이불 세탁을 완료한 날은 \(day.string(from: last))이에요."
-      }
-      if let next = reminders.filter({ !$0.done && ($0.title.contains("이불") || $0.title.contains("침구")) && ($0.title.contains("빨") || $0.title.contains("세탁")) }).map(\.date).min() {
-        message += "\n다음 일정은 \(day.string(from: next))이에요."
-      }
-    }
-    return Card(version: card.version, type: card.type, state: card.state, message: message,
-      sources: card.sources, actions: card.actions, data: info)
-  }
-
   private func complete(_ id: UUID, question text: String, card: Card) {
     if outgoing?.id == id { outgoing = nil }
     guard !turns.contains(where: { $0.id == id }) else { return }
-    if card.type == "walk" {
-      if let origin = card.data?.origin, !origin.isEmpty {
-        lastOrigin = origin
-      } else if text.contains("현재") || text.contains("근처") || text.contains("여기") {
-        lastOrigin = ""
-      }
-      let clean = Card(
-        version: card.version, type: card.type, state: card.state, message: card.message,
-        sources: card.sources, actions: card.actions,
-        data: .init(minutes: card.data?.minutes, origin: nil, recipe: nil, options: nil))
-      turns.append(Turn(id: id, question: "산책 경로 추천", reply: clean))
-    } else {
-      lastOrigin = ""
-      let card = withSchedule(card)
-      let category = Self.topic(text, card.type, previous: conversation.last?.category)
-      turns.append(Turn(id: id, question: text, reply: card, topic: category))
-    }
+    let category = Self.topic(text, card.type, previous: conversation.last?.category)
+    turns.append(Turn(id: id, question: text, reply: card, topic: category))
     persistJournal()
   }
 }

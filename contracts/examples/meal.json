@@ -1,1 +1,1 @@
-{"version":1,"type":"meal_selection","state":"ready","message":"오늘은 어떻게 먹을까요?","actions":[{"id":"cook","label":"집에서 요리"},{"id":"delivery","label":"배달로 먹기"}],"data":{},"sources":[]}
+{"version":1,"type":"meal_selection","state":"ready","message":"어떤 요리를 찾아볼까요?","actions":[{"id":"cook","label":"집에서 요리"},{"id":"clear_fridge","label":"냉장고 털기"}],"data":{},"sources":[]}

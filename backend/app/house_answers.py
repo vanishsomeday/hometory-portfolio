@@ -24,6 +24,32 @@ def guide(answer, publisher, title, url, excerpt):
     )
 
 
+LAUNDRY_TITLE = "세탁조 관리"
+
+
+def laundry_question(text):
+    return re.search(
+        "(빨래|세탁물|수건|옷).*([쉰꿉]내|냄새|퀴퀴|쉰냄새)|쉰내.*빨래",
+        "".join(text.split()),
+    )
+
+
+def laundry_guide(indoor=False):
+    start = (
+        "실내에서 말릴 때는 빨래 사이로 공기가 통하게 널어 주세요. "
+        if indoor
+        else "세탁이 끝난 뒤 얼마나 있다가 널었나요? 마르는 동안 공기가 잘 통했나요? "
+    )
+    return guide(
+        start
+        + "젖은 빨래를 오래 두거나 세탁조에 오염이 쌓이면 냄새가 날 수 있어요. 옷의 표시대로 다시 세탁하고 바로 꺼내 주세요. 냄새가 반복되면 설명서에 따라 통세척도 해 주세요.",
+        "LG전자",
+        LAUNDRY_TITLE,
+        "https://www.lg.com/za/support/product-support/troubleshoot/help-library/cs-CT52009061-20154844923676/",
+        "세탁물에서 냄새가 나면 제조사가 권장하는 방법으로 세탁조를 관리합니다.",
+    )
+
+
 def safety(q):
     if re.search("락스|염소계|차아염소산|bleach|clorox", q) and re.search(
         "섞|혼합|같이|함께|다른세|세정|식초|암모니아|mix|with|combine|cleaner|vinegar|ammonia",
@@ -62,14 +88,8 @@ def safety(q):
             "https://www.epa.gov/mold/brief-guide-mold-moisture-and-your-home",
             "결로가 생긴 곳을 말리고 환기와 단열로 습기를 줄입니다.",
         )
-    if re.search("(빨래|세탁물|수건|옷).*([쉰꿉]내|냄새|퀴퀴|쉰냄새)|쉰내.*빨래", q):
-        return guide(
-            "세탁이 끝난 뒤 얼마나 있다가 널었나요? 마르는 동안 공기가 잘 통했나요? 젖은 빨래를 오래 두거나 세탁조에 오염이 쌓이면 냄새가 날 수 있어요. 옷의 표시대로 다시 세탁하고 바로 꺼내 간격을 두고 말려 보세요. 냄새가 반복되면 설명서에 따라 통세척도 해 주세요.",
-            "LG전자",
-            "세탁조 관리",
-            "https://www.lg.com/za/support/product-support/troubleshoot/help-library/cs-CT52009061-20154844923676/",
-            "세탁물에서 냄새가 나면 제조사가 권장하는 방법으로 세탁조를 관리합니다.",
-        )
+    if laundry_question(q):
+        return laundry_guide()
     if re.search("(대파|쪽파).*(보관|소분|버리|냉동)", q):
         return card(
             "chat",
@@ -109,17 +129,6 @@ async def resolve(message, ctx):
             "chat",
             "저장 결과를 확인하지 못한 기록은 저장됐다고 말씀드릴 수 없어요. 실제 내역을 함께 확인해 볼까요?",
         )
-    if (
-        re.search("동네|근처|주변|이사", q)
-        and re.search("걸을만|걷기좋|산책할만|산책길추천", q)
-        and not re.search("에서|분|시간|출발|말고|싫|걸으면안|걷기힘", q)
-    ):
-        return Card(
-            type="walk",
-            state="needs_input",
-            message="어디서 출발하고 몇 분 정도 걷고 싶으세요? 가까운 역이나 공원을 입력하고 왕복 시간을 골라 주세요.",
-            data={"origin": "", "minutes": 30},
-        )
     amounts = stock_proposals.quantities(message)
     if amounts:
         return amounts
@@ -150,20 +159,17 @@ async def resolve(message, ctx):
             "https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety",
             "상하기 쉬운 식품은 신속하게 냉장 보관합니다.",
         )
-    if re.search("이불|침구", q) and re.search("마지막|언제|기록", q):
-        return Card(
-            type="checklist",
-            message="이불 세탁 완료 기록을 확인할 수 없어요. 세탁한 날을 남겨 두면 다음 일정을 잡을 수 있어요.",
-            data={"lookup": "bedding"},
-        )
-    if "이번주" in q and re.search("까먹|잊|일정|할일|놓친|미완료", q):
+    if "이번주" in q and re.search(
+        "까먹|잊|일정|할일|놓친|미완료|소비기한|확인일|기한|먼저먹", q
+    ):
         day = rotation.today()
         end = day + timedelta(days=6 - day.weekday())
         stock = (await food.home(ctx))["stock"]
         due = [
             f"{r['name']} {r['check_date']}"
             for r in stock
-            if r.get("check_date")
+            if r.get("quantity", 0) > 0
+            and r.get("check_date")
             and day.isoformat() <= r["check_date"] <= end.isoformat()
         ]
         return Card(

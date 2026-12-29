@@ -15,7 +15,7 @@ struct SessionSmoke {
     let reply = try await api.stream(
       ["message": "식사 선택", "request_id": UUID().uuidString], token: token
     ) { _ in }
-    precondition(reply.type == "meal_selection" && reply.actions.map(\.id) == ["cook", "delivery"])
+    precondition(reply.type == "meal_selection" && reply.actions.map(\.id) == ["cook", "clear_fridge"])
     _ = try await api.data("food", token: token)
     for (question, kind) in [
       ("재고", "inventory"), ("식비", "budget"), ("계란 보관법", "guide"), ("창가에 이슬이 맺혀", "guide"),

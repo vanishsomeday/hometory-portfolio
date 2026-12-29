@@ -38,7 +38,7 @@ struct ToriHistory: View {
         } catch { failed = true }
       }
     } message: {
-      Text("이 기기에서 선택한 질문과 답변을 지우면 되돌릴 수 없어요. 재고, 지출, 일정은 그대로 남아요.")
+      Text("이 기기에서 선택한 질문과 답변을 지우면 되돌릴 수 없어요. 재고와 지출은 그대로 남아요.")
     }
     .alert("대화를 삭제하지 못했어요", isPresented: $failed) {
       Button("확인", role: .cancel) {}

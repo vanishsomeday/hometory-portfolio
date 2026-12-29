@@ -62,7 +62,7 @@ struct HouseDrawer: View {
             row("토리로그", "DiaryChat", 19, .page(.log))
             row("냉장노트", "DiaryFridge", 19, .page(.stock))
             row("살림지갑", "DiaryAcorn", 24.5, .page(.wallet))
-            row("생활달력", "MenuCalendar", 17, .page(.calendar))
+            row("식재료 캘린더", "MenuCalendar", 17, .page(.calendar))
             Spacer(minLength: 24)
             row("고객센터", "MenuInfo", 18, .help, bottom: true)
             row("설정", "MenuSettings", 20, .settings, bottom: true)

@@ -19,10 +19,14 @@ def test_web_routes(monkeypatch):
                 "차곡" in index.text
                 and "frame-ancestors 'none'" in index.headers["content-security-policy"]
             )
+            assert 'id="calendar"' in index.text and 'href="#calendar"' in index.text
+            assert "data-ask" not in index.text and 'id="clearFridge"' in index.text
+            assert "#walk" not in index.text and "walk.js" not in index.text
+            assert (await c.post("/external/walk")).status_code == 404
             for file in [
                 "site.js",
                 "pantry.js",
-                "walk.js",
+                "calendar.js",
                 "house.js",
                 "site.css",
                 "HouseMark.png",
@@ -99,7 +103,6 @@ def test_exam_purchase_contract():
     data["items"][0]["quantity"] = 0.0009
     with pytest.raises(ValidationError):
         food.Purchase(**data)
-
 
 
 def test_dashboard_search_ignores_spaces():

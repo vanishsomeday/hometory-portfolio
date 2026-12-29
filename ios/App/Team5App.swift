@@ -33,7 +33,6 @@ struct RootView: View {
   @State private var email = ""
   @State private var password = ""
   @State private var settings = false
-  @State private var moveItem: ChatModel.Reminder?
   @AppStorage("useLocalAPI") private var useLocal = false
 
   init(base: URL) {
@@ -125,7 +124,6 @@ struct RootView: View {
                 chat.setIntroComplete(false)
                 settings = false
               }.disabled(chat.busy)
-              MoveChecklist(model: chat, reminder: $moveItem)
             }
             Section("홈에서 부를 이름") {
               TextField(
@@ -150,7 +148,7 @@ struct RootView: View {
           }
         }.navigationTitle("계정과 서버").navigationBarTitleDisplayMode(.inline)
           .toolbar { Button("닫기") { settings = false } }
-      }.sheet(item: $moveItem) { item in ReminderEditor(item: item, model: chat) }
+      }
         .presentationDetents([.medium, .large])
     }
   }

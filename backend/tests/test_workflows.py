@@ -11,7 +11,7 @@ from app import workflows as w
 
 
 def test_proposal_no_write(monkeypatch):
-    async def decide(body):
+    async def decide(body, profile):
         return dialogue.StockProposal(tool="stock_proposal"), {}
 
     async def structured(message, system, schema):

@@ -140,7 +140,8 @@ def test_inventory(monkeypatch):
     )
     assert "2026-12-28" in ask("저번에 먹다 남은 두부 아직 먹어도 되나?").message
     assert ask("나 이번 주에 뭐 까먹고 있는 거 없나?").data["lookup"] == "week"
-    assert ask("나 이불 마지막으로 언제 빨았지?").data["lookup"] == "bedding"
+    assert ask("나 이불 마지막으로 언제 빨았지?") is None
+    assert ask("이번 주 소비기한 알려줘").data["lookup"] == "week"
 
 
 def test_migration(monkeypatch):
@@ -239,10 +240,11 @@ def test_quantity_preview_complete_or_none():
         assert ask(text) is None
 
 
-def test_nearby_walk_opens_route_picker():
-    c = ask("이사 온 지 얼마 안 돼서 동네를 잘 모르는데 잠깐 걸을 만한 데 있어?")
-    assert c.type == "walk" and c.data["origin"] == "" and c.state == "needs_input"
-    assert "몇 분" in c.message
+def test_nearby_walk_does_not_open_route_picker():
+    assert (
+        ask("이사 온 지 얼마 안 돼서 동네를 잘 모르는데 잠깐 걸을 만한 데 있어?")
+        is None
+    )
     assert ask("서울숲역에서 주변 20분 산책길 추천해 줘") is None
 
 
@@ -275,3 +277,24 @@ def test_localized_ingredient_and_server_time(monkeypatch):
     assert (row["name"], row["quantity"], row["unit"]) == ("빵", 2, "덩이")
     reply, _ = asyncio.run(harness.timed_plan("청소", [(0, 10), (10, 20)]))
     assert reply.message == "0~10분 · 종이 3개 치우기\n10~20분 · 마무리 바닥 닦기"
+
+
+def test_week_only_includes_remaining_food(monkeypatch):
+    monkeypatch.setattr(rotation, "today", lambda: date(2026, 12, 29))
+
+    async def home(ctx):
+        return {
+            "stock": [
+                {"name": "두부", "quantity": 1, "check_date": "2026-12-30"},
+                {"name": "달걀", "quantity": 0, "check_date": "2026-12-31"},
+                {"name": "대파", "quantity": 1, "check_date": "2027-01-04"},
+            ]
+        }
+
+    monkeypatch.setattr(food, "home", home)
+    answer = ask("이번 주 소비기한 알려줘")
+    assert (
+        "두부" in answer.message
+        and "달걀" not in answer.message
+        and "대파" not in answer.message
+    )

@@ -135,14 +135,13 @@ struct ConversationEntry: Encodable, Sendable {
   let constraints: [String]?
   let choices: [String]
   let selected: String?
-  let minutes: Int?
   init(
-    question: String, reply: Card, index: Int?, walk: String? = nil, minutes: Int? = nil,
+    question: String, reply: Card, index: Int?,
     reference: String? = nil
   ) {
     func clipped(_ text: String, limit: Int) -> String { String(text.unicodeScalars.prefix(limit)) }
     kind = reply.type
-    self.question = kind == "walk" ? "산책 경로 요청" : clipped(question, limit: 400)
+    self.question = clipped(question, limit: 400)
     let names = ["첫번째", "두번째", "세번째", "네번째"]
     let compact = reference?.filter { !$0.isWhitespace } ?? ""
     let referenced = reply.options.indices.filter { i in
@@ -159,12 +158,11 @@ struct ConversationEntry: Encodable, Sendable {
     }
     constraints = reply.data?.constraints
     choices = reply.options.map { clipped($0.label, limit: 60) }
-    self.minutes = minutes ?? reply.data?.minutes
     if let index, reply.options.indices.contains(index) {
       let option = reply.options[index]
       selected = clipped(Self.describe(option), limit: 450)
     } else {
-      selected = walk.map { clipped($0, limit: 450) }
+      selected = nil
     }
   }
 }
