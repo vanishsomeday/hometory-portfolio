@@ -953,22 +953,24 @@ body:has(#drawer[open]) #reset { display: none; }
 .day-spending {
   color: #8a421d;
   font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
   line-height: 18px;
   margin-top: auto;
   letter-spacing: -0.4px;
   max-width: 100%;
 }
-.day-spending b:first-child::after { content: "원"; }
-.day-spending b:last-child, .day-spending.huge b:first-child { display: none; }
-.day-spending.huge b:last-child { display: inline; }
+.day-spending span:first-child::after { content: "원"; }
+.day-spending span:last-child, .day-spending.huge span:first-child { display: none; }
+.day-spending.huge span:last-child { display: inline; }
 @container (max-width: 520px) {
   .day-spending { font-size: 11px; }
-  .day-spending.large b:first-child { display: none; }
-  .day-spending.large b:last-child { display: inline; }
+  .day-spending.large span:first-child { display: none; }
+  .day-spending.large span:last-child { display: inline; }
 }
 @container (max-width: 345px) {
   .day-spending { font-size: 10px; }
-  .day-spending b:first-child::after { content: ""; }
+  .day-spending span:first-child::after { content: ""; }
 }
 .month-key {
   display: flex;
@@ -991,7 +993,7 @@ body:has(#drawer[open]) #reset { display: none; }
 }
 .month-key [data-level="estimate"]::before { border-style: dashed; }
 #calendar h3 { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; border-top:1px solid var(--rule); padding:18px 0; }
-#calendar h3 strong { color:var(--accent); }
+#calendar h3 strong { color:var(--accent); font-weight:500; }
 #calendar .row { flex-wrap:wrap; }
 #calendar .row div { min-width:90px; overflow-wrap:anywhere; }
 #calendar .row small:first-of-type { word-break:keep-all; }
