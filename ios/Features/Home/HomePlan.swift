@@ -71,3 +71,48 @@ struct HomePlan {
     }
   }
 }
+
+/// Use the same date-only keys as the server, independent of device locale.
+struct FoodMonth {
+  private static var calendar: Calendar {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "Asia/Seoul")!
+    return cal
+  }
+  static var today: String {
+    let parts = calendar.dateComponents([.year, .month, .day], from: Date())
+    return String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+  }
+  let month, day: Int
+  let title: String
+  let cells: [String?]
+  private let first: Date
+
+  init(_ selected: String) {
+    let parts = selected.split(separator: "-").compactMap { Int($0) }
+    let cal = Self.calendar
+    month = parts[1]
+    day = parts[2]
+    title = "\(parts[0])년 \(parts[1])월"
+    let start = cal.date(from: DateComponents(year: parts[0], month: parts[1], day: 1))!
+    first = start
+    let blanks = cal.component(.weekday, from: start) - 1
+    let days = cal.range(of: .day, in: .month, for: start)!
+    cells = Array(repeating: nil, count: blanks) + days.map {
+      String(selected.prefix(8)) + String(format: "%02d", $0)
+    }
+  }
+  func shift(_ offset: Int) -> String {
+    let cal = Self.calendar
+    let date = cal.date(byAdding: .month, value: offset, to: first)!
+    return String(format: "%04d-%02d-01", cal.component(.year, from: date), cal.component(.month, from: date))
+  }
+  static func question(_ names: [String]) -> String {
+    var distinct = [String]()
+    for name in names where !distinct.contains(name) {
+      if (distinct + [name]).joined(separator: ", ").unicodeScalars.count > 360 { break }
+      distinct.append(name)
+    }
+    return distinct.joined(separator: ", ") + " 활용해서 만들 수 있는 요리를 추천해 줘"
+  }
+}

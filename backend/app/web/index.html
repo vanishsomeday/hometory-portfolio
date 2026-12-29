@@ -9,6 +9,7 @@
     <script src="/static/site.js" defer></script>
     <script src="/static/pantry.js" defer></script>
     <script src="/static/stock.js" defer></script>
+    <script src="/static/calendar.js" defer></script>
     <script src="/static/receipts.js" defer></script>
     <script src="/static/house.js" defer></script>
   </head>
@@ -99,6 +100,7 @@
           <div id="ledger"></div>
         </section>
       </div>
+      <section id="calendar" hidden aria-label="식재료 캘린더"></section>
       <section id="season" hidden>
         <h2>이달의 식재료</h2>
         <p>냉장노트에 없는 제철 재료를 찾아보세요.</p>
@@ -267,6 +269,7 @@
         <img src="/static/DiaryChat.svg" alt="" />토리로그
       </button>
       <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
+      <a href="#calendar"><img src="/static/MenuCalendar.svg" alt="" />식재료 캘린더</a>
       <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
       <a href="#season">제철 재료</a>
       <button id="introOpen">

@@ -1011,3 +1011,40 @@ body:has(dialog[open]) {
   background: var(--paper);
   border-radius: 14px;
 }
+
+#calendar { max-width: 850px; margin: 0 auto; }
+.month-tools { display:flex; gap:10px; align-items:center; margin:10px 0 18px; }
+.month-tools h2 { margin:0; font-size:20px; }
+.month-tools button { color:var(--accent); background:var(--soft); font-size:24px; padding:0; width:40px; height:40px; }
+.month-tools button:last-child { font-size:14px; width:54px; margin-left:auto; }
+.month-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); text-align:center; gap:3px; }
+.month-grid > small { color:var(--muted); padding:6px 0; }
+.month-grid > small:first-child { color:#b73736; }
+.month-grid button { min-width:0; padding:4px 0; border-radius:12px; background:white; color:var(--ink); display:flex; flex-direction:column; align-items:center; gap:5px; height:75px; }
+.month-grid button:hover, .month-grid [aria-pressed="true"] { background:var(--soft); }
+.month-grid button span:first-child { display:grid; place-items:center; width:28px; height:28px; border-radius:50%; font-size:14px; }
+.month-grid [aria-current] > span { border:1px solid var(--accent); }
+.month-grid [aria-pressed="true"] > span { background:var(--accent); color:white; }
+.lot-badge { display:flex; align-items:center; gap:3px; font-size:13px; }
+.lot-badge[data-level="past"] { --tone:#c53d3d; }
+.lot-badge[data-level="soon"] { --tone:#e07a22; }
+.lot-badge[data-level="later"] { --tone:#338455; }
+.lot-badge[data-level="check"] { --tone:#787878; }
+.month-grid .lot-badge > :first-child { border:2px solid var(--tone); object-fit:cover; border-radius:50%; }
+.month-grid .lot-badge.estimate > :first-child { border-style:dashed; }
+#calendar .lot-badge > :first-child { width:26px; height:26px; font-size:11px; }
+.month-key { color:#70594c; font-size:13px; line-height:1.7; margin:14px 0; }
+#calendar h3 { border-top:1px solid var(--rule); padding:18px 0; }
+#calendar .row { flex-wrap:wrap; }
+#calendar .row div { min-width:90px; }
+#calendar .row a { text-decoration:underline; }
+#calendar [aria-live] > button { width:100%; margin-top:12px; background:var(--main); color:var(--ink); }
+@media(max-width:520px) {
+  #calendar { padding:14px 9px; }
+  .month-grid { gap:1px; }
+  .month-grid button { height:62px; }
+  .month-tools { gap:5px; }
+  .month-tools h2 { font-size:17px; }
+  .lot-badge { gap:1px; font-size:11px; }
+  #calendar .lot-badge > :first-child { width:19px; height:19px; }
+}

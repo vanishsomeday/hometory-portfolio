@@ -466,7 +466,11 @@ struct HouseholdView: View {
     }
   }
   @ViewBuilder private var calendar: some View {
-    TodayView(items: plan.tasks, title: "소비기한과 확인일", select: selectTask)
+    FoodCalendar(stock: snapshot?.stock ?? [], photos: photos, edit: { lot = $0 }) { question in
+      open(question, keyboard: true)
+    }
+    Divider()
+    Text("생활정보").font(.headline)
     NavigationLink {
       NearbyView()
     } label: {

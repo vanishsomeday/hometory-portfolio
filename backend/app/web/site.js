@@ -9,6 +9,7 @@ const views = {
   home: ["오늘의 살림", "M3 11 12 3 21 11V21H15V14H9V21H3Z"],
   fridge: ["냉장노트", "M5 3H19V21H5ZM5 10H19M9 6V7M9 13V16"],
   money: ["살림지갑", "M20 7H4V4L17 2V7M4 7V21H20V7M20 12H15V16H20"],
+  calendar: ["식재료 캘린더", "M3 5H21V21H3ZM3 10H21M8 3V7M16 3V7"],
   season: ["제철 재료", "M5 19C1 8 9 6 21 3C20 15 17 22 5 19ZM3 21L15 10"],
 };
 for (const [key, [label, path]] of Object.entries(views)) {
@@ -18,7 +19,7 @@ for (const [key, [label, path]] of Object.entries(views)) {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="' +
     path +
     '"/></svg>';
-  a.append(key === "home" ? "홈" : label);
+  a.append(key === "home" ? "홈" : key === "calendar" ? "캘린더" : label);
   $("nav").append(a);
 }
 const sample = {
@@ -91,6 +92,7 @@ function changeAccount(session) {
   refreshing = null;
   busy = false;
   resetChat();
+  foodCalendar.reset();
   $("#ask button").disabled = false;
   $("#reset").disabled = false;
   $("#search").oninput = null;
@@ -305,7 +307,7 @@ async function fillPhotos(rows) {
         entry.querySelector(".placeholder")?.replaceWith(image);
         const credit = el("small");
         link(credit, "사진 · " + photo.credit, photo.source);
-        entry.querySelector("div").append(credit);
+        entry.querySelector("div")?.append(credit);
       };
       image.src = photo.url;
     }
@@ -373,15 +375,19 @@ async function render() {
   $(".columns").classList.toggle("full", !home);
   $("#stock").hidden = !home && current !== "fridge";
   $("#wallet").hidden = !home && current !== "money";
+  $("#calendar").hidden = current !== "calendar";
   $("#season").hidden = current !== "season";
   for (const a of document.querySelectorAll(".heading a")) a.hidden = !home;
   $("#search").hidden = home;
   if (home) $("#search").value = "";
   $("#alert").textContent = "";
-  if (!home && !["fridge", "money"].includes(current)) return;
+  if (!home && !["fridge", "money", "calendar"].includes(current)) return;
   try {
     const data = auth ? await api("/web/home?short=" + home) : sample;
-    if (data && id === version) show(data);
+    if (data && id === version) {
+      if (current === "calendar") foodCalendar.draw(data.stock);
+      else show(data);
+    }
   } catch (e) {
     if (id === version) $("#alert").textContent = e.message;
   }

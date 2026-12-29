@@ -18,7 +18,7 @@ enum HousePage: String, CaseIterable, Identifiable {
   case log = "토리로그"
   case stock = "냉장노트"
   case wallet = "살림지갑"
-  case calendar = "생활정보"
+  case calendar = "식재료 캘린더"
   var id: Self { self }
   var icon: String {
     switch self {
@@ -50,7 +50,7 @@ struct HouseTabs: View {
               )
               .resizable().scaledToFit().frame(width: 21, height: 21)
             }
-            Text(tab == .home ? "홈" : tab.rawValue).font(
+            Text(tab == .home ? "홈" : tab == .calendar ? "캘린더" : tab.rawValue).font(
               .system(size: 13, weight: .medium)
             )
             .lineLimit(1)
