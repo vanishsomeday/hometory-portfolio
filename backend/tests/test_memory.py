@@ -22,6 +22,7 @@ def decision(schema, facts, **values):
             dict(
                 request="조건 반영",
                 tool="none",
+                dish=None,
                 cooking_quote="",
                 method_change_quote="",
                 facts=facts,
@@ -136,6 +137,8 @@ def test_chat_profile_lifecycle(monkeypatch):
         payload = json.loads(message)
         requests.append(payload)
         assert not payload["history"] and "facts" in system
+        if payload["current"] == "오늘 저녁 뭐 먹지?":
+            return decision(schema, [], tool="cook", request=payload["current"]), {}
         proposals = {
             "나는 매운 음식 못 먹고 오븐이 없어": [
                 fact("매운 음식", "기피", "매운 음식 못 먹고"),

@@ -5,7 +5,17 @@ from uuid import uuid4
 
 import httpx
 
-from app import food, house_answers, household, profile_store, restock, session
+from app import (
+    chat,
+    dialogue,
+    food,
+    harness,
+    house_answers,
+    household,
+    profile_store,
+    restock,
+    session,
+)
 from app.bridge import bridge
 from app.main import app
 
@@ -88,6 +98,14 @@ def test_actions_shared_with_chat_and_preference_writes(monkeypatch):
         assert name == "get_restock"
         return await household.direct_read(ctx[1], name, {})
 
+    async def plan(prompt, system, schema):
+        assert schema is dialogue.Decision and "get_restock" in system
+        assert json.loads(prompt)["current"] == "오늘 장볼 때 뭐 사야 돼?"
+        return schema.model_construct(
+            tool="get_restock", dish=None, cooking_quote="", facts=[]
+        ), {}
+
+    monkeypatch.setattr(harness, "structured", plan)
     monkeypatch.setattr(bridge, "call", read)
 
     async def run():
@@ -117,7 +135,14 @@ def test_actions_shared_with_chat_and_preference_writes(monkeypatch):
             assert (
                 "계란"
                 in (
-                    await house_answers.resolve("오늘 장볼 때 뭐 사야 돼?", ctx)
+                    await chat.respond(
+                        harness.Input(
+                            message="오늘 장볼 때 뭐 사야 돼?", request_id=uuid4()
+                        ),
+                        ctx,
+                        asyncio.Queue(),
+                        {},
+                    )
                 ).message
             )
             assert (await change("list"))["shopping"] == ["계란"]

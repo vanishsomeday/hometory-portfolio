@@ -161,3 +161,25 @@ def test_seasonal_fallback(monkeypatch):
         r["status"] == "snapshot" and r["items"] and r["as_of"] and not r["confirmed"]
     )
     assert not e.cache
+
+
+def test_find_recipe_by_exact_dish_only():
+    def handler(req):
+        assert req.url.path.endswith("/RCP_NM=새우볶음밥")
+        return httpx.Response(
+            200,
+            json={
+                "COOKRCP01": {
+                    "row": [
+                        {"RCP_NM": title, "RCP_PARTS_DTLS": "새우", "RCP_WAY2": "볶기"}
+                        for title in ("새우 볶음밥", "새우볶음밥 스타일 전")
+                    ]
+                }
+            },
+        )
+
+    async def call(client, key, dish):
+        return await e.recipes(client, key, dish=dish)
+
+    assert [x["name"] for x in run(handler, call, "새우 볶음밥")] == ["새우 볶음밥"]
+    assert run(handler, call, "이름/주소=비공개") == []

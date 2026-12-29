@@ -46,6 +46,7 @@ def test_no_echo(monkeypatch):
             answer=body.message,
             choices=None,
             request=body.message,
+            dish=None,
             cooking_quote="",
         ).resolve(body), {}
 

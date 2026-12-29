@@ -69,11 +69,14 @@ async def public(key, loader):
     return cache[key]
 
 
-async def recipes(client, key, ingredient):
-    ingredient = ingredient.replace(" ", "")
-    if not re.fullmatch("[가-힣]{1,15}", ingredient):
+async def recipes(client, key, ingredient=None, *, dish=None):
+    if (ingredient is None) == (dish is None):
         return []
-    url = f"https://openapi.foodsafetykorea.go.kr/api/{quote(key, safe='')}/COOKRCP01/json/1/5/RCP_PARTS_DTLS={quote(ingredient)}"
+    field = "RCP_NM" if dish is not None else "RCP_PARTS_DTLS"
+    term = (dish if dish is not None else ingredient).replace(" ", "")
+    if not re.fullmatch("[가-힣]{1,20}" if dish is not None else "[가-힣]{1,15}", term):
+        return []
+    url = f"https://openapi.foodsafetykorea.go.kr/api/{quote(key, safe='')}/COOKRCP01/json/1/5/{field}={quote(term)}"
     rows = (await client.get(url)).raise_for_status().json()["COOKRCP01"]
     if rows.get("RESULT", {}).get("CODE") == "INFO-200":
         return []
@@ -84,7 +87,11 @@ async def recipes(client, key, ingredient):
             "method": r["RCP_WAY2"][:30],
         }
         for r in rows["row"]
-        if ingredient in r["RCP_PARTS_DTLS"].replace(" ", "")
+        if (
+            term == r[field].replace(" ", "")
+            if dish is not None
+            else term in r[field].replace(" ", "")
+        )
     ][:3]
 
 
@@ -250,7 +257,9 @@ async def lookup(kind, params):
             httpx.AsyncClient(timeout=4) as client,
         ):
             if kind == "FOODSAFETY":
-                items = await recipes(client, key, params["ingredient"])
+                items = await recipes(
+                    client, key, params.get("ingredient"), dish=params.get("dish")
+                )
             elif kind == "KAMIS":
                 items = await retail(client, key, Price(**params), today)
             elif kind == "NONGSARO":

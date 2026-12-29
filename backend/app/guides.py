@@ -15,6 +15,8 @@ from .harness import Card
 
 # Order matches the eight coordinates of home_ko_v1.
 Topic = Literal["window", "air", "storage", "shelf", "egg", "raw", "board", "water"]
+# Corpus-only topics have no coordinate in the deployed database.
+GuideTopic = Literal[Topic, "laundry", "defrost", "moving", "housing"]
 TAGS = (
     ["결로", "창문", "유리창", "단열", "물방울"],
     ["환기", "습도", "가습기", "온습도계"],
@@ -30,12 +32,16 @@ HOSTS = {
     "www.foodsafetykorea.go.kr",
     "www.foodsafety.gov",
     "www.epa.gov",
+    "www.lg.com",
+    "ask.fsis.usda.gov",
+    "www.easylaw.go.kr",
+    "www.myhome.go.kr",
 }
 cache: OrderedDict = OrderedDict()
 
 
 def query(topics):
-    if not topics:
+    if not set(topics).intersection(get_args(Topic)):
         return (), ()
     features = []
     for name in get_args(Topic):
