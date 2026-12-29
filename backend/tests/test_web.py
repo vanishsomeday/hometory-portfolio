@@ -20,6 +20,10 @@ def test_web_routes(monkeypatch):
             assert "frame-ancestors 'none'" in index.headers["content-security-policy"]
             assert "<title>홈토리 · 새 채팅</title>" in index.text
             assert "<h1>홈토리</h1>" in index.text
+            # The loading gate covers both following siblings during session restore.
+            boot = index.text.index('id="boot"')
+            assert boot < index.text.index("<main>") < index.text.index('id="drawer"')
+            assert 'role="status"' in index.text[boot : index.text.index("<main>")]
             talk = index.text.split('id="talk"', 1)[1].split("</section>", 1)[0]
             assert talk.index('id="messages"') < talk.index('id="choicePanel"')
             assert talk.index('id="choiceList"') < talk.index('id="ask"')
