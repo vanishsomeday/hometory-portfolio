@@ -222,7 +222,7 @@ def test_seasonal_selection(monkeypatch, stock, configured):
             return {"preferences": {}, "stock": stock, "spent": 0}
         return {"items": [{"name": "고구마찜"}]}
 
-    async def cook(message):
+    async def cook(message, **kwargs):
         assert "제철 재료 고구마" in message
         assert ("고구마찜" in message) == configured
         return harness.card("chat", "ok"), {}

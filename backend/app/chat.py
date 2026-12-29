@@ -19,6 +19,7 @@ from . import (
     house_answers,
     memory,
     profile_store,
+    recipe_stock,
     rotation,
 )
 from .bridge import bridge
@@ -255,6 +256,18 @@ async def render(body, ctx, q, usage, action, profile):
                 )
             priority = rotation.priority(data["stock"])
         context, _ = dialogue.meal_context(body, action)
+        reference = recipe_stock.lookup(action.dish, data, profile)
+        if action.dish:
+            context += (
+                "\n요청한 메뉴를 첫 후보로 제시하고 부족한 재료는 extra에 넣는다."
+            )
+        if action.dish == "모츠나베":
+            context += "\n모츠나베의 기본 재료는 소곱창 또는 소대창, 양배추, 부추, 마늘, 육수다. 고기 없는 대안은 별도 메뉴로 구분한다."
+            if reference:
+                context += (
+                    "\n첫 후보는 다음 1인분 기준이다. 두 번째는 별개의 음식으로 제안한다. "
+                    + reference.model_dump_json()
+                )
         if clearing:
             context += (
                 "\n냉장고 털기 모드. 재고를 최대한 활용한다. 우선 재료가 있으면 모든 후보에 하나 이상 반드시 사용하고 available의 name에 원래 재료명을 쓴다. 우선 재료: "
@@ -266,14 +279,20 @@ async def render(body, ctx, q, usage, action, profile):
             message = await with_recipes(
                 ctx, message, data["stock"], body.seasonal_ingredient
             )
-        card, tokens = await harness.cook_recipe(message)
-        if card.type == "recipe":
+        card, tokens = await harness.cook_recipe(
+            message, stock=data["stock"], dish=action.dish, reference=reference
+        )
+        if card.type == "recipe" and "options" in card.data:
             matches = [
                 opt
                 for opt in card.data["options"]
                 if memory.compatible(opt["recipe"], profile)
             ]
-            if len(matches) < 2:
+            if action.dish and matches == card.data["options"][:1]:
+                card.data = {"recipe": matches[0]["recipe"]}
+            elif len(matches) < 2 or (
+                action.dish and matches[0] != card.data["options"][0]
+            ):
                 card = harness.card(
                     "chat",
                     "저장된 취향과 조리도구에 맞는 요리를 두 가지 찾지 못했어요. 다른 재료로 다시 찾아볼까요?",

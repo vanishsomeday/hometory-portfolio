@@ -148,7 +148,7 @@ def test_chat_profile_lifecycle(monkeypatch):
 
     menus = []
 
-    async def cook(message):
+    async def cook(message, **kwargs):
         menus.append(message)
         return harness.card("chat", "두부구이를 추천해요."), {}
 
