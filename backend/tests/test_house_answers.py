@@ -337,3 +337,78 @@ def test_week_only_includes_remaining_food(monkeypatch):
     assert answer.data == {"lookup": "week", "start": "2026-12-29", "end": "2027-01-03"}
     assert "두부 · 2026-12-30" in answer.message
     assert not any(name in answer.message for name in ("달걀", "대파", "우유"))
+
+
+def test_chat_fifo_purchase_estimate_and_label(monkeypatch):
+    monkeypatch.setattr(rotation, "today", lambda: date(2026, 12, 29))
+    base = dict(name="두부", unit="모", quantity=1, location="냉장고")
+
+    async def rpc(client, method):
+        assert method == "food_home"
+        return dict(
+            preferences={},
+            stock=[
+                base
+                | dict(
+                    purchased_at="2026-12-26",
+                    opened_at="2026-12-28",
+                    expiry_type="label",
+                    expiry_date="2026-12-28",
+                ),
+                base | dict(purchased_at="2015-11-03"),
+                base | dict(purchased_at="2014-01-01", quantity=0),
+            ],
+        )
+
+    monkeypatch.setattr(food, "rpc", rpc)
+    answer = ask("저번에 먹다 남은 두부 아직 먹어도 되나?").message
+    assert "추정 소비기한" in answer and "2015-11-06" in answer
+    assert "소비기한 1일 경과 (2026-12-28) · 먹지 마세요" in answer
+    assert answer.index("구매 2015-11-03") < answer.index("구매 2026-12-26")
+    assert "개봉 2026-12-28" in answer
+    assert "2014" not in answer and "미기록" not in answer
+
+
+def test_fifo_before_expiry_or_opened_and_before_limit():
+    rows = [
+        dict(
+            name="우유 900ml",
+            quantity=1,
+            purchased_at=f"2026-12-{day}",
+            check_date=f"2027-01-{30 - day:02d}",
+            days_left=30 - day,
+        )
+        for day in range(29, 22, -1)
+    ]
+    rows[0]["opened_at"] = "2026-12-29"
+    rows.insert(0, dict(name="딸기우유", quantity=1, purchased_at="2026-01-01"))
+    lots = house_answers.matching_lots("우유 아직 먹어도 돼?", rows)
+    answer = house_answers.expiry_answer(lots).message
+    assert answer.index("구매 2026-12-23") < answer.index("구매 2026-12-24")
+    assert "구매 2026-12-29" not in answer and "나머지 2건" in answer
+    assert "딸기우유" not in answer
+
+
+@pytest.mark.parametrize(
+    "kind,days,status",
+    [
+        ("estimate", 0, "추정 소비기한 오늘까지"),
+        ("estimate", -1, "추정 소비기한 1일 경과"),
+        ("check", 0, "확인일 오늘 확인"),
+        ("check", -1, "확인일 1일 경과"),
+        ("label", 1, "소비기한 내일까지"),
+        ("label", 3, "소비기한 3일 남음"),
+    ],
+)
+def test_chat_date_status(kind, days, status):
+    from datetime import timedelta
+
+    day = date(2026, 12, 29)
+    item = dict(
+        name="브로콜리",
+        expiry_type=kind,
+        expiry_date=(day + timedelta(days=days)).isoformat(),
+    )
+    answer = house_answers.expiry_line(rotation.dated(item, day))
+    assert status in answer
+    assert "먹지 마세요" not in answer and "먹어도 돼" not in answer

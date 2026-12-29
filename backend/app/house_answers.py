@@ -70,42 +70,93 @@ async def resolve(message, ctx):
     draft = spending.draft(q)
     if draft:
         return draft
-    if re.search(
+    safety_question = re.search(
         "먹어도(?:돼|되|괜찮|안전|될)|상했을까|먹으면안될|섭취해도|상한것같", q
+    )
+    if safety_question or re.search(
+        r"(?:소비기한|유통기한)(?:이|은)?(?:언제|지났|얼마|며칠)|언제까지먹", q
     ):
-        stock = (await food.home(ctx))["stock"]
-        lots = [
-            r
-            for r in stock
-            if r.get("quantity", 0) > 0
-            and len(key(r["name"])) > 1
-            and key(r["name"]) in key(q)
-        ]
-        details = [
-            r["name"]
-            + " · 구매 "
-            + str(r.get("purchased_at") or "미기록")
-            + " · 개봉 "
-            + str(r.get("opened_at") or "미기록")
-            + " · "
-            + (
-                "표시 기한 " + r["expiry_date"]
-                if r.get("expiry_type") == "label" and r.get("expiry_date")
-                else "표시 기한 미기록"
-            )
-            for r in lots[:5]
-        ]
-        return guide(
-            ("\n".join(details) or "해당 식품의 구매 기록을 확인하지 못했어요.")
-            + "\n기록만으로 먹어도 된다고 판단할 수 없어요. 어떤 식품인지, 포장에 적힌 소비기한과 실제 개봉일, 냉장 보관 여부와 실온에 둔 시간을 알려 주실래요? 보관 상태가 불확실하면 맛을 봐서 확인하지 마세요.",
-            "FoodSafety.gov",
-            "식품의 안전한 냉장 보관",
-            "https://www.foodsafety.gov/keep-food-safe/4-steps-to-food-safety",
-            "상하기 쉬운 식품은 신속하게 냉장 보관합니다.",
-        )
+        lots = matching_lots(message, (await food.home(ctx))["stock"])
+        if lots or safety_question:
+            return expiry_answer(lots)
     if q.rstrip("?!？.") in ("장보기목록", "장보기예보", "장보기추천", "재구매추천"):
         return card("chat", restock.answer(await bridge.call(ctx, "get_restock")))
     return await spending.report(q, ctx)
+
+
+def matching_lots(message, stock):
+    q = message.casefold().replace("달걀", "계란")
+    lots = []
+    for item in stock:
+        name = key(item["name"])
+        if not name or item.get("quantity", 0) <= 0:
+            continue
+        term = r"\s*".join(map(re.escape, name))
+        if re.search(
+            rf"(?<!\w){term}(?:은|는|이|가|을|를|도|랑|와|과)?(?=\W|$|아직|지금|먹어도|소비기한|유통기한|\d)",
+            q,
+        ):
+            lots.append(item)
+    # food_home returns newest registrations first. Reverse for same-day FIFO.
+    return sorted(reversed(lots), key=lambda row: row.get("purchased_at") or "9999")
+
+
+def expiry_line(item):
+    purchase = item.get("purchased_at")
+    opened = item.get("opened_at")
+    dates = [f"구매 {purchase}"] if purchase else []
+    if opened:
+        dates.append(f"개봉 {opened}")
+    due = item.get("check_date")
+    days = item.get("days_left")
+    if not due or days is None:
+        status = "기한 확인 필요 · 포장 날짜와 보관 장소를 확인해 주세요"
+    else:
+        check = item.get("expiry_type") == "check"
+        kind = (
+            "확인일"
+            if check
+            else "추정 소비기한"
+            if item.get("estimated")
+            else "소비기한"
+        )
+        if days < 0:
+            when = f"{-days}일 경과"
+        elif days == 0:
+            when = "오늘 확인" if check else "오늘까지"
+        elif days == 1:
+            when = "내일 확인" if check else "내일까지"
+        else:
+            when = f"{days}일 후 확인" if check else f"{days}일 남음"
+        status = f"{kind} {when} ({due})"
+        if days < 0 and not check:
+            status += " · 섭취 비추천" if item.get("estimated") else " · 먹지 마세요"
+        if (
+            item.get("expiry_type") == "label"
+            and item.get("expiry_date")
+            and due != item["expiry_date"]
+        ):
+            dates.append("포장 소비기한 " + item["expiry_date"])
+    line = f"{item['name']} · {status}"
+    return line + ("\n" + " · ".join(dates) if dates else "")
+
+
+def expiry_answer(lots):
+    lines = [expiry_line(item) for item in lots[:5]]
+    if len(lots) > 5:
+        lines.append(f"나머지 {len(lots) - 5}건은 냉장노트에서 확인해 주세요.")
+    if not lots:
+        lines.append(
+            "냉장노트에서 해당 재료를 찾지 못했어요. 품목과 구매일, 보관 장소를 알려 주세요."
+        )
+    lines.append("기한이 남아도 보관 상태가 불확실하면 드시지 마세요.")
+    return guide(
+        "\n\n".join(lines),
+        "FoodSafety.gov",
+        "식품의 안전한 냉장 보관",
+        "https://www.foodsafety.gov/food-safety-charts/cold-food-storage-charts",
+        "냉장 보관 기준은 식품 종류와 보관 온도에 따라 다릅니다. 추정일은 섭취 안전을 보장하지 않아요.",
+    )
 
 
 def weekly_expiry(stock):

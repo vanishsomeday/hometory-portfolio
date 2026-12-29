@@ -2,6 +2,12 @@
 
 import re
 
+
+def plain_name(name):
+    compact = "".join(name.casefold().split())
+    return re.sub(r"\d+(?:\.\d+)?(?:kg|g|ml|l|그램|리터)$", "", compact)
+
+
 GROUPS = {
     "모": "두부 연두부 손두부 판두부 찌개두부 부침두부 도토리묵 청포묵 메밀묵 묵",
     "팩": "우유 흰우유 저지방우유 멸균우유 두유 생크림 주스 딸기 블루베리 순두부",

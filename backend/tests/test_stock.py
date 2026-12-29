@@ -136,3 +136,14 @@ def test_old_and_new_receipt_payloads(monkeypatch):
     commit()
     commit(expiry_date="2027-01-01", expiry_type="estimate")
     assert "expiry_date" not in payloads[0] and payloads[1]["expiry_type"] == "estimate"
+
+
+def test_missing_receipt_estimates_use_purchase_day_without_extending_dates():
+    day = date(2026, 12, 29)
+    lot = dict(name="두부 300g", location="냉장고", purchased_at="2026-12-26")
+    assert rotation.dated(lot, day)["days_left"] == 0
+    assert rotation.dated(lot | dict(opened_at="2026-12-28"), day)["days_left"] == 0
+    assert rotation.dated(lot | dict(name="다진 소고기"), day)["days_left"] == -2
+    assert rotation.dated(lot | dict(name="삶은달걀"), day)["days_left"] == 4
+    assert "check_date" not in rotation.dated(lot | dict(location="실온"), day)
+    assert "check_date" not in rotation.dated(lot | dict(purchased_at=None), day)

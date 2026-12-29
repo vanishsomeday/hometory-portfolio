@@ -18,11 +18,22 @@ test("group compatible units only, retaining separate uncertain units", () => {
   assert.equal(groups[0].amount / 1000, 45);
 });
 
-test("use dated lot first and preserve original names, quantities and versions", () => {
+test("use oldest registration first without purchase dates and preserve original values", () => {
   const plan = allocateUsage(pantryGroups(stock)[0], 17);
   assert.deepEqual(Array.from(plan, x => [x.lot, x.name, x.expected, x.quantity, x.revision]),
     [["b", "달걀", 15, 15, "v2"], ["a", "계란", 30, 2, "v1"]]);
   assert.equal(stock[0].quantity, 30);
+});
+
+test("purchase order wins over expiry and opening dates for display and usage", () => {
+  const group = pantryGroups([
+    { ...stock[1], purchased_at: "2026-12-25", opened_at: "2026-12-26" },
+    { ...stock[0], purchased_at: "2026-12-22", check_date: "2027-01-12" },
+    { ...stock[0], id: "c", purchased_at: "2026-12-22" },
+  ])[0];
+  assert.deepEqual(Array.from(group.lots, x => x.id), ["c", "a", "b"]);
+  assert.deepEqual(Array.from(allocateUsage(group, 31), x => [x.lot, x.quantity]),
+    [["c", 30], ["a", 1]]);
 });
 
 test("reject empty, negative, excessive and overprecise usage", () => {
@@ -31,6 +42,8 @@ test("reject empty, negative, excessive and overprecise usage", () => {
 });
 
 test("allocate fractional usage without rounding away the last portion", () => {
-  const group = pantryGroups([0.1, 0.2].map(quantity => ({ name: "두부", unit: "모", quantity })))[0];
+  const group = pantryGroups([0.2, 0.1].map((quantity, index) => ({
+    name: "두부", unit: "모", quantity, purchased_at: index ? "2026-12-22" : "2026-12-25",
+  })))[0];
   assert.deepEqual(Array.from(allocateUsage(group, 0.3), x => x.quantity), [0.1, 0.2]);
 });
