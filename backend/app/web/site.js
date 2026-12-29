@@ -322,28 +322,15 @@ function displayUnit(item) {
 function show(data) {
   $("#resume").hidden = !data.pending;
   $("#resume").dataset.key = data.pending || "";
-  const stock = data.stock.filter((x) =>
-    x.name.toLowerCase().includes($("#search").value.trim().toLowerCase()),
-  );
+  const term = $("#search").value.trim().toLowerCase();
+  const stock = pantryGroups(data.stock).filter(({name,lots}) =>
+    name.toLowerCase().includes(term) || lots.some((x) => x.name.toLowerCase().includes(term)));
   const items = $("#items");
   items.replaceChildren();
   const rows = new Map();
   for (const x of stock.slice(0, current === "home" ? 4 : undefined)) {
-    const hint = x.check_date
-      ? (x.expiry_type === "check"
-          ? "확인 "
-          : x.estimated
-            ? "추정 "
-            : "기한 ") + x.check_date
-      : "";
-    const entry = row(
-      x.name,
-      [x.location, hint].filter(Boolean).join(" · "),
-      x.quantity + displayUnit(x),
-      true,
-    );
-    if (auth && x.id && x.revision) bindStock(entry, x);
-    items.append(entry);
+    const { entry, container } = pantryRow(x);
+    items.append(container);
     if (auth && entry.querySelector(".placeholder")) {
       if (!rows.has(x.name)) rows.set(x.name, []);
       rows.get(x.name).push(entry);
@@ -471,6 +458,7 @@ function answer(card, text, b) {
   if (card.type === "walk")
     b.append(
       action("출발지와 시간 확인", () => {
+        walks.clear();
         $("#origin").value = card.data.origin;
         $("#minutes").value = card.data.minutes;
         location.hash = "walk";
@@ -624,58 +612,6 @@ $("#monthly").onclick = async (e) => {
     btn.disabled = false;
   }
 };
-$("#route").onsubmit = async (e) => {
-  e.preventDefault();
-  if (!requireUser()) return;
-  const form = e.currentTarget,
-    out = $("#trips");
-  form.querySelector("button").disabled = true;
-  out.textContent = "경로를 찾고 있어요…";
-  try {
-    const result = await api("/external/walk", {
-      origin: $("#origin").value.trim(),
-      minutes: Number($("#minutes").value),
-    });
-    if (!result) return;
-    out.replaceChildren();
-    for (const t of result.items) {
-      let d = el("details");
-      d.append(
-        el(
-          "summary",
-          t.origin +
-            " · " +
-            t.name +
-            " 왕복 약 " +
-            t.minutes +
-            "분 · " +
-            t.meters +
-            "m",
-        ),
-      );
-      for (const [name, steps] of [
-        ["가는 길", t.outbound],
-        ["돌아오는 길", t.inbound],
-      ]) {
-        d.append(el("h3", name));
-        const list = el("ol");
-        for (const s of steps) list.append(el("li", s));
-        d.append(list);
-      }
-      out.append(d);
-    }
-    if (!result.items.length)
-      out.textContent =
-        result.status === "empty"
-          ? "조건에 맞는 경로가 없습니다."
-          : "지금은 조회할 수 없습니다.";
-  } catch (e) {
-    out.textContent = e.message;
-  } finally {
-    form.querySelector("button").disabled = false;
-  }
-};
-
 dialog.oncancel = (e) => {
   if ($("#close").disabled) e.preventDefault();
 };

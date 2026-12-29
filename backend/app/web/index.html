@@ -7,9 +7,11 @@
     <link rel="icon" href="/static/HouseMark.png" />
     <link rel="stylesheet" href="/static/site.css" />
     <script src="/static/site.js" defer></script>
+    <script src="/static/pantry.js" defer></script>
     <script src="/static/stock.js" defer></script>
     <script src="/static/receipts.js" defer></script>
     <script src="/static/house.js" defer></script>
+    <script src="/static/walk.js" defer></script>
   </head>
   <body>
     <p id="boot" role="status">로그인 확인 중…</p>
@@ -129,6 +131,7 @@
           /></label>
           <button>산책길 찾기</button>
         </form>
+        <p id="walkStatus" role="status"></p>
         <div id="trips" aria-live="polite"></div>
       </section>
     </main>
@@ -295,7 +298,7 @@
       <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
       <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
       <button id="moveOpen">
-        <img src="/static/MenuCalendar.svg" alt="" />입주 체크리스트
+        <img src="/static/MenuCalendar.svg" alt="" />입주 체크리스트 · 생활 일정
       </button>
       <a href="#season">제철 재료</a>
       <a href="#walk">동네 산책</a>

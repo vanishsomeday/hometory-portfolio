@@ -21,6 +21,9 @@ def test_web_routes(monkeypatch):
             )
             for file in [
                 "site.js",
+                "pantry.js",
+                "walk.js",
+                "house.js",
                 "site.css",
                 "HouseMark.png",
                 "Tori.png",
