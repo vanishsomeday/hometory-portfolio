@@ -34,6 +34,59 @@ const household = (() => {
     parent.append(wrap);
     return input;
   }
+  const nav = $("#mainNav");
+  const menuItems = new Map([...nav.children].map((node) => [node.hash || node.id, node]));
+  function applyMenu() {
+    const stored = profile?.menu;
+    const order = Array.isArray(stored) ? stored.filter((id) => menuItems.has(id)) : [];
+    for (const id of new Set([...order, ...menuItems.keys()])) nav.append(menuItems.get(id));
+  }
+  $("#editMenu").onclick = () => {
+    closeOverlay();
+    if (!requireUser()) return;
+    open("메뉴 순서 변경");
+    if (!profile) return notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
+    const list = el("div");
+    list.className = "menu-order";
+    const order = [...nav.children].map((node) => node.hash || node.id);
+    function draw() {
+      list.replaceChildren();
+      order.forEach((id, i) => {
+        const line = el("div");
+        const name = menuItems.get(id).textContent.trim();
+        line.append(el("b", name));
+        for (const step of [-1, 1]) {
+          const target = i + step;
+          const move = action(step < 0 ? "↑" : "↓", () => {
+            [order[i], order[target]] = [order[target], order[i]];
+            draw();
+            const buttons = list.children[target].querySelectorAll("button");
+            const preferred = buttons[step < 0 ? 0 : 1];
+            (preferred.disabled ? list.children[target].querySelector("button:enabled") : preferred).focus();
+            notice(name + " · " + (target + 1) + "번째");
+          });
+          move.setAttribute("aria-label", name + (step < 0 ? " 위로" : " 아래로"));
+          move.disabled = target < 0 || target >= order.length;
+          line.append(move);
+        }
+        list.append(line);
+      });
+    }
+    draw();
+    body.append(list, el("small", "이 브라우저에서 계정별로 저장돼요."),
+      action("기본 순서로", () => {
+        order.splice(0, order.length, ...menuItems.keys());
+        draw();
+        notice("");
+      }),
+      action("순서 저장", () => {
+        if (persist({ ...profile, menu: order })) {
+          applyMenu();
+          panel.close();
+        }
+      }));
+  };
+
   function showName() {
     const name = profile?.name?.trim();
     $("#nickname").textContent = name || "초보 차곡이";
@@ -56,6 +109,7 @@ const household = (() => {
   }
   async function connect(session) {
     key = profile = null;
+    applyMenu();
     journal = [];
     closeOverlay();
     panel.close();
@@ -72,6 +126,7 @@ const household = (() => {
         name: "",
       };
       showName();
+      applyMenu();
       if (
         !profile.seen &&
         !document.querySelector("dialog:modal") &&
@@ -250,6 +305,52 @@ const household = (() => {
       for (const input of form.elements) input.disabled = false;
     }
   }
+  function editBudget(data) {
+    if (!requireUser()) return;
+    open("예산 설정");
+    const form = el("form");
+    const fields = [];
+    for (const [key, label, spent] of [
+      ["monthly", "이번 달 예산", data.total],
+      ["weekly", "이번 주 예산", data.week_total],
+    ]) {
+      const input = field(form, label + " (원)", data.budgets[key], "text", 11);
+      input.inputMode = "numeric";
+      input.required = false;
+      input.placeholder = "미설정";
+      const preview = el("output");
+      preview.setAttribute("aria-live", "polite");
+      form.append(preview);
+      fields.push({ key, input, spent, preview });
+    }
+    function calculate() {
+      const values = { as_of: data.end };
+      for (const { key, input, spent, preview } of fields) {
+        const raw = input.value.trim();
+        const valid = !raw || /^(?:[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})$/.test(raw);
+        const amount = raw ? Number(raw.replaceAll(",", "")) : null;
+        const error = valid ? "" : "0부터 999,999,999까지 원 단위로 입력해 주세요.";
+        input.setCustomValidity(error);
+        preview.textContent = error || "지출 " + won(spent) + " · " + balanceText(amount, spent);
+        preview.className = !valid || (amount != null && spent > amount) ? "over" : "";
+        values[key] = amount;
+      }
+      return values;
+    }
+    form.oninput = calculate;
+    calculate();
+    form.append(
+      el("small", "식비를 포함한 전체 지출 기준이에요. 월 예산은 매월 1일, 주 예산은 월요일에 새로 시작해요. 비워서 저장하면 해당 예산이 해제돼요."),
+      el("button", "예산 저장"),
+    );
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const values = calculate();
+      if (form.reportValidity()) commit(form, "/web/budgets", values, () => {});
+    };
+    body.append(form);
+  }
+
   function expenseRow(x) {
     const entry = row(
       x.merchant || "구매",
@@ -558,5 +659,5 @@ const household = (() => {
     window.addEventListener("hashchange", stop);
     $("#ask").addEventListener("submit", stop);
   }
-  return { closeOverlay, connect, editExpense, expenseRow, record, stockReview };
+  return { closeOverlay, connect, editBudget, editExpense, expenseRow, record, stockReview };
 })();

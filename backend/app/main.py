@@ -47,6 +47,11 @@ async def monthly_expenses(ctx=Depends(session.current)):
     return await spending.current_month(ctx)
 
 
+@app.post("/web/budgets")
+async def update_budgets(body: spending.WalletBudget, ctx=Depends(session.current)):
+    return await spending.save_budget(ctx, body)
+
+
 class Health(BaseModel):
     status: Literal["ok"] = "ok"
     version: Literal[1] = 1

@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import date
 from uuid import uuid4
 
@@ -27,7 +28,11 @@ def test_web_routes(monkeypatch):
             drawer = index.text.split('<dialog id="drawer"', 1)[1].split(
                 "</dialog>", 1
             )[0]
-            for route in ("home", "today", "fridge", "money", "calendar"):
+            assert "#today" not in drawer and "오늘의 살림" not in index.text
+            assert "식재료 캘린더" not in drawer
+            assert drawer.index("#calendar") < drawer.index("journalMenu")
+            assert 'id="editMenu"' in drawer
+            for route in ("home", "fridge", "money", "calendar"):
                 assert f'href="#{route}"' in drawer
             for action in ("journalMenu", "helpOpen", "settingsOpen", "drawerAccount"):
                 assert f'id="{action}"' in drawer
@@ -103,7 +108,9 @@ def test_wallet_month(monkeypatch):
                 }
             ] * 31
 
-            async def rpc(token, method, args):
+            async def rpc(token, method, args=None):
+                if method == "food_home":
+                    return {"preferences": {}, "spent": 0, "ledger": [], "stock": []}
                 assert token == "token" and method == "expense_period"
                 assert args == {"first_day": "2028-02-01", "last_day": "2028-02-29"}
                 return rows
@@ -121,6 +128,84 @@ def test_wallet_month(monkeypatch):
             assert (
                 empty["total"] == 0 and empty["expenses"] == empty["categories"] == []
             )
+
+    asyncio.run(run())
+
+
+def test_web_budgets_preserve_profile_and_roll_over(monkeypatch):
+    settings = {"weekly": 50000, "likes": "두부", "_chat_v1": {"오븐": "없음"}}
+    saved = settings.copy()
+    day = date(2027, 1, 1)
+    monkeypatch.setattr(rotation, "today", lambda: day)
+
+    def upstream(req):
+        name = req.url.path.rsplit("/", 1)[-1]
+        data = json.loads(req.content)
+        if name == "meal_memory":
+            saved.clear()
+            saved.update(data["p"])
+            return httpx.Response(204)
+        if name == "food_home":
+            return httpx.Response(
+                200,
+                json={"preferences": saved, "stock": [], "spent": 1300, "ledger": []},
+            )
+        assert name == "expense_period"
+        return httpx.Response(
+            200,
+            json=[
+                {
+                    "day": d,
+                    "merchant": "마트",
+                    "fixed": False,
+                    "lines": [{"amount": amount, "food": False, "name": "세제"}],
+                }
+                for d, amount in [("2026-12-31", 2700), ("2027-01-01", 3000)]
+                if data["first_day"] <= d <= data["last_day"]
+            ],
+        )
+
+    async def run():
+        nonlocal day
+        route = "/web/budgets"
+        payload = {"as_of": str(day), "monthly": 100000, "weekly": 0}
+        async with (
+            httpx.AsyncClient(
+                transport=httpx.MockTransport(upstream), base_url="https://db.invalid"
+            ) as db,
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test"
+            ) as c,
+        ):
+            assert (await c.post(route, json=payload)).status_code == 401
+            ctx = (uuid4(), db)
+            monkeypatch.setitem(app.dependency_overrides, session.current, lambda: ctx)
+            for invalid in [-1, 1.1, True, 1000000000]:
+                assert (
+                    await c.post(route, json=payload | {"monthly": invalid})
+                ).status_code == 422
+            assert (await c.post(route, json=payload)).json() is True
+            report = (await c.get("/web/expenses/month")).json()
+            assert report["total"] == 3000 and report["week_total"] == 5700
+            assert report["week_start"] == "2026-12-28"
+            assert report["budgets"] == {"monthly": 100000, "weekly": 0}
+            assert report["recent"]["weekly"] == 50000
+            assert (await food.home(ctx))["preferences"] == {
+                "weekly": 50000,
+                "likes": "두부",
+            }
+            await food.preferences(food.Preferences(weekly=50000, likes="두부"), ctx)
+            assert saved["_chat_v1"] == settings["_chat_v1"]
+            day = date(2027, 1, 4)
+            assert (await c.post(route, json=payload)).status_code == 409
+            report = (await c.get("/web/expenses/month")).json()
+            assert report["budgets"] == {"monthly": 100000}
+            assert report["week_total"] == 0
+            day = date(2027, 2, 1)
+            assert (await c.get("/web/expenses/month")).json()["budgets"] == {}
+            clear = {"as_of": str(day), "monthly": None, "weekly": None}
+            assert (await c.post(route, json=clear)).json() is True
+            assert saved == settings
 
     asyncio.run(run())
 

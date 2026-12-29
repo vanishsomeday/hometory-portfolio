@@ -56,7 +56,6 @@
         <section id="stock">
           <div class="heading">
             <h2>냉장노트</h2>
-            <a href="#fridge">전체 보기 →</a>
             <button id="clearFridge" hidden>냉장고 털기</button>
           </div>
           <a id="seasonLink" href="#season" hidden>이달의 제철 재료 보기 →</a>
@@ -71,19 +70,17 @@
           <div id="items"></div>
         </section>
         <section id="wallet">
-          <div class="heading">
-            <h2>살림지갑</h2>
-            <a href="#money">지출 내역 →</a>
+          <div id="monthReport" aria-live="polite"></div>
+          <div id="recentLedger" hidden>
+            <p>이번 주 남은 식비</p>
+            <strong id="left"></strong>
+            <progress id="bar" aria-label="이번 주 식비 사용 비율"></progress>
+            <div id="amounts"></div>
+            <div id="ledger"></div>
           </div>
-          <div id="monthReport" aria-live="polite" hidden></div>
-          <p>이번 주 남은 식비</p>
-          <strong id="left"></strong>
-          <progress id="bar" aria-label="이번 주 식비 사용 비율"></progress>
-          <div id="amounts"></div>
-          <div id="ledger"></div>
         </section>
       </div>
-      <section id="calendar" hidden aria-label="식재료 캘린더"></section>
+      <section id="calendar" hidden aria-label="캘린더"></section>
       <section id="season" hidden>
         <a href="#fridge">← 냉장노트</a>
         <p>냉장노트에 없는 제철 재료를 찾아보세요.</p>
@@ -250,16 +247,22 @@
           </svg>
         </button>
       </div>
-      <a href="#home"><img src="/static/DiaryChat.svg" alt="" />토리와 대화</a>
-      <a href="#today"><img src="/static/MenuHome.svg" alt="" />오늘의 살림</a>
-      <button id="journalMenu">
-        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v6l3 2"/>
-        </svg>토리로그
+      <nav id="mainNav" aria-label="주요 메뉴">
+        <a href="#home"><img src="/static/DiaryChat.svg" alt="" />토리와 대화</a>
+        <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
+        <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
+        <a href="#calendar"><img src="/static/MenuCalendar.svg" alt="" />캘린더</a>
+        <button id="journalMenu">
+          <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M3 10a9 9 0 1 1 2 8M3 4v6h6M12 7v6l3 2"/>
+          </svg>토리로그
+        </button>
+      </nav>
+      <button id="editMenu">
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"/>
+        </svg>메뉴 순서 변경
       </button>
-      <a href="#fridge"><img src="/static/DiaryFridge.svg" alt="" />냉장노트</a>
-      <a href="#money"><img src="/static/DiaryAcorn.svg" alt="" />살림지갑</a>
-      <a href="#calendar"><img src="/static/MenuCalendar.svg" alt="" />식재료 캘린더</a>
       <section id="recent" aria-label="최근 대화" hidden>
         <h2>최근 대화</h2>
         <div></div>

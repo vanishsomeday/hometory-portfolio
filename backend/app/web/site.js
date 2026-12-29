@@ -7,10 +7,9 @@ const $ = (s) => document.querySelector(s),
   };
 const views = {
   home: "토리와 대화",
-  today: "오늘의 살림",
   fridge: "냉장노트",
   money: "살림지갑",
-  calendar: "식재료 캘린더",
+  calendar: "캘린더",
   season: "제철 재료",
 };
 const sample = {
@@ -347,6 +346,10 @@ function exampleMonth() {
   return {
     start: end.slice(0, 8) + "01",
     end,
+    week_start: koreaDay(-((new Date(end).getUTCDay() + 6) % 7)),
+    week_total: sample.spent,
+    budgets: {},
+    recent: sample,
     total: sample.spent,
     categories: [["식비", sample.spent]],
     expenses: sample.ledger.map((x) => ({
@@ -355,24 +358,55 @@ function exampleMonth() {
   };
 }
 
+function balanceText(limit, spent) {
+  if (limit == null) return "예산 미설정";
+  const amount = limit - spent;
+  return amount < 0 ? won(-amount) + " 초과" : won(amount) + " 남음";
+}
+
 function monthReport(data) {
   const report = $("#monthReport");
-  const heading = el("div");
-  heading.className = "month-total";
   const date = (day) => day.slice(5).replace("-", ".");
+  const heading = el("div");
+  heading.className = "budget-heading";
+  const hasLimit = Object.keys(data.budgets).length > 0;
   heading.append(
-    el("h2", "이번 달 지출"),
-    el("strong", won(data.total)),
-    el("span", date(data.start) + " – " + date(data.end) + " · " + data.expenses.length + "건"),
+    el("h2", "지출과 예산"),
+    action(hasLimit ? "예산 수정" : "예산 설정", () => household.editBudget(data)),
   );
-  report.replaceChildren(heading);
+  const periods = el("div");
+  periods.className = "budget-periods";
+  for (const [key, label, start, spent] of [
+    ["monthly", "이번 달", data.start, data.total],
+    ["weekly", "이번 주", data.week_start, data.week_total],
+  ]) {
+    const limit = data.budgets[key];
+    const card = el("div");
+    const balance = el("b", balanceText(limit, spent));
+    balance.className = limit == null ? "unset" : spent > limit ? "over" : "available";
+    card.append(
+      el("h3", label + " 지출"),
+      el("small", date(start) + " – " + date(data.end)),
+      el("strong", won(spent)),
+    );
+    if (limit != null) {
+      const bar = el("progress");
+      bar.max = Math.max(limit, 1);
+      bar.value = spent;
+      bar.setAttribute("aria-label", label + " 예산 사용 비율");
+      card.append(bar, el("span", "예산 " + won(limit)));
+    }
+    card.append(balance);
+    periods.append(card);
+  }
+  report.replaceChildren(heading, periods);
   if (!data.expenses.length) {
     report.append(el("p", "이번 달에 등록한 지출이 없어요."));
     return;
   }
   const categories = el("div");
   categories.className = "spend-groups";
-  categories.append(el("h3", "항목별 지출"), el("small", "상호와 품목명으로 추정한 분류예요."));
+  categories.append(el("h3", "이번 달 항목별 지출"), el("small", "상호와 품목명으로 추정한 분류예요."));
   for (const [category, amount] of data.categories) {
     const line = el("div");
     const bar = el("progress");
@@ -382,7 +416,7 @@ function monthReport(data) {
     line.append(el("span", category), bar, el("b", won(amount)));
     categories.append(line);
   }
-  report.append(categories, el("h3", "결제 내역"));
+  report.append(categories, el("h3", "이번 달 결제 내역 · " + data.expenses.length + "건"));
   for (const item of data.expenses) {
     const entry = el("div");
     entry.className = "purchase";
@@ -411,10 +445,15 @@ function monthReport(data) {
 
 async function loadMonth(id) {
   const report = $("#monthReport");
+  $("#recentLedger").hidden = true;
   report.textContent = "이번 달 지출을 불러오고 있어요…";
   try {
     const month = auth ? await api("/web/expenses/month") : exampleMonth();
-    if (id === version && month) monthReport(month);
+    if (id === version && month) {
+      monthReport(month);
+      showBudget(month.recent);
+      $("#recentLedger").hidden = false;
+    }
   } catch {
     if (id === version)
       report.replaceChildren(el("p", "이번 달 지출을 불러오지 못했어요."), action("다시 시도", render));
@@ -422,8 +461,6 @@ async function loadMonth(id) {
 }
 
 function show(data) {
-  if (current !== "fridge") showBudget(data);
-  if (current === "money") return;
   $("#resume").hidden = !data.pending;
   $("#resume").dataset.key = data.pending || "";
   const term = $("#search").value.trim().toLowerCase();
@@ -432,7 +469,7 @@ function show(data) {
   const items = $("#items");
   items.replaceChildren();
   const rows = new Map();
-  for (const x of stock.slice(0, current === "today" ? 4 : undefined)) {
+  for (const x of stock) {
     const { entry, container } = pantryRow(x);
     items.append(container);
     if (auth && entry.querySelector(".placeholder")) {
@@ -461,18 +498,15 @@ function showBudget(data) {
   );
   if (!data.ledger.length)
     $("#ledger").append(el("p", "기록된 지출이 없어요."));
-  if (current === "money") {
-    const recent = el("details");
-    recent.append(el("summary", "최근 지출 내역 · 다른 달 포함"), ...$("#ledger").childNodes);
-    $("#ledger").replaceChildren(recent);
-  }
+  const recent = el("details");
+  recent.append(el("summary", "최근 지출 내역 · 다른 달 포함"), ...$("#ledger").childNodes);
+  $("#ledger").replaceChildren(recent);
 }
 async function render() {
   current = Object.hasOwn(views, location.hash.slice(1))
     ? location.hash.slice(1)
     : "home";
   const home = current === "home",
-    today = current === "today",
     id = ++version;
   $("h1").textContent = home ? "차곡" : views[current];
   showRecent();
@@ -482,14 +516,10 @@ async function render() {
     else a.removeAttribute("aria-current");
   }
   $("#talk").hidden = !home;
-  $("#addReceipt").hidden = !auth || !["today", "fridge", "money"].includes(current);
-  $(".columns").hidden = !today && !["fridge", "money"].includes(current);
-  for (const a of document.querySelectorAll(".heading a")) a.hidden = !today;
-  $("#stock").hidden = !today && current !== "fridge";
-  $("#wallet").hidden = !today && current !== "money";
-  $("#wallet .heading").hidden = !today;
-  $("#monthReport").hidden = current !== "money";
-  if (current === "money") void loadMonth(id);
+  $("#addReceipt").hidden = !auth || !["fridge", "money"].includes(current);
+  $(".columns").hidden = !["fridge", "money"].includes(current);
+  $("#stock").hidden = current !== "fridge";
+  $("#wallet").hidden = current !== "money";
   $("#calendar").hidden = current !== "calendar";
   $("#season").hidden = current !== "season";
   $("#seasonLink").hidden = $("#clearFridge").hidden = current !== "fridge";
@@ -497,9 +527,10 @@ async function render() {
   if (current !== "fridge") $("#search").value = "";
   if (home) resizeQuestion();
   $("#alert").textContent = "";
-  if (!["today", "fridge", "money", "calendar"].includes(current)) return;
+  if (current === "money") return loadMonth(id);
+  if (current !== "fridge" && current !== "calendar") return;
   try {
-    const data = auth ? await api("/web/home?short=" + today) : sample;
+    const data = auth ? await api("/web/home?short=false") : sample;
     if (data && id === version) {
       if (current === "calendar") foodCalendar.draw(data.stock);
       else show(data);
@@ -513,7 +544,7 @@ window.addEventListener("hashchange", () => {
   render();
 });
 window.addEventListener("focus", () => {
-  if (auth && !busy) render();
+  if (auth && !busy && !document.querySelector("dialog:modal")) render();
 });
 function action(label, fn) {
   let a = el("button", label);
