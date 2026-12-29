@@ -6,6 +6,19 @@ const vm = require("node:vm");
 const api = { $: () => ({}), koreaDay: () => "2026-12-29" };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../app/web/calendar.js"), "utf8"), api);
 
+test("calendar outflows show a single minus in cells, compact labels and details", () => {
+  const amount = 28800;
+  const spending = api.calendarSpending(amount);
+  assert.equal(spending.exact, "-28,800");
+  assert.equal(spending.full, "-28,800원");
+  assert.equal(api.calendarSpending(1250000).short, "-130만");
+  assert.equal(api.calendarSpending(100000000).short, "-1억");
+});
+
+test("calendar omits days with no spending and never shows negative zero", () => {
+  for (const amount of [undefined, null, 0, -0]) assert.equal(api.calendarSpending(amount), null);
+});
+
 test("expiry wording and calendar colour agree across the new year", () => {
   for (const [date, when, level] of [
     ["2026-12-28", "1일 경과", "urgent"],

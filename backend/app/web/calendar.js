@@ -1,4 +1,13 @@
 "use strict";
+function calendarSpending(amount) {
+  if (!(amount > 0)) return null;
+  const exact = (-amount).toLocaleString("ko-KR");
+  const short = (-amount).toLocaleString("ko-KR", {
+    notation: "compact", maximumSignificantDigits: 2,
+  });
+  return { exact, short, full: exact + "원" };
+}
+
 function expiryLevel(item, days) {
   if (item.expiry_type === "check") return "check";
   if (days <= 1) return "urgent";
@@ -114,8 +123,9 @@ const foodCalendar = (() => {
       cell.setAttribute("aria-pressed", String(selected === key));
       if (key === today) cell.setAttribute("aria-current", "date");
       const amount = totals.get(key);
+      const spending = calendarSpending(amount);
       cell.setAttribute("aria-label", key + " · 재료 " + entries.length + "건" +
-        (amount ? " · 지출 " + won(amount) : ""));
+        (spending ? " · 지출 " + spending.full : ""));
       cell.append(el("span", n));
       if (entries.length) {
         const { item, level, kind, when } = entries[0];
@@ -133,17 +143,13 @@ const foodCalendar = (() => {
           photos.get(item.name).push(badge);
         }
       }
-      if (amount) {
+      if (spending) {
         const label = el("small");
         label.className = "day-spending";
-        label.title = won(amount);
-        const exact = el("b", amount.toLocaleString("ko-KR"));
-        const short = el("b", amount.toLocaleString("ko-KR", {
-          notation: "compact", maximumSignificantDigits: 2,
-        }));
+        label.title = spending.full;
         label.classList.toggle("large", amount >= 100000);
         label.classList.toggle("huge", amount >= 10000000);
-        label.append(exact, short);
+        label.append(el("span", spending.exact), el("span", spending.short));
         cell.append(label);
       }
       grid.append(cell);
@@ -158,9 +164,9 @@ const foodCalendar = (() => {
     const items = byDate.get(selected) || [];
     const details = el("div");
     details.setAttribute("aria-live", "polite");
-    const expense = totals.get(selected);
+    const expense = calendarSpending(totals.get(selected));
     const title = el("h3", month + "월 " + day + "일 · 재료 " + items.length + "건");
-    if (expense) title.append(withIcon(el("strong", "지출 " + won(expense)), "Wallet"));
+    if (expense) title.append(withIcon(el("strong", "지출 " + expense.full), "Wallet"));
     details.append(title);
     if (!items.length) details.append(el("p", "이날 확인할 재료가 없어요."));
     for (const { item: x, kind, level, when } of items) {
