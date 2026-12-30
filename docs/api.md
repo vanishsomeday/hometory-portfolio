@@ -59,6 +59,8 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 POST /chat에서 자연어 질문을 모델이 살림과 무관하다고 분류하면 내부 작업 out_of_scope를 사용한다. 이때 생성문과 선택지, 기억 후보는 버리고 text_delta 없이 고정된 지원 범위 안내를 type=chat으로 보낸다. 일반 생활 답변은 기존처럼 스트리밍한다.
 
+인증된 GET /web/equipment는 계정 기억과 지원 항목 그룹, 저장 한도를 반환한다. POST /web/equipment는 name과 이전 상태 previous 및 새 상태 state를 받는다. 상태는 있음, 없음 또는 null(미등록)이다. 동시 변경은 409, 허용되지 않은 항목이나 한도 초과는 422로 거절한다. 두 요청 모두 AI를 호출하지 않는다.
+
 GET /web/memory는 로그인한 웹 세션의 get_chat_profile 결과를 이름과 상태의 객체로 반환한다. 비로그인 요청은 401이며 응답을 캐시하지 않는다.
 
 POST /chat의 내부 계획에서 recall_selection은 최근 대화의 선택 기록을 확인한다. suggest_takeout은 조건 배열과 길이가 일치하고 모든 값이 참인 후보만 남겨 두 개면 comparison, 하나 이하면 일반 답변으로 전달한다. 후보가 많으면 앞의 두 개를 쓴다. 요리 생성이 실패해도 지정 요리는 type=recipe, state=needs_input으로 남겨 다음 분량 요청에서 참조한다. 웹은 recipe.stock_note가 있으면 기한 경과로 제외된 재료를 표시한다. 전체 재고 응답은 check_date, expiry_type, estimated가 있을 때 기한의 종류와 남은 기간을 함께 표시한다.

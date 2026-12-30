@@ -167,6 +167,84 @@ const household = (() => {
     );
     body.append(action("설정 열기", settings));
   }
+  function equipmentSettings() {
+    const account = epoch, area = el("section"), notice = el("small");
+    area.className = "equipment";
+    notice.setAttribute("role", "status");
+    body.append(el("h3", "우리 집 가전·조리도구"), area, notice);
+    const active = () => account === epoch && area.isConnected && panel.open;
+    async function load() {
+      area.replaceChildren(el("small", "계정에서 불러오는 중…"));
+      notice.textContent = "";
+      try {
+        const data = await api("/web/equipment");
+        if (active()) render(data);
+      } catch {
+        if (active()) area.replaceChildren(el("p", "가전과 기억을 불러오지 못했어요."), action("다시 불러오기", load));
+      }
+    }
+    function render({ facts, groups, limit }, selected) {
+      const names = Object.values(groups).flat();
+      const other = Object.entries(facts).filter(([key]) => !names.includes(key));
+      const rows = [];
+      for (const state of ["있음", "없음"]) {
+        const items = names.filter(name => facts[name] === state);
+        if (items.length) rows.push(el("p", state + " · " + items.join(", ")));
+      }
+      if (!rows.length) rows.push(el("p", "아직 등록한 가전이나 도구가 없어요."));
+      const item = el("select"), state = el("select"), save = el("button", "저장");
+      item.setAttribute("aria-label", "가전 또는 도구");
+      state.setAttribute("aria-label", "보유 상태");
+      item.add(new Option("항목 선택", ""));
+      for (const [label, entries] of Object.entries(groups)) {
+        const group = el("optgroup");
+        group.label = label;
+        for (const name of entries) group.append(new Option(name, name));
+        item.append(group);
+      }
+      for (const value of ["", "있음", "없음"]) state.add(new Option(value || "미등록", value));
+      if (selected) item.value = selected;
+      function changed() {
+        notice.textContent = "";
+        save.disabled = !item.value || state.value === (facts[item.value] || "");
+        if (!save.disabled && !facts[item.value] && Object.keys(facts).length >= limit) {
+          save.disabled = true;
+          notice.textContent = "기억 " + limit + "개가 가득 찼어요. 기존 항목을 먼저 지워 주세요.";
+        }
+      }
+      item.onchange = () => {
+        state.disabled = !item.value;
+        state.value = facts[item.value] || "";
+        changed();
+      };
+      state.onchange = changed;
+      item.onchange();
+      save.onclick = async () => {
+        const name = item.value;
+        item.disabled = state.disabled = save.disabled = true;
+        notice.textContent = "저장 중…";
+        try {
+          const data = await api("/web/equipment", {
+            name, previous: facts[name] || null, state: state.value || null,
+          });
+          if (!active()) return;
+          render(data, name);
+          notice.textContent = name + " · " + (state.value || "미등록") + "으로 저장했어요.";
+        } catch (error) {
+          if (!active()) return;
+          notice.textContent = error.status === 409
+            ? "기억이 변경됐어요. 다시 불러와 주세요."
+            : "저장 결과를 확인하지 못했어요. 다시 불러와 주세요.";
+          area.append(action("다시 불러오기", load));
+        }
+      };
+      const controls = el("div");
+      controls.append(item, state, save);
+      area.replaceChildren(...rows, controls, el("small", "계정에 저장해 토리가 참고해요. 미등록으로 저장하면 해당 기억을 지워요."));
+      if (other.length) area.append(el("h3", "토리가 기억한 내용"), el("p", other.map(pair => pair.join(" ")).join(" · ")));
+    }
+    load();
+  }
   function settings() {
     open("설정", "MenuSettings");
     if (!auth || profile) {
@@ -174,20 +252,8 @@ const household = (() => {
       $("#editMenu").onclick = editMenu;
     }
     body.append(action("처음 안내 다시 보기", intro));
+    if (auth) equipmentSettings();
     if (auth && profile) {
-      const remembered = el("p", "기억을 불러오고 있어요…");
-      remembered.setAttribute("aria-live", "polite");
-      body.append(el("h3", "토리가 기억한 내용"), remembered);
-      const account = epoch;
-      api("/web/memory").then((data) => {
-        if (epoch !== account || !remembered.isConnected || !data) return;
-        const facts = Object.entries(data);
-        remembered.textContent = facts.length
-          ? facts.map(([name, state]) => name + " " + state).join(" · ")
-          : "저장된 취향이나 조리도구가 없어요.";
-      }).catch(() => {
-        if (account === epoch) remembered.textContent = "기억을 불러오지 못했어요.";
-      });
       const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
       name.required = false;
       name.placeholder = "이름 또는 별명";
@@ -203,12 +269,18 @@ const household = (() => {
     }
     const status = el("small", "서버 연결 확인 중…");
     body.append(status);
-    fetch("/health", { cache: "no-store", signal: AbortSignal.timeout(10000) })
+    function checkHealth() {
+      status.textContent = "서버 연결 확인 중…";
+      fetch("/health", { cache: "no-store", signal: AbortSignal.timeout(10000) })
       .then(async (response) => {
         if (!response.ok || (await response.json()).status !== "ok") throw Error();
         status.textContent = "서버 연결됨";
       })
-      .catch(() => { status.textContent = "서버에 연결하지 못했어요."; });
+      .catch(() => {
+        status.replaceChildren("서버 연결을 확인하지 못했어요. ", action("다시 확인", checkHealth));
+      });
+    }
+    checkHealth();
     if (profile && !profile.seen) persist({ ...profile, seen: true });
   }
   function help() {
