@@ -199,8 +199,13 @@ const household = (() => {
     }
     function render({ facts, groups, limit }) {
       const names = new Set(Object.values(groups).flat());
-      const hidden = new Set(["냄비", "찜기", "프라이팬", "가스레인지", "전기레인지", "인덕션"]);
-      const ranges = ["쿡탑", "가스레인지", "전기레인지", "인덕션"];
+      const variants = {
+        쿡탑: ["가스레인지", "전기레인지", "인덕션"],
+        세탁기: ["드럼세탁기", "통돌이세탁기"],
+        밥솥: ["전기밥솥"],
+      };
+      const hidden = new Set(["냄비", "찜기", "프라이팬", ...Object.values(variants).flat()]);
+      const keys = name => [name, ...(variants[name] || [])];
       const other = Object.entries(facts).filter(([key]) => !names.has(key));
       const draft = new Map();
       const scroll = area.scrollTop;
@@ -209,7 +214,7 @@ const household = (() => {
         let count = Object.keys(facts).length;
         for (const [name, state] of draft) {
           // Check every legacy type together so another device's edit cannot be lost.
-          for (const key of name === "쿡탑" ? ranges : [name]) {
+          for (const key of keys(name)) {
             const previous = facts[key] || null;
             const next = key === name ? state : null;
             changes.push({ name: key, previous, state: next });
@@ -220,38 +225,32 @@ const household = (() => {
         status.textContent = count > limit
           ? "기억 한도 " + limit + "개를 넘었어요. 선택을 줄이거나 기존 항목을 초기화해 주세요."
           : draft.size ? draft.size + "개 변경 · 저장하기를 누르면 계정에 반영돼요."
-          : "쿡탑은 가스레인지·전기레인지·인덕션을 포함해요.";
+          : "보유한 항목을 선택해 주세요.";
       }
       area.replaceChildren();
+      const resets = el("details");
+      resets.append(el("summary", "보유 기록 초기화"));
       for (const label of Object.keys(groups).sort().reverse()) {
         const grid = el("div");
         grid.className = "equipment-grid";
         area.append(el("h3", label), grid);
         for (const name of groups[label]) {
           if (hidden.has(name)) continue;
-          const previous = name === "쿡탑"
-            ? ranges.some(key => facts[key] === "있음") ? "있음" : facts[name] || null
-            : facts[name] || null;
-          const tile = el("div");
+          const states = keys(name).map(key => facts[key]);
+          const previous = states.includes("있음") ? "있음" : states.includes("없음") ? "없음" : null;
           let value = previous;
-          const toggle = action(name, () => {
+          const title = name === "쿡탑" ? "가스레인지·전기레인지·인덕션" : name;
+          const tile = action(title, () => {
             const next = value === "있음" ? "없음" : "있음";
             update(!previous && next === "없음" ? null : next);
           });
-          toggle.setAttribute("role", "switch");
-          toggle.setAttribute("aria-label", name + " 보유");
-          const state = el("span");
-          toggle.append(state);
-          tile.append(toggle);
-          if (previous) {
-            const reset = action("초기화", () => update(null));
-            reset.setAttribute("aria-label", name + " 미등록으로 초기화");
-            tile.append(reset);
-          }
+          if (name === "쿡탑") tile.className = "range-tile";
+          const reset = previous && action(title, () => update(value === null ? previous : null));
+          if (reset) resets.append(reset);
           function update(next) {
             value = next;
-            toggle.setAttribute("aria-checked", String(value === "있음"));
-            state.textContent = value || "미등록";
+            tile.setAttribute("aria-pressed", String(value === "있음"));
+            if (reset) reset.textContent = title + (value === null ? " 초기화 취소" : " 초기화");
             if (value === previous) draft.delete(name);
             else draft.set(name, value);
             refresh();
@@ -260,6 +259,7 @@ const household = (() => {
           grid.append(tile);
         }
       }
+      if (resets.childElementCount > 1) area.append(resets);
       if (other.length) area.append(el("h3", "토리가 기억한 내용"), el("p", other.map(pair => pair.join(" ")).join(" · ")));
       area.scrollTop = scroll;
     }

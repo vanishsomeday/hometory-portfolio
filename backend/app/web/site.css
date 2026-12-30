@@ -1427,6 +1427,9 @@ body:has(#drawer[open]) #reset { display: none; }
 #panelContent button.sign-out { color: #b42318; background: #fff2ef; }
 #panelContent .equipment {
   min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   max-height: clamp(150px, 90dvh - 310px, 520px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1434,52 +1437,33 @@ body:has(#drawer[open]) #reset { display: none; }
 }
 #panelContent button.equipment-save { background: var(--main); min-height: 44px; }
 #panelContent button.equipment-save:disabled { background: #eeeae6; color: var(--muted); opacity: 1; cursor: default; }
-.equipment h3 { font-size: 16px; margin: 20px 0 10px; }
+.equipment h3 { font-size: 15px; margin: 14px 0 8px; }
 .equipment h3:first-child { margin-top: 0; }
 .equipment p { margin: 0; overflow-wrap: anywhere; }
 .equipment-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(86px, 100%), 1fr));
+  gap: 6px;
 }
-#panelContent .equipment-grid [role="switch"] {
-  width: 100%;
+#panelContent .equipment-grid button {
+  min-height: 44px;
+  padding: 7px 3px;
+  color: var(--muted);
   background: #f7f7f7;
   border: 1px solid var(--rule);
   font-size: 14px;
-  padding: 12px 4px;
+  font-weight: 500;
 }
-#panelContent .equipment-grid [aria-checked="true"] {
+#panelContent .equipment-grid button[aria-pressed="true"] {
   background: var(--soft);
   border-color: var(--main);
+  box-shadow: inset 0 0 0 1px var(--main);
+  color: var(--accent);
+  font-weight: 700;
 }
-.equipment-grid [role="switch"] span {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 9px;
-  color: var(--muted);
-  font-size: 13px;
-}
-.equipment-grid [role="switch"] span::before {
-  content: "";
-  width: 34px;
-  height: 20px;
-  border-radius: 12px;
-  background: radial-gradient(circle at 10px center, white 7px, transparent 7.5px) #807975;
-}
-.equipment-grid [aria-checked="true"] span { color: var(--accent); }
-.equipment-grid [aria-checked="true"] span::before {
-  background: radial-gradient(circle at 24px center, white 7px, transparent 7.5px) var(--accent);
-}
-#panelContent .equipment-grid [role="switch"] + button {
-  width: 100%;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  padding: 7px 0;
-}
+#panelContent .equipment details { margin: 16px 0 0; padding: 0; }
+#panelContent .equipment details button { margin: 6px 6px 0 0; font-size: 13px; }
+.equipment-grid .range-tile { grid-column: 1 / -1; order: 1; }
 .equipment-grid button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 
 #tori:active { transform: scale(0.95); }
