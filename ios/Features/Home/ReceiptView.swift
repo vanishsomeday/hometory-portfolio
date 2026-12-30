@@ -45,6 +45,8 @@ struct ReceiptView: View {
 
   @State private var key = UUID()
   @State private var job: UUID?
+  @State private var skipPending = false
+  private var activePending: UUID? { skipPending ? nil : pending }
   @State private var form = ReceiptForm()
   private enum Stage: Int { case input, summary, details, review, saved, editing }
   @State private var stage: Stage = .input
@@ -63,7 +65,7 @@ struct ReceiptView: View {
   @State private var requested: Set<EstimateInput> = []
   @State private var fetchingDates = false
   private var inputs: [EstimateInput] {
-    guard job == nil, pending == nil, frozen == nil, !typingIngredient,
+    guard job == nil, activePending == nil, frozen == nil, !typingIngredient,
       stage == .editing || stage == .details
     else { return [] }
     return form.items.compactMap { line in
@@ -120,7 +122,7 @@ struct ReceiptView: View {
   }
   private var valid: Bool { validation == nil }
   private var choosingInput: Bool {
-    stage == .input && job == nil && pending == nil
+    stage == .input && job == nil && activePending == nil
   }
 
   @ViewBuilder private var statusRows: some View {
@@ -200,8 +202,16 @@ struct ReceiptView: View {
         statusRows
         if stage == .editing {
           editor
-        } else if let id = job ?? pending {
+        } else if let id = job ?? activePending {
           Section("분석 중이거나 확인할 영수증이 있어요") {
+            Button("새 영수증 등록") {
+              skipPending = true
+              job = nil
+              key = UUID()
+              jpeg = nil
+              photo = nil
+              issue = ""
+            }
             Button("결과 불러오기") { Task { await recover(id) } }
             Button("이 영수증 그만 보기", role: .destructive) { discard = true }
               .confirmationDialog("이 영수증을 목록에서 제외할까요?", isPresented: $discard) {
@@ -631,10 +641,12 @@ struct ReceiptView: View {
           }
         case .review:
           Button {
+            // Keep form.request_id so an uncertain save cannot duplicate the expense.
+            frozen = nil
             stage = .editing
           } label: {
             Text("내용 수정").receiptAction(false)
-          }.disabled(frozen != nil)
+          }.disabled(working)
           Button {
             Task { await commit() }
           } label: {
@@ -808,6 +820,8 @@ struct ReceiptView: View {
       frozen = nil
       stage = .editing
       issue = "날짜 형식과 금액, 수량을 확인해 주세요."
+    } catch APIError.http(409) {
+      issue = "이미 처리되거나 제외된 영수증이에요. 살림지갑에서 지출을 확인해 주세요."
     } catch { issue = "저장 결과를 확인하지 못했어요. 내 살림을 확인하거나 같은 요청으로 다시 확인해 주세요." }
   }
 }
