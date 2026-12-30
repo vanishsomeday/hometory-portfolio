@@ -108,24 +108,19 @@ final class ChatModel: ObservableObject {
   @Published private var sharedTurns: [Turn]?
   @Published private(set) var before: UUID?
   private var accountEpoch = UUID()
-  private var autoRestore = true
-  func cancelAutoRestore() { autoRestore = false }
   var currentRoom: UUID? { sharedTurns?.first?.threadID ?? activeThread }
-  func refreshRooms(restore: Bool = false) async {
-    let epoch = accountEpoch, view = conversationID
+  func refreshRooms() async {
+    let epoch = accountEpoch
     do {
       let list: [Room] = try await food("web/history/threads")
       guard epoch == accountEpoch, !Task.isCancelled else { return }
       rooms = list
       historyError = nil
-      if restore, autoRestore, view == conversationID, let latest = list.first, outgoing == nil {
-        await loadRoom(latest.thread, automatic: true)
-      }
     } catch {
       if epoch == accountEpoch && !Task.isCancelled { historyError = "최근 대화를 불러오지 못했어요." }
     }
   }
-  func loadRoom(_ thread: UUID, older: Bool = false, automatic: Bool = false) async {
+  func loadRoom(_ thread: UUID, older: Bool = false) async {
     guard !busy, pending == nil, !older || (currentRoom == thread && before != nil) else { return }
     let epoch = accountEpoch, view = conversationID
     busy = true
@@ -135,7 +130,6 @@ final class ChatModel: ObservableObject {
       if older, let before { query.append(URLQueryItem(name: "before", value: before.uuidString)) }
       let page: HistoryPage = try await api.json("web/history", token: token(), payload: nil, query: query)
       guard epoch == accountEpoch, view == conversationID else { return }
-      if automatic && !autoRestore { return }
       let rows = page.turns.filter { $0.thread == thread }.map(\.turn)
       if older {
         sharedTurns = rows + (sharedTurns ?? [])
@@ -344,7 +338,6 @@ final class ChatModel: ObservableObject {
 
   private func forget() {
     accountEpoch = UUID()
-    autoRestore = true
     rooms = []
     sharedTurns = nil
     before = nil
@@ -506,7 +499,6 @@ final class ChatModel: ObservableObject {
     guard !busy, pending == nil, text.count <= 400,
       !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     else { return false }
-    cancelAutoRestore()
     let command =
       action
       ?? (text.trimmingCharacters(in: .whitespacesAndNewlines) == "냉장고 털기" ? "clear_fridge" : nil)

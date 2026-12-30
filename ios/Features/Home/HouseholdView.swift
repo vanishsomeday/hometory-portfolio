@@ -19,7 +19,6 @@ struct HouseholdView: View {
   @State private var draft = ""
   @State private var voice = false
   @State private var chat = false
-  @State private var openedHome = false
   @State private var menu = false
   @State private var afterChat: DrawerAction?
   @State private var help = false
@@ -163,7 +162,7 @@ struct HouseholdView: View {
       }
     }.buttonStyle(.plain)
       .accessibilityHidden(menu && !chat)
-      .overlay(alignment: .leading) { if menu && !chat { drawer } }
+      .overlay(alignment: .trailing) { if menu && !chat { drawer } }
       .sheet(isPresented: $help) { HouseHelp() }
       .sheet(
         isPresented: $voiceEntry,
@@ -192,16 +191,6 @@ struct HouseholdView: View {
       .onAppear { consumeVoiceRequest() }
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("toriVoiceRequest"))) {
         _ in consumeVoiceRequest()
-      }
-      .task {
-        guard !openedHome else { return }
-        openedHome = true
-        if introduced && !chat && !menu {
-          var transaction = Transaction()
-          transaction.disablesAnimations = true
-          withTransaction(transaction) { open() }
-        }
-        await model.refreshRooms(restore: introduced && draft.isEmpty && !voice)
       }
       .task { await reload() }
       .task(id: photoNames) { await loadPhotos() }
@@ -249,8 +238,12 @@ struct HouseholdView: View {
       ) {
         VStack(spacing: 0) {
           HStack {
-            MenuButton(action: openMenu)
-            Text("홈토리").font(.headline)
+            Button {
+              chat = false
+            } label: {
+              Image(systemName: "chevron.left").frame(width: 44, height: 44)
+            }.accessibilityLabel("돌아가기")
+            Text("토리와 이야기하기").font(.headline).lineLimit(1).minimumScaleFactor(0.8)
             Spacer()
             Button {
               model.startConversation()
@@ -260,12 +253,13 @@ struct HouseholdView: View {
             } label: {
               Image(systemName: "square.and.pencil").frame(width: 40, height: 44)
             }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 채팅")
-          }.padding(.horizontal, 14)
+            MenuButton(action: openMenu).foregroundStyle(Color.apricot)
+          }.padding(.trailing, 20)
           ChatView(
             model: model, settingsOpen: menu, initial: draft, listen: voice, keyboard: typing
           ).id(model.conversationID)
         }.accessibilityHidden(menu)
-          .overlay(alignment: .leading) { if menu { drawer } }.background(
+          .overlay(alignment: .trailing) { if menu { drawer } }.background(
             Color.paper.ignoresSafeArea()
           ).preferredColorScheme(.light).tint(.black)
       }
@@ -284,21 +278,23 @@ struct HouseholdView: View {
         page = tab
       }
     case .shared(let thread):
-      open()
-      Task { await model.loadRoom(thread) }
+      Task {
+        await model.loadRoom(thread)
+        if model.signedIn { open() }
+      }
     case .resume(let thread):
       model.resumeConversation(thread)
       open()
     case .newChat:
       model.startConversation()
-      open()
+      open(keyboard: true)
     case .settings: settings = true
     case .help: help = true
     case .logout: logout()
     }
   }
   private var drawer: some View {
-    ZStack(alignment: .leading) {
+    ZStack(alignment: .trailing) {
       Color.chagokBlack.opacity(0.26).ignoresSafeArea()
         .contentShape(Rectangle()).onTapGesture { withAnimation { menu = false } }
         .accessibilityHidden(true).transition(.opacity)
@@ -316,8 +312,8 @@ struct HouseholdView: View {
             navigate(action)
           }
         }
-      }.transition(.move(edge: .leading))
-    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+      }.transition(.move(edge: .trailing))
+    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
   }
 
   private var intro: some View {

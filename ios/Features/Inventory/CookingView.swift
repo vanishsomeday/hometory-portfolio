@@ -78,7 +78,6 @@ struct CookingView: View {
 struct ProposalButton: View {
   let model: ChatModel
   let turn: ChatModel.Turn
-  var showButton = true
   @State private var review: StockReviewRequest?
   var body: some View {
     if let result = turn.result {
@@ -93,14 +92,12 @@ struct ProposalButton: View {
           Text(item.name + " " + amount + (item.kind == "use" ? " 사용" : " 추가")).bold()
         }
       }.padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
-      if showButton {
-        Button {
-          review = StockReviewRequest(id: turn.id, title: turn.question, suggestions: items)
-        } label: {
-          Text("수량 확인 및 수정").houseAction()
-        }
-        .sheet(item: $review) { request in StockReview(model: model, request: request) }
+      Button {
+        review = StockReviewRequest(id: turn.id, title: turn.question, suggestions: items)
+      } label: {
+        Text("수량 확인 및 수정").houseAction()
       }
+      .sheet(item: $review) { request in StockReview(model: model, request: request) }
     }
   }
 }

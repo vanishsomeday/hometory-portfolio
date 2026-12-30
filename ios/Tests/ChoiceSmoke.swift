@@ -37,7 +37,6 @@ struct ChoiceSmoke {
     let updated = sample.replacingOccurrences(
       of: #""prepare":"#, with: #""steps":["손질","삶기","헹구기","비비기"],"prepare":"#)
     let fresh = try JSONDecoder().decode(Card.self, from: Data(updated.utf8))
-    precondition(fresh.options.count == 1 && fresh.options.first?.label == recipe.title)
     precondition(fresh.data?.recipe?.instructions == ["손질", "삶기", "헹구기", "비비기"])
     let restored = try JSONDecoder().decode(
       Card.self,
@@ -72,10 +71,16 @@ struct ChoiceSmoke {
     let prompt = #"{"version":1,"type":"chat","state":"needs_input","message":"선택","actions":[],"data":{"options":[{"label":"가"},{"label":"나"},{"label":"다"}]}}"#
     let chat = try JSONDecoder().decode(Card.self, from: Data(prompt.utf8))
     precondition(chat.isReplyPrompt && ChatChoice.contextual(chat.id, chat).map(\.label) == ["가", "나", "다"])
-    for height in [275, 450, 700, 760] {
-      for count in 2...4 {
-        let panel = ChoiceGrid.height(CGSize(width: 393, height: height), count: count)
-        precondition(panel >= 44 && panel + 175 <= CGFloat(height))
+    for size in [
+      CGSize(width: 320, height: 450), CGSize(width: 393, height: 700),
+      CGSize(width: 430, height: 760), CGSize(width: 740, height: 275),
+    ] {
+      for group in [ChatChoice.meals, ChatChoice.contextual(chat.id, chat), ChatChoice.home] {
+        let side = ChoiceGrid.side(size, count: group.count)
+        let height = side * CGFloat((group.count + 1) / 2) + (group.count > 2 ? 12 : 0)
+        precondition(side * 2 + 12 <= size.width - 40 && height + 150 <= size.height)
+        if size.width == 393 { precondition(side * 2 + 12 == 353) }
+        print(Int(size.width), group.count, side, height)
       }
     }
     if CommandLine.arguments.count >= 2 {

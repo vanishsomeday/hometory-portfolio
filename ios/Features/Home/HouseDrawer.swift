@@ -80,6 +80,13 @@ struct HouseDrawer: View {
     }.disabled(destructive && busy)
   }
 
+  private func roomButton(_ room: ChatModel.Room) -> some View {
+    Button { select(.shared(room.thread)) } label: {
+      Text(room.title).font(.subheadline).lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }.disabled(busy || model.pending != nil)
+  }
   var body: some View {
     GeometryReader { area in
       ScrollView {
@@ -105,10 +112,16 @@ struct HouseDrawer: View {
             } label: {
               Label("새 채팅", systemImage: "square.and.pencil").font(.headline)
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .background(Color.apricot, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.softApricot, in: RoundedRectangle(cornerRadius: 12))
             }.disabled(busy || model.pending != nil).padding(.bottom, 6)
             ForEach(model.menuOrder) { tab in
-              row(tab.menuTitle, tab.menuIcon, tab == .wallet ? 24.5 : 18, .page(tab))
+              HStack(spacing: 0) {
+                row(tab.menuTitle, tab.menuIcon, tab == .wallet ? 24.5 : 18, .page(tab))
+                Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(.secondary)
+                  .frame(width: 44, height: 54).contentShape(Rectangle())
+                  .gesture(reorder(tab))
+                  .accessibilityLabel(tab.menuTitle + " 순서 변경")
+              }
                 .frame(height: 54)
                 .background(
                   drag?.page == tab ? Color.softApricot : .clear,
@@ -116,37 +129,37 @@ struct HouseDrawer: View {
                 )
                 .offset(y: offset(tab)).zIndex(drag?.page == tab ? 1 : 0)
                 .animation(.easeOut(duration: 0.15), value: drag?.page == tab ? 0 : offset(tab))
-                .highPriorityGesture(reorder(tab))
             }
             if let error = model.historyError {
               Text(error).font(.caption)
               Button("다시 불러오기") { Task { await model.refreshRooms() } }
             }
+            if !model.rooms.isEmpty {
+              Text("최근 대화").font(.caption).foregroundStyle(.secondary).padding(.top, 18)
+              ForEach(model.rooms.prefix(5)) { room in
+                roomButton(room)
+              }
+              if model.rooms.count > 5 {
+                DisclosureGroup("이전 대화") {
+                  ForEach(model.rooms.dropFirst(5)) { room in roomButton(room) }
+                }
+              }
+            }
             let local = model.recentChats.filter { turn in
               !model.rooms.contains { $0.thread == turn.threadID }
             }
-            if !model.rooms.isEmpty || !local.isEmpty {
-              Text("최근 대화").font(.caption).foregroundStyle(.secondary).padding(.top, 18)
-              ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                  ForEach(model.rooms) { room in
-                    Button { select(.shared(room.thread)) } label: {
-                      Text(room.title).lineLimit(1).padding(.horizontal, 6)
+            if !local.isEmpty {
+              DisclosureGroup("이 기기 기록") {
+                ForEach(local) { first in
+                  if let thread = first.threadID {
+                    Button { select(.resume(thread)) } label: {
+                      Text(first.question).font(.subheadline).lineLimit(1)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .background(model.currentRoom == room.thread ? Color(white: 0.94) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 10))
-                    }
+                        .contentShape(Rectangle())
+                    }.disabled(busy || model.pending != nil)
                   }
-                  if !local.isEmpty { Text("이 기기 기록").font(.caption).foregroundStyle(.secondary) }
-                  ForEach(local) { first in
-                    if let thread = first.threadID {
-                      Button { select(.resume(thread)) } label: {
-                        Text(first.question).lineLimit(1).frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                      }
-                    }
-                  }
-                }.disabled(busy || model.pending != nil).font(.subheadline)
-              }.frame(height: max(132, area.size.height - 570))
+                }
+              }
             }
             Spacer(minLength: 24)
             row("고객센터", "MenuInfo", 18, .help, bottom: true)
@@ -157,7 +170,7 @@ struct HouseDrawer: View {
       }.scrollBounceBehavior(.basedOnSize)
     }.font(.subheadline.weight(.semibold)).buttonStyle(.plain)
       .frame(width: type.isAccessibilitySize ? 300 : 226)
-      .background(.white, in: UnevenRoundedRectangle(bottomTrailingRadius: 9, topTrailingRadius: 9))
+      .background(.white, in: UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9))
       .compositingGroup().shadow(color: Color(white: 87 / 255).opacity(0.25), radius: 5)
       .task { await model.refreshRooms() }
       .accessibilityAction(.escape, close)

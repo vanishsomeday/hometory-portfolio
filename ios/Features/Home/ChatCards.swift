@@ -42,32 +42,55 @@ struct ChoiceGrid: View {
   let space: CGSize
   let select: (ChatChoice) -> Void
 
-  static func height(_ space: CGSize, count: Int) -> CGFloat {
-    min(CGFloat(count) * 50, max(50, space.height * 0.31))
-  }
-  var body: some View {
-    ViewThatFits(in: .vertical) {
-      buttons.fixedSize(horizontal: false, vertical: true)
-      ScrollView { buttons }
-    }.frame(maxHeight: Self.height(space, count: choices.count))
+  static func side(_ space: CGSize, count: Int) -> CGFloat {
+    let rows = CGFloat(max(1, (count + 1) / 2))
+    return max(
+      44,
+      min(
+        (space.width - 40 - 12) / 2,
+        (space.height - 174 - (rows - 1) * 12) / rows))
   }
 
-  private var buttons: some View {
-    VStack(spacing: 6) {
-      ForEach(choices) { choice in
-        Button { select(choice) } label: {
-          HStack {
-            Image(systemName: choice.symbol).frame(width: 24)
-            Text(choice.label).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-            Spacer()
-            if case .option(_, _, _, let minutes?) = choice {
-              Text("\(minutes)분").font(.caption)
-            }
-          }.font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 6)
-            .frame(minHeight: 44).background(Color.softApricot, in: RoundedRectangle(cornerRadius: 12))
-        }.buttonStyle(.plain)
+  var body: some View {
+    let side = Self.side(space, count: choices.count)
+    VStack(spacing: 12) {
+      ForEach(0..<((choices.count + 1) / 2), id: \.self) { row in
+        HStack(spacing: 12) {
+          ForEach(0..<min(2, choices.count - row * 2), id: \.self) { column in
+            let choice = choices[row * 2 + column]
+            let primary = choice == .cook
+            Button {
+              select(choice)
+            } label: {
+              VStack(alignment: .leading, spacing: 4) {
+                if side >= 88 {
+                  HStack {
+                    Image(systemName: choice.symbol).font(
+                      .system(size: side < 125 ? 21 : 28, weight: .medium))
+                    Spacer()
+                    Image(systemName: "arrow.up.right").font(.footnote.bold()).opacity(0.55)
+                  }
+                  Spacer(minLength: 0)
+                }
+                if case .option(_, _, _, let minutes?) = choice, side >= 110 {
+                  Label("약 \(minutes)분", systemImage: "clock").font(.footnote).foregroundStyle(
+                    .secondary)
+                }
+                Text(choice.label).font(.headline).minimumScaleFactor(0.65).lineLimit(2)
+              }
+              .padding(min(18, side * 0.1))
+              .frame(width: side, height: side, alignment: .bottomLeading)
+              .foregroundStyle(Color.primary)
+              .background(
+                primary ? Color(red: 251 / 255, green: 148 / 255, blue: 80 / 255) : Color.white,
+                in: RoundedRectangle(cornerRadius: min(13, side * 0.13), style: .continuous)
+              )
+              .shadow(color: Color.orange.opacity(0.14), radius: 5, y: 2).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(choice.label)
+          }
+        }
       }
-    }
+    }.frame(maxWidth: .infinity)
   }
 }
 
