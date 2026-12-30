@@ -59,7 +59,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 POST /chat에서 자연어 질문을 모델이 살림과 무관하다고 분류하면 내부 작업 out_of_scope를 사용한다. 이때 생성문과 선택지, 기억 후보는 버리고 text_delta 없이 고정된 지원 범위 안내를 type=chat으로 보낸다. 일반 생활 답변은 기존처럼 스트리밍한다.
 
-인증된 GET /web/equipment는 계정 기억과 지원 항목 그룹, 저장 한도를 반환한다. POST /web/equipment는 name과 이전 상태 previous 및 새 상태 state를 받는다. 상태는 있음, 없음 또는 null(미등록)이다. 동시 변경은 409, 허용되지 않은 항목이나 한도 초과는 422로 거절한다. 웹은 POST /web/equipment/batch에 같은 형식의 changes 배열을 보내 변경한 항목을 한 번에 저장한다. 한 항목이라도 이전 상태가 다르면 전체 변경을 거절한다. 중복 이름은 허용하지 않는다. 이 요청들은 AI를 호출하지 않는다.
+인증된 GET /web/equipment는 계정 기억과 지원 항목 그룹, 저장 한도를 반환한다. POST /web/equipment는 name과 이전 상태 previous 및 새 상태 state를 받는다. 상태는 있음, 없음 또는 null(미등록)이다. 동시 변경은 409, 허용되지 않은 항목이나 한도 초과는 422로 거절한다. 웹과 iPhone은 POST /web/equipment/batch에 같은 형식의 changes 배열을 보내 변경한 항목을 한 번에 저장한다. 한 항목이라도 이전 상태가 다르면 전체 변경을 거절한다. 중복 이름은 허용하지 않는다. 이 요청들은 AI를 호출하지 않는다.
 
 GET /web/memory는 로그인한 웹 세션의 get_chat_profile 결과를 이름과 상태의 객체로 반환한다. 비로그인 요청은 401이며 응답을 캐시하지 않는다.
 
@@ -172,3 +172,5 @@ expense_period는 인증된 계정의 결제일을 기준으로 양 끝 날짜�
 - iPhone 살림지갑도 `GET /web/expenses/month`와 `POST /web/budgets`를 사용한다. 예산을 비우면 해당 키를 null로 보낸다. 캘린더는 `POST /expenses/period`의 월별 내역에서 날짜별 금액을 합산한다.
 
 웹의 GET /me는 user_id와 display_name을 반환한다. POST /web/display-name은 name 한 필드만 받으며 앞뒤 공백을 제거하고 빈 문자열로 기본 이름을 복원한다. 로그인한 사용자 본인의 Supabase 사용자 메타데이터 중 hometory_name만 편집한다. 표시 이름은 인증이나 접근 권한 판단에 사용하지 않는다.
+
+iPhone은 OCI 웹과 동일한 GET /me 및 POST /web/display-name을 사용한다. 앱은 키체인 세션으로 인증하고 웹의 자동 접속 권한은 가져오지 않는다. 표시 이름이 null이면 기기의 기존 이름을 보존하고 빈 문자열이면 기본 이름으로 복원한다.

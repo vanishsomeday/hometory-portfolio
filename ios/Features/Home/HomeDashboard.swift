@@ -39,7 +39,7 @@ struct HomeDashboard: View {
         }.font(.title2).foregroundStyle(.white).padding(.leading, 18).padding(.trailing, 11)
         HStack(alignment: .bottom, spacing: 0) {
           VStack(alignment: .leading, spacing: 10) {
-            Text((name.isEmpty ? "오늘은" : name + "님, 오늘은") + "\n" + plan.headline)
+            Text((name.isEmpty ? "오늘은" : name + (name.hasSuffix("님") ? ", 오늘은" : "님, 오늘은")) + "\n" + plan.headline)
               .font(.system(size: 26, weight: .bold)).lineSpacing(2).fixedSize(
                 horizontal: false, vertical: true)
             Text(plan.detail).font(.subheadline).fixedSize(horizontal: false, vertical: true)

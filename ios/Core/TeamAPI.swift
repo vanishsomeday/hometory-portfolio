@@ -190,7 +190,7 @@ enum FoodInput {
   }
 }
 struct TeamAPI {
-  static let production = URL(string: "https://ai-team5-api.onrender.com")!
+  static let production = URL(string: "https://hometory-oci-demo.example.invalid")!
   let base: URL
 
   private func request(_ path: String, token: String?, body: [String: String]?) throws -> URLRequest
@@ -237,6 +237,17 @@ struct TeamAPI {
   func session(_ path: String, body: [String: String]) async throws -> UserSession {
     let raw = try await data(path, body: body)
     return try JSONDecoder().decode(UserSession.self, from: raw)
+  }
+
+  struct DisplayName: Decodable, Sendable {
+    let display_name: String?
+  }
+
+  func displayName(token: String, saving name: String? = nil) async throws -> String? {
+    let payload = try name.map { try JSONEncoder().encode(["name": $0]) }
+    let result: DisplayName = try await json(
+      name == nil ? "me" : "web/display-name", token: token, payload: payload)
+    return result.display_name
   }
 
   func result(_ key: UUID, token: String) async throws -> Card? {

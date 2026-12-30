@@ -116,7 +116,7 @@ final class ChatModel: ObservableObject {
   @Published private(set) var historyError: String?
   @Published private var sharedTurns: [Turn]?
   @Published private(set) var before: UUID?
-  private var accountEpoch = UUID()
+  private(set) var accountEpoch = UUID()
   var currentRoom: UUID? { sharedTurns?.first?.threadID ?? activeThread }
   func refreshRooms() async {
     let epoch = accountEpoch
@@ -258,10 +258,38 @@ final class ChatModel: ObservableObject {
   #endif
   private var nameKey: String?
   @Published private(set) var displayName = ""
-  func setDisplayName(_ value: String) {
+  private var nameRevision = UUID()
+  @Published private(set) var savingName = false
+
+  private func cacheName(_ value: String) {
     guard let nameKey else { return }
-    displayName = String(value.prefix(16))
-    UserDefaults.standard.set(displayName, forKey: nameKey)
+    displayName = value
+    UserDefaults.standard.set(value, forKey: nameKey)
+  }
+
+  func refreshDisplayName() async throws {
+    guard signedIn, !savingName else { return }
+    let epoch = accountEpoch, revision = nameRevision
+    let access = try await token()
+    guard epoch == accountEpoch, revision == nameRevision else { throw CancellationError() }
+    let value = try await api.displayName(token: access)
+    guard epoch == accountEpoch, revision == nameRevision, !Task.isCancelled else { return }
+    if let value { cacheName(value) }
+  }
+
+  func saveDisplayName(_ draft: String) async throws {
+    let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard signedIn, !savingName, value.utf16.count <= 16 else { throw APIError.invalid }
+    let epoch = accountEpoch
+    savingName = true
+    nameRevision = UUID()
+    defer { if epoch == accountEpoch { savingName = false } }
+    let access = try await token()
+    guard epoch == accountEpoch else { throw CancellationError() }
+    let saved = try await api.displayName(token: access, saving: value)
+    guard epoch == accountEpoch else { throw CancellationError() }
+    guard saved == value else { throw APIError.invalid }
+    cacheName(value)
   }
   private var journal: JournalStore?
   private func restoreJournal(_ token: String) {
@@ -391,6 +419,8 @@ final class ChatModel: ObservableObject {
     outgoing = nil
     partial = ""
     nameKey = nil
+    savingName = false
+    nameRevision = UUID()
     #if os(iOS)
     menuOrder = HousePage.defaultMenu
     #endif

@@ -177,6 +177,9 @@ struct HouseholdView: View {
         _ in consumeVoiceRequest()
       }
       .task { await reload() }
+      .task(id: phase) {
+        if phase == .active { try? await model.refreshDisplayName() }
+      }
       .task(id: photoNames) { await loadPhotos() }
       .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in
         Task { await reload() }
@@ -265,6 +268,7 @@ struct HouseholdView: View {
       }
   }
   private func openMenu() {
+    Task { try? await model.refreshDisplayName() }
     withAnimation(.easeOut(duration: 0.2)) { menu = true }
   }
   private func navigate(_ action: DrawerAction) {

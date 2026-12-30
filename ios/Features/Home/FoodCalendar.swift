@@ -3,11 +3,52 @@ import SwiftUI
 extension LotTiming.Level {
   fileprivate var color: Color {
     switch self {
-    case .urgent: .red
-    case .middle: Color(red: 0.07, green: 0.47, blue: 0.28)
+    case .urgent: Color(red: 189 / 255, green: 49 / 255, blue: 49 / 255)
+    case .middle: Color(red: 33 / 255, green: 115 / 255, blue: 67 / 255)
     case .early: .chagokBlack
-    case .check: .secondary
+    case .check: Color(red: 111 / 255, green: 101 / 255, blue: 93 / 255)
     }
+  }
+}
+
+private struct CalendarLegend: View {
+  private func item(_ level: LotTiming.Level, _ title: String, _ colorName: String) -> some View {
+    HStack(spacing: 5) {
+      Circle().fill(level.color).frame(width: 10, height: 10)
+      Text(title)
+    }
+    .fixedSize()
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(colorName), \(title)")
+  }
+
+  private var firstPair: some View {
+    HStack(spacing: 14) {
+      item(.urgent, "임박·경과", "빨강")
+      item(.middle, "중간", "초록")
+    }
+  }
+
+  private var secondPair: some View {
+    HStack(spacing: 14) {
+      item(.early, "여유", "검정")
+      item(.check, "확인일", "회색")
+    }
+  }
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 14) { firstPair; secondPair }
+      VStack(alignment: .leading, spacing: 4) { firstPair; secondPair }
+      VStack(alignment: .leading, spacing: 4) {
+        item(.urgent, "임박·경과", "빨강")
+        item(.middle, "중간", "초록")
+        item(.early, "여유", "검정")
+        item(.check, "확인일", "회색")
+      }
+    }
+    .font(.footnote)
+    .foregroundStyle(Color.clickButton)
   }
 }
 
@@ -124,8 +165,7 @@ struct FoodCalendar: View {
         }
       }
       if failed { Button("지출 조회 실패 · 다시 시도") { retry += 1 }.foregroundStyle(Color.inkOrange) }
-      Text("빨강 임박·경과 · 초록 중간 · 검정 여유 · 회색 확인일")
-        .font(.caption).foregroundStyle(.secondary)
+      CalendarLegend()
       Divider()
       Text("\(month.month)월 \(month.day)일 · 재료 \(items.count)건").font(.headline)
       if let amount = totals[selected], amount > 0 {
