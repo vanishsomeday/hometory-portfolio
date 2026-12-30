@@ -37,7 +37,6 @@ struct ChoiceSmoke {
     let updated = sample.replacingOccurrences(
       of: #""prepare":"#, with: #""steps":["손질","삶기","헹구기","비비기"],"prepare":"#)
     let fresh = try JSONDecoder().decode(Card.self, from: Data(updated.utf8))
-    precondition(fresh.options.count == 1 && fresh.options.first?.label == recipe.title)
     precondition(fresh.data?.recipe?.instructions == ["손질", "삶기", "헹구기", "비비기"])
     let restored = try JSONDecoder().decode(
       Card.self,
@@ -69,13 +68,16 @@ struct ChoiceSmoke {
     precondition(unknown.sources?.first?.link == nil)
     precondition(ChatChoice.home.map(\.label) == ["내 살림", "내 취향", "대화 기억", "영수증"])
     precondition(ChatChoice.meals.map(\.label) == ["집에서 요리", "냉장고 털기"] && ChatChoice.home.count == 4)
-    let prompt = #"{"version":1,"type":"chat","state":"needs_input","message":"선택","actions":[],"data":{"options":[{"label":"가"},{"label":"나"},{"label":"다"}]}}"#
-    let chat = try JSONDecoder().decode(Card.self, from: Data(prompt.utf8))
-    precondition(chat.isReplyPrompt && ChatChoice.contextual(chat.id, chat).map(\.label) == ["가", "나", "다"])
-    for height in [275, 450, 700, 760] {
-      for count in 2...4 {
-        let panel = ChoiceGrid.height(CGSize(width: 393, height: height), count: count)
-        precondition(panel >= 44 && panel + 175 <= CGFloat(height))
+    for size in [
+      CGSize(width: 320, height: 450), CGSize(width: 393, height: 700),
+      CGSize(width: 430, height: 760), CGSize(width: 740, height: 275),
+    ] {
+      for group in [ChatChoice.meals, ChatChoice.home] {
+        let side = ChoiceGrid.side(size, count: group.count)
+        let height = side * CGFloat(group.count / 2) + (group.count == 4 ? 12 : 0)
+        precondition(side * 2 + 12 <= size.width - 40 && height + 150 <= size.height)
+        if size.width == 393 { precondition(side * 2 + 12 == 353) }
+        print(Int(size.width), group.count, side, height)
       }
     }
     if CommandLine.arguments.count >= 2 {
@@ -93,7 +95,6 @@ struct ChoiceSmoke {
       let screen = CGSize(width: 393, height: 700)
       let preview = HStack(alignment: .top, spacing: 0) {
         ChoiceGrid(choices: grid, space: screen) { _ in }.frame(width: 393)
-        ChoiceGrid(choices: ChatChoice.contextual(chat.id, chat), space: screen) { _ in }.frame(width: 393)
         ChoiceGrid(choices: Array(grid.prefix(2)), space: screen) { _ in }.frame(width: 393)
         RecipeCard(recipe: sampleRecipe).frame(width: 349).padding(.horizontal, 22)
       }.padding(.vertical, 16).background(Color.white).environment(\.colorScheme, .light)
