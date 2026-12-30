@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -12,7 +12,9 @@ from . import (
     chat,
     food,
     ingredient_photos,
+    memory,
     photo_inspection,
+    profile_store,
     restock,
     session,
     spending,
@@ -47,6 +49,49 @@ async def dashboard(
 @app.get("/web/memory")
 async def remembered(ctx=Depends(session.current)):
     return await bridge.call(ctx, "get_chat_profile")
+
+
+def equipment_settings(profile):
+    return {
+        "facts": profile,
+        "groups": {
+            "생활 가전·설비": sorted(memory.HOME),
+            "주방 가전·조리도구": sorted(memory.TOOLS),
+        },
+        "limit": memory.LIMIT,
+    }
+
+
+@app.get("/web/equipment")
+async def equipment(ctx=Depends(session.current)):
+    return equipment_settings(await profile_store.read(ctx[1]))
+
+
+class EquipmentChange(BaseModel, extra="forbid"):
+    name: str
+    previous: Literal["있음", "없음"] | None
+    state: Literal["있음", "없음"] | None
+
+
+@app.post("/web/equipment")
+async def edit_equipment(change: EquipmentChange, ctx=Depends(session.current)):
+    if change.name not in memory.HOME | memory.TOOLS:
+        raise HTTPException(422)
+    profile = await profile_store.read(ctx[1])
+    if profile.get(change.name) != change.previous:
+        raise HTTPException(409)
+    updated = profile.copy()
+    if change.state is None:
+        updated.pop(change.name, None)
+    else:
+        updated[change.name] = change.state
+    if len(updated) > memory.LIMIT:
+        raise HTTPException(422)
+    if updated != profile and not await profile_store.replace(
+        ctx, profile, updated, food.rpc
+    ):
+        raise HTTPException(409)
+    return equipment_settings(updated)
 
 
 @app.get("/food/restock")

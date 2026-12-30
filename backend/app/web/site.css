@@ -1380,3 +1380,22 @@ body:has(#drawer[open]) #reset { display: none; }
 #restock button { font-size: 13px; padding: 10px 9px; min-height: 40px; }
 #restock .plain-action { background: transparent; color: var(--click); font-weight: 500; }
 #restock .plain-action:hover { background: var(--paper); }
+
+#panelContent .equipment {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+#panelContent .equipment p { margin: 0; overflow-wrap: anywhere; }
+#panelContent .equipment > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem auto;
+  gap: 6px;
+}
+#panelContent .equipment select { min-height: 44px; background: white; color: inherit; }
+#panelContent .equipment button:enabled { background: var(--main); }
+#panelContent .equipment + small:empty { display: none; }
+@media (max-width: 420px) {
+  #panelContent .equipment > div { grid-template-columns: 1fr auto; }
+  #panelContent .equipment select:first-child { grid-column: 1 / -1; }
+}

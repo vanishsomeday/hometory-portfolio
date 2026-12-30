@@ -399,3 +399,57 @@ def test_settings_memory_requires_account_and_does_not_cache(monkeypatch):
                 app.dependency_overrides.pop(session.current, None)
 
     asyncio.run(run())
+
+
+def test_equipment_account_and_state_transitions(monkeypatch):
+    from app import profile_store
+
+    store = {"one": {"계란": "선호"}, "two": {"세탁기": "없음"}}
+
+    async def read(uid):
+        return store[uid].copy()
+
+    async def replace(ctx, previous, updated, rpc):
+        assert previous == store[ctx[0]]
+        store[ctx[0]] = memory.project(updated)
+        return True
+
+    monkeypatch.setattr(profile_store, "read", read)
+    monkeypatch.setattr(profile_store, "replace", replace)
+
+    async def run():
+        path = "/web/equipment"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            payload = dict(name="세탁기", previous=None, state="있음")
+            assert (await client.get(path)).status_code == 401
+            assert (await client.post(path, json=payload)).status_code == 401
+            try:
+                app.dependency_overrides[session.current] = lambda: ("one", "one")
+                data = (await client.get(path)).json()
+                assert (
+                    set(sum(data["groups"].values(), [])) == memory.HOME | memory.TOOLS
+                )
+                assert (
+                    await client.post(path, json={**payload, "name": "계란"})
+                ).status_code == 422
+                for prev, state in [(None, "있음"), ("있음", "없음"), ("없음", None)]:
+                    change = dict(payload, previous=prev, state=state)
+                    result = await client.post(path, json=change)
+                    assert result.status_code == 200
+                    assert result.headers["cache-control"] == "no-store"
+                    assert (await client.get(path)).json()["facts"].get(
+                        "세탁기"
+                    ) == state
+                    assert (await client.post(path, json=change)).status_code == 409
+                assert store == {"one": {"계란": "선호"}, "two": {"세탁기": "없음"}}
+                store["one"] = dict.fromkeys(
+                    sorted((memory.HOME | memory.TOOLS) - {"세탁기"})[: memory.LIMIT],
+                    "있음",
+                )
+                assert (await client.post(path, json=payload)).status_code == 422
+            finally:
+                app.dependency_overrides.pop(session.current, None)
+
+    asyncio.run(run())
