@@ -890,12 +890,10 @@ body:has(dialog:modal) {
   min-height: 38px;
 }
 #headerHome { width: auto; border-radius: 10px; letter-spacing: inherit; }
-#drawer #brandHome {
-  padding: 0 10px 0 6px;
-  gap: 9px;
-  font-size: 20px;
+#drawer button#brandHome {
+  font-size: 16px;
   letter-spacing: -0.6px;
-  font-weight: 750;
+  font-weight: 600;
 }
 #drawer #brandHome img { width: 38px; height: 38px; }
 .account {
