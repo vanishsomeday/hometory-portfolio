@@ -59,7 +59,7 @@ Supabase의 public 테이블 20개에 RLS를 적용한다. 인증 사용자는 �
 
 POST /chat에서 자연어 질문을 모델이 살림과 무관하다고 분류하면 내부 작업 out_of_scope를 사용한다. 이때 생성문과 선택지, 기억 후보는 버리고 text_delta 없이 고정된 지원 범위 안내를 type=chat으로 보낸다. 일반 생활 답변은 기존처럼 스트리밍한다.
 
-인증된 GET /web/equipment는 계정 기억과 지원 항목 그룹, 저장 한도를 반환한다. POST /web/equipment는 name과 이전 상태 previous 및 새 상태 state를 받는다. 상태는 있음, 없음 또는 null(미등록)이다. 동시 변경은 409, 허용되지 않은 항목이나 한도 초과는 422로 거절한다. 두 요청 모두 AI를 호출하지 않는다.
+인증된 GET /web/equipment는 계정 기억과 지원 항목 그룹, 저장 한도를 반환한다. POST /web/equipment는 name과 이전 상태 previous 및 새 상태 state를 받는다. 상태는 있음, 없음 또는 null(미등록)이다. 동시 변경은 409, 허용되지 않은 항목이나 한도 초과는 422로 거절한다. 웹은 POST /web/equipment/batch에 같은 형식의 changes 배열을 보내 변경한 항목을 한 번에 저장한다. 한 항목이라도 이전 상태가 다르면 전체 변경을 거절한다. 중복 이름은 허용하지 않는다. 이 요청들은 AI를 호출하지 않는다.
 
 GET /web/memory는 로그인한 웹 세션의 get_chat_profile 결과를 이름과 상태의 객체로 반환한다. 비로그인 요청은 401이며 응답을 캐시하지 않는다.
 

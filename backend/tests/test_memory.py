@@ -444,6 +444,26 @@ def test_equipment_account_and_state_transitions(monkeypatch):
                     ) == state
                     assert (await client.post(path, json=change)).status_code == 409
                 assert store == {"one": {"계란": "선호"}, "two": {"세탁기": "없음"}}
+                batch = path + "/batch"
+                store["one"]["인덕션"] = "있음"
+                changes = [
+                    payload,
+                    dict(name="쿡탑", previous=None, state="없음"),
+                    dict(name="인덕션", previous=None, state=None),
+                ]
+                body = {"changes": changes}
+                assert (await client.post(batch, json=body)).status_code == 409
+                assert store["one"] == {"계란": "선호", "인덕션": "있음"}
+                changes[-1]["previous"] = "있음"
+                assert (await client.post(batch, json=body)).status_code == 200
+                assert store["one"] == {
+                    "계란": "선호",
+                    "쿡탑": "없음",
+                    "세탁기": "있음",
+                }
+                assert store["two"] == {"세탁기": "없음"}
+                changes.append(payload)
+                assert (await client.post(batch, json=body)).status_code == 422
                 store["one"] = dict.fromkeys(
                     sorted((memory.HOME | memory.TOOLS) - {"세탁기"})[: memory.LIMIT],
                     "있음",

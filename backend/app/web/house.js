@@ -180,11 +180,16 @@ const household = (() => {
     area.className = "equipment";
     area.setAttribute("aria-label", "보유 상태");
     status.setAttribute("role", "status");
-    body.append(status, area);
+    const submit = action("저장하기", save);
+    submit.className = "equipment-save";
+    submit.disabled = true;
+    body.append(area, status, submit);
     const active = () => account === epoch && area.isConnected && panel.open;
+    let changes = [];
     async function load() {
       area.replaceChildren(el("small", "계정에서 불러오는 중…"));
       status.textContent = "";
+      submit.disabled = true;
       try {
         const data = await api("/web/equipment");
         if (active()) render(data);
@@ -192,54 +197,92 @@ const household = (() => {
         if (active()) area.replaceChildren(el("p", "가전과 기억을 불러오지 못했어요."), action("다시 불러오기", load));
       }
     }
-    function render({ facts, groups, limit }, selected) {
+    function render({ facts, groups, limit }) {
       const names = new Set(Object.values(groups).flat());
+      const hidden = new Set(["냄비", "찜기", "프라이팬", "가스레인지", "전기레인지", "인덕션"]);
+      const ranges = ["쿡탑", "가스레인지", "전기레인지", "인덕션"];
       const other = Object.entries(facts).filter(([key]) => !names.has(key));
-      const full = Object.keys(facts).length >= limit;
+      const draft = new Map();
       const scroll = area.scrollTop;
-      let focus;
-      status.textContent = full
-        ? "기억 " + limit + "개가 가득 찼어요. 미등록으로 바꿔 자리를 비워 주세요."
-        : "타일에서 선택하면 계정에 저장돼요. 미등록을 선택하면 해당 기억을 지워요.";
+      function refresh() {
+        changes = [];
+        let count = Object.keys(facts).length;
+        for (const [name, state] of draft) {
+          // Check every legacy type together so another device's edit cannot be lost.
+          for (const key of name === "쿡탑" ? ranges : [name]) {
+            const previous = facts[key] || null;
+            const next = key === name ? state : null;
+            changes.push({ name: key, previous, state: next });
+            count += Number(!!next) - Number(!!previous);
+          }
+        }
+        submit.disabled = !changes.length || count > limit;
+        status.textContent = count > limit
+          ? "기억 한도 " + limit + "개를 넘었어요. 선택을 줄이거나 기존 항목을 초기화해 주세요."
+          : draft.size ? draft.size + "개 변경 · 저장하기를 누르면 계정에 반영돼요."
+          : "쿡탑은 가스레인지·전기레인지·인덕션을 포함해요.";
+      }
       area.replaceChildren();
       for (const label of Object.keys(groups).sort().reverse()) {
         const grid = el("div");
         grid.className = "equipment-grid";
         area.append(el("h3", label), grid);
         for (const name of groups[label]) {
-          const tile = el("label"), picker = el("select");
-          const previous = facts[name] || "";
-          tile.dataset.state = previous;
-          picker.setAttribute("aria-label", name + " 보유 상태");
-          for (const value of ["", "있음", "없음"]) picker.add(new Option(value || "미등록", value));
-          picker.value = previous;
-          picker.disabled = full && !previous;
-          picker.onchange = () => save(name, previous, picker.value);
-          tile.append(el("strong", name), picker);
+          if (hidden.has(name)) continue;
+          const previous = name === "쿡탑"
+            ? ranges.some(key => facts[key] === "있음") ? "있음" : facts[name] || null
+            : facts[name] || null;
+          const tile = el("div");
+          let value = previous;
+          const toggle = action(name, () => {
+            const next = value === "있음" ? "없음" : "있음";
+            update(!previous && next === "없음" ? null : next);
+          });
+          toggle.setAttribute("role", "switch");
+          toggle.setAttribute("aria-label", name + " 보유");
+          const state = el("span");
+          toggle.append(state);
+          tile.append(toggle);
+          if (previous) {
+            const reset = action("초기화", () => update(null));
+            reset.setAttribute("aria-label", name + " 미등록으로 초기화");
+            tile.append(reset);
+          }
+          function update(next) {
+            value = next;
+            toggle.setAttribute("aria-checked", String(value === "있음"));
+            state.textContent = value || "미등록";
+            if (value === previous) draft.delete(name);
+            else draft.set(name, value);
+            refresh();
+          }
+          update(previous);
           grid.append(tile);
-          if (name === selected) focus = picker;
         }
       }
       if (other.length) area.append(el("h3", "토리가 기억한 내용"), el("p", other.map(pair => pair.join(" ")).join(" · ")));
       area.scrollTop = scroll;
-      if (focus && !focus.disabled) focus.focus({ preventScroll: true });
     }
-    async function save(name, previous, state) {
-      if (previous === state) return;
-      for (const picker of area.querySelectorAll("select")) picker.disabled = true;
+    async function save() {
+      if (submit.disabled || !changes.length || !active()) return;
+      submit.disabled = true;
+      for (const button of area.querySelectorAll("button")) button.disabled = true;
       status.textContent = "저장 중…";
       try {
-        const data = await api("/web/equipment", {
-          name, previous: previous || null, state: state || null,
-        });
+        const data = await api("/web/equipment/batch", { changes });
         if (!active()) return;
-        render(data, name);
+        render(data);
+        status.textContent = "저장했어요.";
       } catch (error) {
         if (!active()) return;
-        status.textContent = error.status === 409
-          ? "기억이 변경됐어요. 다시 불러와 주세요."
-          : "저장 결과를 확인하지 못했어요. 다시 불러와 주세요.";
-        area.replaceChildren(action("다시 불러오기", load));
+        if (error.status === 409) {
+          status.replaceChildren(el("span", "다른 곳에서 변경됐어요. "),
+            action("최신 상태 다시 불러오기", load));
+          return;
+        }
+        for (const button of area.querySelectorAll("button")) button.disabled = false;
+        submit.disabled = false;
+        status.textContent = "저장하지 못했어요. 선택을 확인하고 다시 시도해 주세요.";
       }
     }
     load();
