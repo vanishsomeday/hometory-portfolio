@@ -1444,3 +1444,34 @@ body:has(#drawer[open]) #reset { display: none; }
 #toriStory dd { margin: 4px 0 0; color: var(--muted); }
 #toriStory div button { min-height: 46px; background: var(--soft); color: var(--ink); }
 #toriStory div button:last-child { background: var(--main); }
+
+.spending-comparison {
+  grid-column: 1 / -1;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+  font-size: 15px;
+}
+.spending-comparison > div:first-child,
+.spending-comparison > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+}
+.spending-comparison select {
+  background: var(--soft);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px;
+  max-width: 100%;
+}
+.spending-comparison > div > div span { color: var(--muted); }
+.spending-comparison strong { display: block; color: var(--accent); text-align: right; }
+.spending-comparison details { margin: 0; padding: 0; overflow-wrap: anywhere; }
+.spending-comparison details > summary { padding-block: 10px; }

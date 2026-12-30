@@ -522,8 +522,9 @@ function monthReport(data) {
     periods.append(card);
   }
   report.replaceChildren(heading, periods);
+  const comparison = spendingComparison(data);
   if (!data.expenses.length) {
-    report.append(el("p", "이번 달에 등록한 지출이 없어요."));
+    report.append(el("p", "이번 달에 등록한 지출이 없어요."), comparison);
     return;
   }
   const categories = el("div");
@@ -542,8 +543,12 @@ function monthReport(data) {
     line.append(withIcon(el("span", category), categoryIcons[category] || "Wallet"), bar, el("b", won(amount)));
     categories.append(line);
   }
-  report.append(categories, withIcon(el("h3", "이번 달 결제 내역 · " + data.expenses.length + "건"), "Bag"));
-  for (const item of data.expenses) {
+  report.append(categories, comparison, withIcon(el("h3", "이번 달 결제 내역 · " + data.expenses.length + "건"), "Bag"));
+  appendPurchases(report, data.expenses);
+}
+
+function appendPurchases(report, expenses) {
+  for (const item of expenses) {
     const entry = el("div");
     entry.className = "purchase";
     const receipt = el("details");
@@ -551,7 +556,7 @@ function monthReport(data) {
     title.title = "품목별 금액 보기";
     const info = el("span");
     const description = [
-      date(item.day),
+      item.day.slice(5).replace("-", "."),
       item.fixed ? "고정지출" : "",
       item.lines.map((x) => x.name).join(", "),
     ].filter(Boolean).join(" · ");
