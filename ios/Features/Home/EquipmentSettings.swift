@@ -15,73 +15,83 @@ struct EquipmentSettings: View {
   }
   @ObservedObject var model: ChatModel
   @State private var profile: Profile?
-  @State private var name = ""
-  @State private var state = ""
   @State private var working = false
   @State private var error: String?
-  @State private var saved = false
 
-  private func sync(save: Bool = false) async {
+  private func sync(item: String? = nil, state: String = "") async {
     guard !working else { return }
     working = true
-    saved = false
     defer { working = false }
     do {
-      let body = save ? try profile?.change(name, state) : nil
+      let body = try item.flatMap { try profile?.change($0, state) }
       let next: Profile = try await model.food("web/equipment", body)
       guard model.signedIn, !Task.isCancelled else { return }
       profile = next
-      if !next.names.contains(name) { name = next.names.first ?? "" }
-      state = next.facts[name] ?? ""
       error = nil
-      saved = save
     } catch APIError.http(409) {
       error = "다른 곳에서 수정했어요. 다시 불러와 주세요."
     } catch {
-      self.error = save ? "저장 결과를 확인하지 못했어요." : "기억을 불러오지 못했어요."
+      self.error = item == nil ? "기억을 불러오지 못했어요." : "저장 결과를 확인하지 못했어요."
     }
   }
 
+  private func tile(_ item: String, profile: Profile) -> some View {
+    let current = profile.facts[item] ?? ""
+    let owned = current == "있음"
+    return Menu {
+      ForEach(["있음", "없음", ""], id: \.self) { state in
+        Button {
+          if current != state { Task { await sync(item: item, state: state) } }
+        } label: {
+          let label = state.isEmpty ? "미등록" : state
+          if current == state { Label(label, systemImage: "checkmark") }
+          else { Text(label) }
+        }
+      }
+    } label: {
+      VStack(spacing: 8) {
+        Text(item).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+        HStack(spacing: 5) {
+          Text(current.isEmpty ? "미등록" : current)
+          Image(systemName: "chevron.down").imageScale(.small)
+        }.font(.caption).foregroundStyle(.secondary)
+      }
+      .frame(maxWidth: .infinity, minHeight: 78)
+      .background(owned ? Color.apricot.opacity(0.18) : Color(.systemGray6), in: RoundedRectangle(cornerRadius: 14))
+      .overlay(RoundedRectangle(cornerRadius: 14).stroke(owned ? Color.apricot : Color(.systemGray4)))
+    }
+    .disabled(working || (current.isEmpty && profile.facts.count >= profile.limit))
+    .accessibilityLabel(item)
+    .accessibilityValue(current.isEmpty ? "미등록" : current)
+  }
+
   var body: some View {
-    Section("우리 집 가전·조리도구") {
-      if let error {
-        Text(error)
-        Button("다시 불러오기") { Task { await sync() } }.disabled(working)
-      } else if let profile {
-        ForEach(profile.groups.keys.sorted(), id: \.self) { group in
-          DisclosureGroup(group) {
-            ForEach(profile.groups[group] ?? [], id: \.self) { item in
-              Button {
-                name = item
-                state = profile.facts[item] ?? ""
-                saved = false
-              } label: { LabeledContent(item, value: profile.facts[item] ?? "미등록") }
-              .buttonStyle(.borderless)
+    ScrollView {
+      VStack(alignment: .leading, spacing: 14) {
+        if let error {
+          Text(error)
+          Button("다시 불러오기") { Task { await sync() } }.disabled(working)
+        } else if let profile {
+          Text(profile.facts.count >= profile.limit
+            ? "기억이 가득 찼어요. 미등록으로 바꿔 자리를 비워 주세요."
+            : "타일에서 선택하면 계정에 저장돼요. 미등록을 선택하면 해당 기억을 지워요.")
+            .font(.footnote).foregroundStyle(.secondary)
+          ForEach(profile.groups.keys.sorted(by: >), id: \.self) { group in
+            Text(group).font(.headline).accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], spacing: 8) {
+              ForEach(profile.groups[group] ?? [], id: \.self) { item in
+                tile(item, profile: profile)
+              }
             }
           }
+          Text("토리가 기억한 내용").font(.headline)
+          if profile.other.isEmpty { Text("다른 기억이 아직 없어요.").foregroundStyle(.secondary) }
+          ForEach(profile.other, id: \.self) { key in LabeledContent(key, value: profile.facts[key] ?? "") }
         }
-        Picker("가전·도구", selection: $name) {
-          ForEach(profile.names, id: \.self) { Text($0).tag($0) }
-        }.onChange(of: name) { state = profile.facts[name] ?? ""; saved = false }
-        Picker("보유 상태", selection: $state) {
-          Text("미등록").tag("")
-          Text("있음").tag("있음")
-          Text("없음").tag("없음")
-        }.pickerStyle(.segmented).onChange(of: state) {
-          if state != (profile.facts[name] ?? "") { saved = false }
-        }
-        let full = profile.facts[name] == nil && profile.facts.count >= profile.limit
-        if full { Text("기억이 가득 찼어요. 미등록으로 바꿔 자리를 비워 주세요.").font(.caption) }
-        Button(saved ? "저장했어요" : "보유 상태 저장") { Task { await sync(save: true) } }
-          .disabled(name.isEmpty || full || state == (profile.facts[name] ?? ""))
-      }
-      if working { ProgressView() }
-    }.disabled(working).task { if profile == nil { await sync() } }
-    if let profile, error == nil {
-      Section("토리가 기억한 내용") {
-        if profile.other.isEmpty { Text("다른 기억이 아직 없어요.").foregroundStyle(.secondary) }
-        ForEach(profile.other, id: \.self) { key in LabeledContent(key, value: profile.facts[key] ?? "") }
-      }
+      }.padding()
     }
+    .navigationTitle("우리 집 가전·조리도구 설정")
+    .overlay { if working { ProgressView() } }
+    .task { if profile == nil { await sync() } }
   }
 }

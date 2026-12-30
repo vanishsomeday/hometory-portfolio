@@ -7,7 +7,8 @@ const household = (() => {
     profile,
     saving = false;
   const notice = (text) => ($("#panelNotice").textContent = text);
-  function open(title, icon) {
+  function open(title, icon, large = false) {
+    panel.classList.toggle("settings-panel", large);
     closeOverlay();
     $("#panelTitle").textContent = title;
     withIcon($("#panelTitle"), icon);
@@ -166,15 +167,23 @@ const household = (() => {
     );
     body.append(action("설정 열기", settings));
   }
+  function settingsPage(title) {
+    open(title, "MenuSettings", true);
+    const back = action("설정으로 돌아가기", settings);
+    body.append(back);
+    back.focus();
+  }
   function equipmentSettings() {
-    const account = epoch, area = el("section"), notice = el("small");
+    settingsPage("우리 집 가전·조리도구 설정");
+    const account = epoch, area = el("section"), status = el("small");
     area.className = "equipment";
-    notice.setAttribute("role", "status");
-    body.append(el("h3", "우리 집 가전·조리도구"), area, notice);
+    area.setAttribute("aria-label", "보유 상태");
+    status.setAttribute("role", "status");
+    body.append(status, area);
     const active = () => account === epoch && area.isConnected && panel.open;
     async function load() {
       area.replaceChildren(el("small", "계정에서 불러오는 중…"));
-      notice.textContent = "";
+      status.textContent = "";
       try {
         const data = await api("/web/equipment");
         if (active()) render(data);
@@ -183,91 +192,88 @@ const household = (() => {
       }
     }
     function render({ facts, groups, limit }, selected) {
-      const names = Object.values(groups).flat();
-      const other = Object.entries(facts).filter(([key]) => !names.includes(key));
-      const rows = [];
-      for (const state of ["있음", "없음"]) {
-        const items = names.filter(name => facts[name] === state);
-        if (items.length) rows.push(el("p", state + " · " + items.join(", ")));
-      }
-      if (!rows.length) rows.push(el("p", "아직 등록한 가전이나 도구가 없어요."));
-      const item = el("select"), state = el("select"), save = el("button", "저장");
-      item.setAttribute("aria-label", "가전 또는 도구");
-      state.setAttribute("aria-label", "보유 상태");
-      item.add(new Option("항목 선택", ""));
-      for (const [label, entries] of Object.entries(groups)) {
-        const group = el("optgroup");
-        group.label = label;
-        for (const name of entries) group.append(new Option(name, name));
-        item.append(group);
-      }
-      for (const value of ["", "있음", "없음"]) state.add(new Option(value || "미등록", value));
-      if (selected) item.value = selected;
-      function changed() {
-        notice.textContent = "";
-        save.disabled = !item.value || state.value === (facts[item.value] || "");
-        if (!save.disabled && !facts[item.value] && Object.keys(facts).length >= limit) {
-          save.disabled = true;
-          notice.textContent = "기억 " + limit + "개가 가득 찼어요. 기존 항목을 먼저 지워 주세요.";
+      const names = new Set(Object.values(groups).flat());
+      const other = Object.entries(facts).filter(([key]) => !names.has(key));
+      const full = Object.keys(facts).length >= limit;
+      const scroll = area.scrollTop;
+      let focus;
+      status.textContent = full
+        ? "기억 " + limit + "개가 가득 찼어요. 미등록으로 바꿔 자리를 비워 주세요."
+        : "타일에서 선택하면 계정에 저장돼요. 미등록을 선택하면 해당 기억을 지워요.";
+      area.replaceChildren();
+      for (const label of Object.keys(groups).sort().reverse()) {
+        const grid = el("div");
+        grid.className = "equipment-grid";
+        area.append(el("h3", label), grid);
+        for (const name of groups[label]) {
+          const tile = el("label"), picker = el("select");
+          const previous = facts[name] || "";
+          tile.dataset.state = previous;
+          picker.setAttribute("aria-label", name + " 보유 상태");
+          for (const value of ["", "있음", "없음"]) picker.add(new Option(value || "미등록", value));
+          picker.value = previous;
+          picker.disabled = full && !previous;
+          picker.onchange = () => save(name, previous, picker.value);
+          tile.append(el("strong", name), picker);
+          grid.append(tile);
+          if (name === selected) focus = picker;
         }
       }
-      item.onchange = () => {
-        state.disabled = !item.value;
-        state.value = facts[item.value] || "";
-        changed();
-      };
-      state.onchange = changed;
-      item.onchange();
-      save.onclick = async () => {
-        const name = item.value;
-        item.disabled = state.disabled = save.disabled = true;
-        notice.textContent = "저장 중…";
-        try {
-          const data = await api("/web/equipment", {
-            name, previous: facts[name] || null, state: state.value || null,
-          });
-          if (!active()) return;
-          render(data, name);
-          notice.textContent = name + " · " + (state.value || "미등록") + "으로 저장했어요.";
-        } catch (error) {
-          if (!active()) return;
-          notice.textContent = error.status === 409
-            ? "기억이 변경됐어요. 다시 불러와 주세요."
-            : "저장 결과를 확인하지 못했어요. 다시 불러와 주세요.";
-          area.append(action("다시 불러오기", load));
-        }
-      };
-      const controls = el("div");
-      controls.append(item, state, save);
-      area.replaceChildren(...rows, controls, el("small", "계정에 저장해 토리가 참고해요. 미등록으로 저장하면 해당 기억을 지워요."));
       if (other.length) area.append(el("h3", "토리가 기억한 내용"), el("p", other.map(pair => pair.join(" ")).join(" · ")));
+      area.scrollTop = scroll;
+      if (focus && !focus.disabled) focus.focus({ preventScroll: true });
+    }
+    async function save(name, previous, state) {
+      if (previous === state) return;
+      for (const picker of area.querySelectorAll("select")) picker.disabled = true;
+      status.textContent = "저장 중…";
+      try {
+        const data = await api("/web/equipment", {
+          name, previous: previous || null, state: state || null,
+        });
+        if (!active()) return;
+        render(data, name);
+      } catch (error) {
+        if (!active()) return;
+        status.textContent = error.status === 409
+          ? "기억이 변경됐어요. 다시 불러와 주세요."
+          : "저장 결과를 확인하지 못했어요. 다시 불러와 주세요.";
+        area.replaceChildren(action("다시 불러오기", load));
+      }
     }
     load();
   }
+  function personalSettings() {
+    settingsPage("개인정보 설정");
+    const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
+    name.required = false;
+    name.placeholder = "이름 또는 별명";
+    name.oninput = () => {
+      if (persist({ ...profile, name: name.value.trim(), seen: true }))
+        notice("이 브라우저에 저장했어요.");
+    };
+    body.append(el("small", "‘님’을 빼고 입력하세요. 이 브라우저에서 계정별로 자동 저장돼요."));
+  }
   function settings() {
-    open("설정", "MenuSettings");
+    open("설정", "MenuSettings", true);
+    if (auth) {
+      body.append(action("우리 집 가전·조리도구 설정", equipmentSettings));
+      if (profile) body.append(action("개인정보 설정", personalSettings));
+      else notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
+    }
+    body.append(action("처음 안내 다시 보기", intro));
+    body.append(withIcon(action("고객센터", help), "MenuInfo"));
     if (!auth || profile) {
       body.append($("#menuSettings").content.cloneNode(true));
       $("#editMenu").onclick = editMenu;
     }
-    body.append(action("처음 안내 다시 보기", intro));
-    body.append(withIcon(action("고객센터", help), "MenuInfo"));
-    if (auth) equipmentSettings();
-    if (auth && profile) {
-      const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
-      name.required = false;
-      name.placeholder = "이름 또는 별명";
-      name.oninput = () => {
-        if (persist({ ...profile, name: name.value.trim(), seen: true }))
-          notice("이 브라우저에 저장했어요.");
-      };
-      body.append(el("small", "‘님’을 빼고 입력하세요. 이 브라우저에서 계정별로 자동 저장돼요."));
-    } else if (!auth) {
-      body.append(action("로그인", () => { panel.close(); requireUser(); }));
+    if (auth) {
+      const signOut = withIcon(action("로그아웃", logout), "MenuLogout");
+      signOut.classList.add("sign-out");
+      body.append(signOut);
     } else {
-      notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
+      body.append(action("로그인", () => { panel.close(); requireUser(); }));
     }
-    if (auth) body.append(withIcon(action("로그아웃", logout), "MenuLogout"));
     const status = el("small", "서버 연결 확인 중…");
     body.append(status);
     function checkHealth() {

@@ -119,8 +119,20 @@ struct RootView: View {
       NavigationStack {
         Form {
           if chat.signedIn {
-            Section("메뉴") {
-              NavigationLink("메뉴 순서 변경") { MenuEditor(model: chat) }
+            Section {
+              NavigationLink("우리 집 가전·조리도구 설정") { EquipmentSettings(model: chat) }
+              NavigationLink("개인정보 설정") {
+                Form {
+                  Section("홈에서 부를 이름") {
+                    TextField(
+                      "이름 또는 별명",
+                      text: Binding(get: { chat.displayName }, set: { chat.setDisplayName($0) })
+                    )
+                    .submitLabel(.done)
+                    Text("‘님’을 빼고 입력하세요. 이 기기에서 계정별로 자동 저장돼요.").font(.caption)
+                  }
+                }.navigationTitle("개인정보 설정")
+              }
             }
             Section("첫 살림 설정") {
               Button("처음 안내 다시 보기") {
@@ -128,14 +140,8 @@ struct RootView: View {
                 settings = false
               }.disabled(chat.busy)
             }
-            EquipmentSettings(model: chat)
-            Section("홈에서 부를 이름") {
-              TextField(
-                "이름 또는 별명",
-                text: Binding(get: { chat.displayName }, set: { chat.setDisplayName($0) })
-              )
-              .submitLabel(.done)
-              Text("‘님’을 빼고 입력하세요. 이 기기에서 계정별로 자동 저장돼요.").font(.caption)
+            Section("메뉴") {
+              NavigationLink("메뉴 순서 변경") { MenuEditor(model: chat) }
             }
           }
           Section("서버") {
@@ -148,12 +154,12 @@ struct RootView: View {
           if chat.signedIn {
             Button("로그아웃", role: .destructive) {
               logout()
-            }.disabled(chat.busy)
+            }.foregroundStyle(.red).disabled(chat.busy)
           }
-        }.navigationTitle("계정과 서버").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("설정").navigationBarTitleDisplayMode(.inline)
           .toolbar { Button("닫기") { settings = false } }
       }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(0.72), .large])
     }
   }
 }

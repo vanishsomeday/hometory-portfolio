@@ -1407,24 +1407,46 @@ body:has(#drawer[open]) #reset { display: none; }
 #restock .plain-action { background: transparent; color: var(--click); font-weight: 500; }
 #restock .plain-action:hover { background: var(--paper); }
 
+#housePanel.settings-panel { width: min(520px, 95vw); max-width: 95vw; padding-inline: clamp(14px, 5vw, 22px); }
+.settings-panel #panelTitle { font-size: 21px; word-break: keep-all; }
+#panelContent button.sign-out { color: #b42318; background: #fff2ef; }
 #panelContent .equipment {
-  display: grid;
-  gap: 10px;
   min-width: 0;
+  max-height: clamp(150px, 90dvh - 245px, 520px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
-#panelContent .equipment p { margin: 0; overflow-wrap: anywhere; }
-#panelContent .equipment > div {
+.equipment h3 { font-size: 16px; margin: 20px 0 10px; }
+.equipment h3:first-child { margin-top: 0; }
+.equipment p { margin: 0; overflow-wrap: anywhere; }
+.equipment-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6rem auto;
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr));
+  gap: 8px;
 }
-#panelContent .equipment select { min-height: 44px; background: white; color: inherit; }
-#panelContent .equipment button:enabled { background: var(--main); }
-#panelContent .equipment + small:empty { display: none; }
-@media (max-width: 420px) {
-  #panelContent .equipment > div { grid-template-columns: 1fr auto; }
-  #panelContent .equipment select:first-child { grid-column: 1 / -1; }
+#panelContent .equipment-grid label {
+  background: #f7f7f7;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  font-size: 14px;
+  padding: 12px 6px 6px;
+  text-align: center;
+  align-content: space-between;
+  cursor: pointer;
 }
+#panelContent .equipment-grid label[data-state="있음"] { background: var(--soft); border-color: var(--main); }
+#panelContent .equipment-grid label[data-state="없음"] { background: white; border-color: #999; }
+#panelContent .equipment-grid select {
+  background: transparent;
+  color: var(--click);
+  text-align: center;
+  border: 0;
+  padding: 4px;
+  min-height: 40px;
+  cursor: pointer;
+}
+#panelContent .equipment-grid label:focus-within { outline: 2px solid var(--ink); outline-offset: -2px; }
 
 #tori:active { transform: scale(0.95); }
 #toriStory { text-align: center; background: var(--paper); }
