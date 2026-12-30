@@ -1096,6 +1096,8 @@ body:has(#drawer[open]) #reset { display: none; }
 #calendar [data-level="urgent"] { --tone:#bd3131; }
 #calendar [data-level="middle"] { --tone:#217343; }
 #calendar [data-level="early"] { --tone:var(--ink); }
+#calendar [data-level="used"] { --tone:#3567b0; }
+#calendar .row[data-level="used"] b { color:var(--tone); }
 #calendar [data-level="check"] { --tone:var(--muted); }
 .lot-dots > span, .month-key span::before {
   width:10px;
