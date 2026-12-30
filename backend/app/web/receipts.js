@@ -7,7 +7,7 @@ const receiptDialog = $("#receipt"),
 let receiptId,
   operation = 0,
   upload,
-  lockedPayload,
+  submitted,
   submitting = false;
 function receiptStage(stage) {
   for (const name of ["pick", "review", "saved"])
@@ -21,7 +21,7 @@ function startReceipt() {
   $("#openCamera span").textContent = "카메라로 촬영";
   operation++;
   receiptId = crypto.randomUUID();
-  lockedPayload = null;
+  submitted = false;
   upload = null;
   photo.value = "";
   $("#originalImage").removeAttribute("src");
@@ -66,7 +66,7 @@ window.addEventListener("accountchange", () => {
   operation++;
   receiptDialog.close();
   upload = null;
-  lockedPayload = null;
+  submitted = false;
   submitting = false;
   photo.value = "";
   $("#originalImage").removeAttribute("src");
@@ -293,7 +293,7 @@ fetch("/static/storage.json")
         for (const name of rule.names) limits.set(name, rule.purchase);
       for (const location of locations) storageLimits.set(location, limits);
     }
-    if (!lockedPayload)
+    if (!submitted)
       for (const line of lines.children) line.dispatchEvent(new Event("storage-ready"));
   })
   .catch(() => {}); // Manual labels and the server-side checks still work offline.
@@ -403,7 +403,8 @@ review.onsubmit = async (e) => {
   e.preventDefault();
   if (submitting || $("#confirm").disabled) return;
   const id = operation;
-  const payload = lockedPayload ?? {
+  // Rebuild edited fields but keep the request ID for duplicate protection.
+  const payload = {
     request_id: receiptId,
     merchant: review.elements.merchant.value.trim(),
     day: review.elements.day.value,
@@ -411,7 +412,7 @@ review.onsubmit = async (e) => {
     items: Array.from(lines.children, lineData),
   };
   submitting = true;
-  lockedPayload = payload;
+  submitted = true;
   $("#receipt .dismiss").disabled =
     review.querySelector("fieldset").disabled =
     $("#confirm").disabled =
@@ -437,19 +438,22 @@ review.onsubmit = async (e) => {
     render();
   } catch (error) {
     if (id !== operation) return;
-    if (error.status === 422) {
-      lockedPayload = null;
+    if (error.status !== 409) {
       review.querySelector("fieldset").disabled = false;
+      $("#confirm").textContent = "확인 후 등록";
+    }
+    if (error.status === 422) {
+      submitted = false;
       receiptStatus.textContent =
         "품목명과 수량, 날짜, 금액을 다시 확인해 주세요.";
     } else if (error.status === 409) {
       receiptStatus.textContent =
-        "이미 처리된 영수증입니다. 냉장노트와 지출 내역을 확인해 주세요.";
+        "이미 처리되거나 제외된 영수증입니다. 창을 닫고 지출 내역을 확인해 주세요.";
       $("#confirm").textContent = "이미 처리됨";
     } else {
       receiptStatus.textContent =
-        "등록 결과가 불확실합니다. 같은 요청으로 다시 확인하세요.";
-      $("#confirm").textContent = "같은 요청으로 확인";
+        "저장 여부를 확인하지 못했어요. 지출 내역을 확인한 뒤 이 화면에서 수정하거나 다시 시도하세요.";
+      $("#confirm").textContent = "다시 시도";
     }
   } finally {
     if (operation === id) {

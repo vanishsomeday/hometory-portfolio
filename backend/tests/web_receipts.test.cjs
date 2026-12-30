@@ -33,7 +33,7 @@ function page(getUserMedia) {
     crypto: { randomUUID: () => "receipt" },
   };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../app/web/receipts.js"), "utf8"), context);
-  return { $, events, document, updateReceiptDate: context.updateReceiptDate };
+  return { $, events, document, context, updateReceiptDate: context.updateReceiptDate };
 }
 
 test("receipt estimates follow the purchase date and preserve manual labels", () => {
@@ -116,3 +116,39 @@ for (const name of ["visibilitychange", "pagehide", "accountchange"]) {
     assert.equal($("#cameraPane").hidden, true);
   });
 }
+
+test("503 allows edits under the original key, conflict prevents another save", async () => {
+  const { $, context } = page();
+  const calls = [], fields = {}, review = $("#review");
+  context.api = async (_, payload) => {
+    calls.push(payload);
+    throw Object.assign(Error(), { status: calls.length === 1 ? 503 : 409 });
+  };
+  context.won = String;
+  $("#receipt").showModal = () => {};
+  review.querySelector = () => fields;
+  review.elements = { merchant: { value: "상점" }, day: { value: "2026-12-01" }, total: { value: "100" } };
+  context.startReceipt();
+  const name = { value: "품목" };
+  $("#lines").children.push({
+    dataset: {}, querySelector: () => ({}),
+    elements: {
+      namedItem: () => name, amount: { value: "100" }, quantity: { value: "1" },
+      unit: { value: "개" }, food: {}, stock: {}, location: { value: "" },
+    },
+  });
+  const submit = () => review.onsubmit({ preventDefault() {} });
+  const attempt = submit();
+  assert.equal(fields.disabled, true);
+  await attempt;
+  assert.equal(fields.disabled, false);
+  name.value = "수정된 품목";
+  await submit();
+  assert.equal(calls[1].request_id, "receipt");
+  assert.equal(calls[1].request_id, calls[0].request_id);
+  assert.equal(calls[1].items[0].name, name.value);
+  assert.equal($("#confirm").disabled, true);
+  assert.equal($("#receipt .dismiss").disabled, false);
+  context.startReceipt();
+  assert.equal(fields.disabled, false);
+});

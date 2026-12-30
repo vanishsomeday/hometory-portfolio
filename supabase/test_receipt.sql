@@ -4,6 +4,13 @@ declare l uuid; usage_key uuid:=gen_random_uuid(); u uuid; k uuid:=gen_random_uu
 begin
  select id into strict u from auth.users where email='dev@team5.example.invalid';
  perform set_config('request.jwt.claims',jsonb_build_object('sub',u,'app_metadata',jsonb_build_object('team5',true))::text,true);
+ insert into public.jobs(user_id,kind,status,request_key,request_hash,created_at)
+ values(u,'receipt','completed',k,'test',now()+interval '1 second');
+ if public.food_home()->>'pending' is distinct from k::text then raise exception 'missing_scan'; end if;
+ insert into public.drafts(user_id,job_id,kind,payload,status)
+ select u,id,'receipt',p,'confirmed' from public.jobs where user_id=u and request_key=k;
+ if public.food_home()->>'pending'=k::text then raise exception 'resurfaced_scan'; end if;
+ k:=gen_random_uuid();
  t:=public.confirm_food(k,p);
  if t<>public.confirm_food(k,p) or (select count(*) from public.transactions where user_id=u and idempotency_key=k)<>1 then raise exception 'duplicate'; end if;
  if (select sum(m.quantity_delta) from public.inventory_movements m join public.inventory_lots l on m.lot_id=l.id join public.transaction_items i on i.id=l.transaction_item_id where i.transaction_id=t)<>11 then raise exception 'quantity'; end if;
