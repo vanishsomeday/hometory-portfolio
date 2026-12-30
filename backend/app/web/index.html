@@ -33,6 +33,7 @@
       <div id="alert" role="status"></div>
       <section id="talk">
         <div id="welcome">
+          <button id="tori" type="button" aria-label="홈토리" aria-haspopup="dialog"></button>
           <h2>무엇을 도와드릴까요?</h2>
         </div>
         <div id="messages" role="log" aria-label="토리와의 대화" hidden></div>
@@ -314,6 +315,25 @@
       </div>
       <div id="panelContent"></div>
       <p id="panelNotice" role="status"></p>
+    </dialog>
+    <dialog id="toriStory" aria-labelledby="storyTitle">
+      <form method="dialog"><button aria-label="닫기">×</button></form>
+      <img src="/static/Tori.png" width="112" height="112" alt="" />
+      <h2 id="storyTitle" tabindex="-1">안녕! 나는 홈토리야.</h2>
+      <div id="storyIntro">
+        <p>냉장고에 달걀 두 알만 남은 날에도 같이 저녁 메뉴를 고민해 줄게.</p>
+        <p>사실 난 도토리보다 영수증 모으는 걸 더 좋아해. 그래야 이번 달에 얼마 썼는지 알려 줄 수 있거든!</p>
+        <button id="meetTeam">친구들 만나기</button>
+      </div>
+      <div id="storyTeam" hidden>
+        <dl>
+          <dt>App Developer</dt><dd>웹·iPhone 앱과 AI 대화 서버 개발</dd>
+          <dt>Ingredient Editor</dt><dd>식재료별 수량 단위 추가</dd>
+          <dt>Guide Editor</dt><dd>조리 전 손 씻기 안내 문구 보완</dd>
+        </dl>
+        <button id="storyBack">이전</button>
+        <button id="storyDone">닫기</button>
+      </div>
     </dialog>
   </body>
 </html>

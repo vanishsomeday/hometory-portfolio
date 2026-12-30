@@ -167,8 +167,9 @@ main:has(#talk:not([hidden])) {
   text-align: center;
   padding: 0 6px;
 }
-#welcome::before {
-  content: "";
+#tori {
+  padding: 0;
+  touch-action: manipulation;
   grid-row: 2;
   width: clamp(44px, 12dvh, 120px);
   aspect-ratio: 1;
@@ -1424,3 +1425,22 @@ body:has(#drawer[open]) #reset { display: none; }
   #panelContent .equipment > div { grid-template-columns: 1fr auto; }
   #panelContent .equipment select:first-child { grid-column: 1 / -1; }
 }
+
+#tori:active { transform: scale(0.95); }
+#toriStory { text-align: center; background: var(--paper); }
+#toriStory form button {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 24px;
+  padding: 8px 14px;
+}
+#toriStory h2 { margin: 8px 0 20px; outline: none; }
+#toriStory p { line-height: 1.6; text-wrap: pretty; }
+#toriStory dl { text-align: left; margin-bottom: 24px; }
+#toriStory dt { font-weight: bold; margin-top: 16px; }
+#toriStory dd { margin: 4px 0 0; color: var(--muted); }
+#toriStory div button { min-height: 46px; background: var(--soft); color: var(--ink); }
+#toriStory div button:last-child { background: var(--main); }
