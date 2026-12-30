@@ -98,11 +98,16 @@ async def expenses(body: Period, ctx=Depends(current)):
 
 @router.post("/web/calendar/used")
 async def calendar_used(body: Period, ctx=Depends(current)):
-    if not 0 <= (body.last_day - body.first_day).days <= 30 or body.last_day == date.max:
+    if (
+        not 0 <= (body.last_day - body.first_day).days <= 30
+        or body.last_day == date.max
+    ):
         raise HTTPException(422, "invalid_period")
     korea = ZoneInfo("Asia/Seoul")
     start = datetime.combine(body.first_day, datetime.min.time(), korea)
-    end = datetime.combine(body.last_day + timedelta(days=1), datetime.min.time(), korea)
+    end = datetime.combine(
+        body.last_day + timedelta(days=1), datetime.min.time(), korea
+    )
     # Filter candidate lots by use date, but compute the balance over their full history.
     params = {
         "select": "ingredient_name,used:inventory_movements!inner(),"
@@ -125,7 +130,9 @@ async def calendar_used(body: Period, ctx=Depends(current)):
             last = max(events, key=lambda e: datetime.fromisoformat(e["created_at"]))
             finished = datetime.fromisoformat(last["created_at"]).astimezone(korea)
             if last["kind"] == "use" and start <= finished < end:
-                result.append({"day": finished.date().isoformat(), "name": lot["ingredient_name"]})
+                result.append(
+                    {"day": finished.date().isoformat(), "name": lot["ingredient_name"]}
+                )
         if len(lots) < params["limit"]:
             return result
         params["offset"] = params.get("offset", 0) + len(lots)
