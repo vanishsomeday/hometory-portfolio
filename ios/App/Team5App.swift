@@ -30,6 +30,7 @@ struct RootView: View {
   let base: URL
   @StateObject private var health: HomeViewModel
   @StateObject private var chat: ChatModel
+  @State private var restoring = true
   @State private var email = ""
   @State private var password = ""
   @State private var settings = false
@@ -50,7 +51,9 @@ struct RootView: View {
 
   var body: some View {
     VStack(spacing: 0) {
-      if chat.signedIn {
+      if restoring {
+        ProgressView("로그인 확인 중…").frame(maxWidth: .infinity, maxHeight: .infinity)
+      } else if chat.signedIn {
         HouseholdView(model: chat, settings: $settings, logout: logout)
       } else {
         HStack {
@@ -114,6 +117,7 @@ struct RootView: View {
     .task {
       await health.connect()
       if health.state == .ready { await chat.restore() }
+      restoring = false
     }
     .sheet(isPresented: $settings) {
       NavigationStack {
@@ -128,6 +132,7 @@ struct RootView: View {
                 settings = false
               }.disabled(chat.busy)
             }
+            EquipmentSettings(model: chat)
             Section("홈에서 부를 이름") {
               TextField(
                 "이름 또는 별명",
@@ -149,10 +154,10 @@ struct RootView: View {
               logout()
             }.disabled(chat.busy)
           }
-        }.navigationTitle("계정과 서버").navigationBarTitleDisplayMode(.inline)
+        }.navigationTitle("설정").navigationBarTitleDisplayMode(.inline)
           .toolbar { Button("닫기") { settings = false } }
       }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
   }
 }
