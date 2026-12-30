@@ -2,7 +2,7 @@ import os
 from uuid import UUID
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 
@@ -74,7 +74,9 @@ async def refresh(body: Refresh):
     )
 
 
-async def current(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
+async def current(
+    request: Request, credentials: HTTPAuthorizationCredentials | None = Depends(bearer)
+):
     if not credentials:
         raise HTTPException(401, "sign_in_required")
     token = credentials.credentials
@@ -86,12 +88,37 @@ async def current(credentials: HTTPAuthorizationCredentials | None = Depends(bea
             raise HTTPException(
                 401 if r.status_code in (401, 403) else 503, "session_unavailable"
             )
-        yield verified_id(r.json()), client
+        user = r.json()
+        uid = verified_id(user)
+        request.state.display_name = display_name(user)
+        yield uid, client
+
+
+def display_name(user):
+    value = (user.get("user_metadata") or {}).get("hometory_name")
+    return value.strip()[:16] if isinstance(value, str) else None
+
+
+class DisplayName(BaseModel, extra="forbid"):
+    name: str = Field(max_length=16, pattern=r"^[^\x00-\x1f\x7f]*$")
 
 
 @router.get("/me")
-async def me(ctx=Depends(current)):
-    return {"user_id": ctx[0]}
+async def me(request: Request, ctx=Depends(current)):
+    return {"user_id": ctx[0], "display_name": request.state.display_name}
+
+
+@router.post("/web/display-name")
+async def save_display_name(body: DisplayName, ctx=Depends(current)):
+    # Use only the signed-in user's token and a fixed, presentation-only field.
+    name = body.name.strip()
+    response = await ctx[1].put("/auth/v1/user", json={"data": {"hometory_name": name}})
+    if not response.is_success:
+        raise HTTPException(503, "name_update_failed")
+    user = response.json()
+    if verified_id(user) != ctx[0] or display_name(user) != name:
+        raise HTTPException(503, "name_update_failed")
+    return {"display_name": name}
 
 
 @router.post("/auth/logout", status_code=204)

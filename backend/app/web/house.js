@@ -145,9 +145,12 @@ const household = (() => {
       if (epoch !== id || !account?.user_id) return;
       loadHistory(account.user_id, id);
       key = "chagok.home.v1." + account.user_id;
-      profile = JSON.parse(localStorage.getItem(key)) || {
-        name: "",
-      };
+      try {
+        profile = JSON.parse(localStorage.getItem(key)) || {};
+      } catch {
+        profile = {};
+      }
+      profile.name = account.display_name ?? profile.name ?? "";
       showName();
       applyMenu();
       nav.classList.add("sortable");
@@ -185,8 +188,50 @@ const household = (() => {
     body.append(back);
     back.focus();
   }
+  function displayNameForm() {
+    const id = epoch;
+    const form = el("form");
+    form.className = "display-name";
+    const input = field(form, "표시 이름", profile?.name, "text", 16);
+    input.required = false;
+    input.autocomplete = "off";
+    input.placeholder = "초보 홈토리";
+    const save = el("button", "이름 저장");
+    save.type = "submit";
+    save.disabled = true;
+    const hint = el("small", "최대 16자 · 비우고 저장하면 기본 이름으로 돌아가요.");
+    hint.setAttribute("role", "status");
+    form.append(save, hint);
+    input.oninput = () => {
+      save.disabled = input.value.trim() === (profile?.name || "");
+      hint.textContent = input.value.trim()
+        ? "메뉴와 새 채팅 인사말에 표시돼요."
+        : "저장하면 ‘초보 홈토리’로 돌아가요.";
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (save.disabled || id !== epoch) return;
+      input.disabled = save.disabled = true;
+      hint.textContent = "저장 중…";
+      try {
+        const result = await api("/web/display-name", { name: input.value.trim() });
+        if (id !== epoch || !result) return;
+        profile = { ...profile, name: result.display_name };
+        showName();
+        input.value = profile.name;
+        hint.textContent = "이름을 저장했어요.";
+      } catch {
+        hint.textContent = "이름을 저장하지 못했어요. 다시 시도해 주세요.";
+        save.disabled = false;
+      } finally {
+        input.disabled = false;
+      }
+    };
+    body.append(form);
+  }
   function equipmentSettings() {
     settingsPage("마이 설정");
+    displayNameForm();
     body.append(el("h3", "우리 집 가전·조리도구"));
     const account = epoch, area = el("section"), status = el("small");
     area.className = "equipment";

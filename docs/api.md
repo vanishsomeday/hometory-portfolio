@@ -170,3 +170,5 @@ expense_period는 인증된 계정의 결제일을 기준으로 양 끝 날짜�
 - 빈도 25점, 주기 도달률 25점, 재고 부족도 30점, 구매 간격의 규칙성 15점, 선호 5점으로 순위를 매긴다. 설정이나 대화에서 기피로 기록된 동일 품목을 제외한다.
 - 인증된 `POST /food/restock`은 `name`과 `action`을 받는다. `list`는 목록에 추가, `later`는 한국 날짜 기준 오늘 포함 7일 보류, `mute`는 계속 보류, `remove`는 목록 또는 보류에서 해제한다. 성공하면 true를 반환한다. 기존 meal_v1의 전용 항목에 계정별로 보관하며 저장 한도 초과는 409다. 지출과 재고는 변경하지 않는다.
 - iPhone 살림지갑도 `GET /web/expenses/month`와 `POST /web/budgets`를 사용한다. 예산을 비우면 해당 키를 null로 보낸다. 캘린더는 `POST /expenses/period`의 월별 내역에서 날짜별 금액을 합산한다.
+
+웹의 GET /me는 user_id와 display_name을 반환한다. POST /web/display-name은 name 한 필드만 받으며 앞뒤 공백을 제거하고 빈 문자열로 기본 이름을 복원한다. 로그인한 사용자 본인의 Supabase 사용자 메타데이터 중 hometory_name만 편집한다. 표시 이름은 인증이나 접근 권한 판단에 사용하지 않는다.

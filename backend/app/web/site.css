@@ -177,6 +177,7 @@ main:has(#talk:not([hidden])) {
 }
 #welcome h2 {
   grid-row: 3;
+  overflow-wrap: anywhere;
   font-size: clamp(24px, 2.2vw, 32px);
   letter-spacing: -1px;
   line-height: 1.4;
@@ -1445,12 +1446,20 @@ body:has(#drawer[open]) #reset { display: none; }
 #housePanel.settings-panel { width: min(520px, 95vw); max-width: 95vw; padding-inline: clamp(14px, 5vw, 22px); }
 .settings-panel #panelTitle { font-size: 21px; word-break: keep-all; }
 #panelContent button.sign-out { color: #b42318; background: #fff2ef; }
+#panelContent .display-name {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 6px 10px;
+}
+#panelContent .display-name small { grid-column: 1 / -1; overflow-wrap: anywhere; }
+#panelContent .display-name button { min-height: 44px; background: var(--main); }
+#panelContent .display-name button:disabled { background: #eeeae6; color: var(--muted); opacity: 1; }
 #panelContent .equipment {
   min-width: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
-  max-height: clamp(150px, 90dvh - 310px, 520px);
+  max-height: clamp(150px, 90dvh - 425px, 520px);
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
