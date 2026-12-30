@@ -33,11 +33,12 @@ enum HousePage: String, CaseIterable, Identifiable {
 
 struct HouseTabs: View {
   @Binding var page: HousePage
+  let newChat: () -> Void
   var body: some View {
     HStack(spacing: 0) {
       ForEach([HousePage.log, .stock, .home, .wallet, .calendar]) { tab in
         Button {
-          page = tab
+          if tab == .log { newChat() } else { page = tab }
         } label: {
           VStack(spacing: 6) {
             if tab == .home {
@@ -50,7 +51,7 @@ struct HouseTabs: View {
               )
               .resizable().scaledToFit().frame(width: 21, height: 21)
             }
-            Text(tab == .home ? "홈" : tab == .calendar ? "캘린더" : tab.rawValue).font(
+            Text(tab == .home ? "홈" : tab == .log ? "새 채팅" : tab.rawValue).font(
               .system(size: 13, weight: .medium)
             )
             .lineLimit(1)
@@ -81,14 +82,16 @@ struct ToriPortrait: View {
 
 struct Tutorial: View {
   let ask: (String, Bool) -> Void
+  let settings: () -> Void
   let done: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .top) {
         Text("홈토리와 함께\n첫 살림 시작해볼까요?").font(.system(size: 26, weight: .bold))
         Spacer()
-        MenuButton(action: done).foregroundStyle(Color.apricot)
+        SettingsButton(action: settings).foregroundStyle(Color.apricot)
       }
+      Button("홈으로 이동", action: done).font(.subheadline.bold()).frame(minHeight: 44)
       Spacer(minLength: 10)
       VStack(spacing: 12) {
         ToriPortrait()

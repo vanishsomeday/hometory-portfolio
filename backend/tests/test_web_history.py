@@ -19,6 +19,9 @@ def test_history_requires_sign_in_and_uses_authenticated_client(monkeypatch):
     async def rpc(client, name, body=None):
         assert client is ctx[1]
         calls.append(name)
+        if name == "remove_web_thread":
+            assert body == {"p_thread": str(thread)}
+            return True
         if name == "web_threads":
             return [dict(thread=str(thread), title="첫 대화")]
         if name == "web_turns":
@@ -52,6 +55,9 @@ def test_history_requires_sign_in_and_uses_authenticated_client(monkeypatch):
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as c:
             assert (await c.get("/web/history")).status_code == 401
+            path = "/web/history/remove"
+            payload = {"thread": str(thread)}
+            assert (await c.post(path, json=payload)).status_code == 401
             monkeypatch.setitem(app.dependency_overrides, session.current, lambda: ctx)
             assert (
                 await c.post("/chat", json={"request_id": str(req), "message": "재고"})
@@ -84,6 +90,11 @@ def test_history_requires_sign_in_and_uses_authenticated_client(monkeypatch):
                     "/web/history/choice", json=choice | {"user_id": str(uuid4())}
                 )
             ).status_code == 422
+
+            forged = payload | {"user_id": str(uuid4())}
+            assert (await c.post(path, json=forged)).status_code == 422
+            assert (await c.post(path, json=payload)).json() is True
+            assert calls.count("remove_web_thread") == 1
 
     asyncio.run(run())
 

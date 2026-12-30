@@ -174,7 +174,8 @@ const household = (() => {
     back.focus();
   }
   function equipmentSettings() {
-    settingsPage("우리 집 가전·조리도구 설정");
+    settingsPage("마이 설정");
+    body.append(el("h3", "우리 집 가전·조리도구"));
     const account = epoch, area = el("section"), status = el("small");
     area.className = "equipment";
     area.setAttribute("aria-label", "보유 상태");
@@ -243,24 +244,9 @@ const household = (() => {
     }
     load();
   }
-  function personalSettings() {
-    settingsPage("개인정보 설정");
-    const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
-    name.required = false;
-    name.placeholder = "이름 또는 별명";
-    name.oninput = () => {
-      if (persist({ ...profile, name: name.value.trim(), seen: true }))
-        notice("이 브라우저에 저장했어요.");
-    };
-    body.append(el("small", "‘님’을 빼고 입력하세요. 이 브라우저에서 계정별로 자동 저장돼요."));
-  }
   function settings() {
     open("설정", "MenuSettings", true);
-    if (auth) {
-      body.append(action("우리 집 가전·조리도구 설정", equipmentSettings));
-      if (profile) body.append(action("개인정보 설정", personalSettings));
-      else notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
-    }
+    if (auth) body.append(action("마이 설정", equipmentSettings));
     body.append(action("처음 안내 다시 보기", intro));
     body.append(withIcon(action("고객센터", help), "MenuInfo"));
     if (!auth || profile) {

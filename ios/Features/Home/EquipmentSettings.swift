@@ -68,6 +68,7 @@ struct EquipmentSettings: View {
   var body: some View {
     ScrollView {
       VStack(alignment: .leading, spacing: 14) {
+        Text("우리 집 가전·조리도구").font(.title3.bold())
         if let error {
           Text(error)
           Button("다시 불러오기") { Task { await sync() } }.disabled(working)
@@ -90,7 +91,7 @@ struct EquipmentSettings: View {
         }
       }.padding()
     }
-    .navigationTitle("우리 집 가전·조리도구 설정")
+    .navigationTitle("마이 설정")
     .overlay { if working { ProgressView() } }
     .task { if profile == nil { await sync() } }
   }

@@ -10,6 +10,15 @@ struct MenuButton: View {
   }
 }
 
+struct SettingsButton: View {
+  let action: () -> Void
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44)
+    }.accessibilityLabel("설정")
+  }
+}
+
 enum DrawerAction {
   case page(HousePage)
   case resume(UUID), shared(UUID)

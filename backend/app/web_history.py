@@ -11,6 +11,20 @@ from . import food, harness, session
 router = APIRouter(prefix="/web/history")
 
 
+class RemoveThread(food.Contract):
+    thread: UUID
+
+
+@router.post("/remove")
+async def remove(body: RemoveThread, ctx=Depends(session.current)):
+    removed = await food.rpc(
+        ctx[1], "remove_web_thread", {"p_thread": str(body.thread)}
+    )
+    if removed is not True:
+        raise HTTPException(409, "history_not_removed")
+    return True
+
+
 class Choice(food.Contract):
     thread: UUID
     request_id: UUID

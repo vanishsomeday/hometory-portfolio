@@ -24,12 +24,11 @@ struct HouseholdView: View {
   @State private var help = false
   @State private var voiceEntry = false
   @State private var openAfterVoice = false
-  @State private var discardInput = false
-  @State private var destination = HousePage.home
+  @State private var history = false
+  @State private var showStock = false
+  @State private var waiting = false
   @State private var notices = false
   @Environment(\.dynamicTypeSize) private var type
-  @State private var filter = "전체"
-  @State private var detail: ChatModel.Turn?
   @State private var adding = false
   @State private var receiptBusy = false
   @State private var typing = false
@@ -64,10 +63,19 @@ struct HouseholdView: View {
     guard UserDefaults.standard.bool(forKey: "toriVoiceRequest"), !receiptBusy else { return }
     UserDefaults.standard.removeObject(forKey: "toriVoiceRequest")
     if !chat {
+      model.startConversation()
       open("", true)
     } else {
       NotificationCenter.default.post(name: Notification.Name("resumeToriVoice"), object: nil)
     }
+  }
+  private func newChat() {
+    guard !model.busy, model.pending == nil else {
+      waiting = true
+      return
+    }
+    model.startConversation()
+    open(keyboard: true)
   }
   private func open(_ text: String = "", _ mic: Bool = false, keyboard: Bool = false) {
     typing = keyboard
@@ -100,16 +108,19 @@ struct HouseholdView: View {
             if page == .home {
               Color.apricot.frame(height: 1).background(Color.apricot.ignoresSafeArea(edges: .top))
             } else if adding && page == .stock {
-              Button {
-                adding = false
-                Task { await reload() }
-              } label: {
-                HStack(spacing: 5) {
-                  Image("EntryHeader").resizable().frame(width: 27, height: 27)
-                  Text("냉장노트").font(.system(size: 26, weight: .heavy, design: .rounded))
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).frame(
-                  height: 44)
-              }.accessibilityHint("냉장노트 목록으로 돌아갑니다").disabled(receiptBusy)
+              HStack {
+                Button {
+                  adding = false
+                  Task { await reload() }
+                } label: {
+                  HStack(spacing: 5) {
+                    Image("EntryHeader").resizable().frame(width: 27, height: 27)
+                    Text("냉장노트").font(.system(size: 26, weight: .heavy, design: .rounded))
+                  }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).frame(
+                    height: 44)
+                }.accessibilityHint("냉장노트 목록으로 돌아갑니다").disabled(receiptBusy)
+                SettingsButton { settings = true }.padding(.trailing, 20).disabled(receiptBusy)
+              }
             } else {
               header.disabled(receiptBusy)
             }
@@ -133,7 +144,7 @@ struct HouseholdView: View {
                       Button(issue + " · 다시 시도") { Task { await reload() } }.foregroundStyle(.red)
                         .padding(.horizontal, 20)
                     }
-                  case .log: ToriHistory(model: model, detail: $detail, filter: $filter) { open() }
+                  case .log: EmptyView()
                   case .stock: inventory
                   case .wallet: wallet
                   case .calendar: calendar
@@ -144,25 +155,18 @@ struct HouseholdView: View {
                   .top, page == .home ? 0 : 14
                 ).padding(.bottom, 24)
               }.scrollDismissesKeyboard(.interactively).refreshable { await reload() }.id(page)
-              if page == .log {
-                Button {
-                  voiceEntry = true
-                } label: {
-                  VStack(spacing: 6) {
-                    Image("Tori").resizable().scaledToFill().frame(width: 56, height: 56)
-                      .background(Color.apricot).clipShape(Circle())
-                    Text("토리와 더 이야기하기").font(.footnote.bold())
-                  }.padding(.bottom, 16)
-                }.disabled(model.busy || model.pending != nil)
-              }
             }
-            if !adding { HouseTabs(page: $page) }
+            if !adding { HouseTabs(page: $page, newChat: newChat) }
           }.background(Color.paper.ignoresSafeArea()).toolbar(.hidden, for: .navigationBar)
         }
       }
     }.buttonStyle(.plain)
-      .accessibilityHidden(menu && !chat)
-      .overlay(alignment: .trailing) { if menu && !chat { drawer } }
+      .alert("이전 요청을 처리 중이에요", isPresented: $waiting) {
+        if model.pending != nil && !model.busy {
+          Button("결과 확인") { Task { await model.recover() } }
+        }
+        Button("닫기", role: .cancel) {}
+      }
       .sheet(isPresented: $help) { HouseHelp() }
       .sheet(
         isPresented: $voiceEntry,
@@ -175,18 +179,7 @@ struct HouseholdView: View {
       ) {
         VoiceEntry(model: model, inventoryOnly: page == .stock) { words in
           openAfterVoice = model.send(words)
-        } saved: {
-          filter = "전체"
-        }
-      }
-      .alert("재료 입력을 닫고 이동할까요?", isPresented: $discardInput) {
-        Button("취소", role: .cancel) {}
-        Button("이동", role: .destructive) {
-          adding = false
-          page = destination
-        }
-      } message: {
-        Text("저장하지 않은 입력은 사라져요.")
+        } saved: {}
       }
       .onAppear { consumeVoiceRequest() }
       .onReceive(NotificationCenter.default.publisher(for: Notification.Name("toriVoiceRequest"))) {
@@ -211,12 +204,6 @@ struct HouseholdView: View {
         UseStock(model: model, item: x) {
           lot = nil
         }.presentationDetents([.large])
-      }
-      .sheet(item: $detail) { turn in
-        LogDetail(model: model, turn: turn) {
-          detail = nil
-          page = .stock
-        }
       }
       .sheet(isPresented: $notices) {
         HouseNotices(stock: snapshot?.stock ?? [], remaining: remaining)
@@ -245,12 +232,7 @@ struct HouseholdView: View {
             }.accessibilityLabel("돌아가기")
             Text("토리와 이야기하기").font(.headline).lineLimit(1).minimumScaleFactor(0.8)
             Spacer()
-            Button {
-              model.startConversation()
-              draft = ""
-              voice = false
-              typing = false
-            } label: {
+            Button(action: newChat) {
               Image(systemName: "square.and.pencil").frame(width: 40, height: 44)
             }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 채팅")
             MenuButton(action: openMenu).foregroundStyle(Color.apricot)
@@ -261,7 +243,18 @@ struct HouseholdView: View {
         }.accessibilityHidden(menu)
           .overlay(alignment: .trailing) { if menu { drawer } }.background(
             Color.paper.ignoresSafeArea()
-          ).preferredColorScheme(.light).tint(.black)
+          ).sheet(isPresented: $history, onDismiss: {
+            if showStock {
+              showStock = false
+              afterChat = .page(.stock)
+              chat = false
+            }
+          }) {
+            HistorySheet(model: model, newChat: newChat) {
+              showStock = true
+              history = false
+            }
+          }.preferredColorScheme(.light).tint(.black)
       }
   }
   private func openMenu() {
@@ -270,13 +263,8 @@ struct HouseholdView: View {
   private func navigate(_ action: DrawerAction) {
     switch action {
     case .page(let tab):
-      if adding {
-        destination = tab
-        discardInput = true
-      } else {
-        introduced = true
-        page = tab
-      }
+      introduced = true
+      page = tab
     case .shared(let thread):
       Task {
         await model.loadRoom(thread)
@@ -286,8 +274,7 @@ struct HouseholdView: View {
       model.resumeConversation(thread)
       open()
     case .newChat:
-      model.startConversation()
-      open(keyboard: true)
+      newChat()
     case .settings: settings = true
     case .help: help = true
     case .logout: logout()
@@ -303,14 +290,11 @@ struct HouseholdView: View {
       ) { action in
         menu = false
         switch action {
+        case .page(.log): history = true
         case .newChat, .resume, .shared: navigate(action)
         default:
-          if chat {
-            afterChat = action
-            chat = false
-          } else {
-            navigate(action)
-          }
+          afterChat = action
+          chat = false
         }
       }.transition(.move(edge: .trailing))
     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -319,12 +303,17 @@ struct HouseholdView: View {
   private var intro: some View {
     Tutorial(
       ask: { text, mic in
+        model.startConversation()
         if text == "냉장고 털기" {
           if model.send(text, action: "clear_fridge") { open() }
         } else {
           open(text, mic, keyboard: !mic)
         }
-      }, done: { withAnimation(.easeOut(duration: 0.2)) { menu = true } })
+      }, settings: { settings = true },
+      done: {
+        introduced = true
+        page = .home
+      })
   }
   private var header: some View {
     HStack(spacing: 6) {
@@ -345,12 +334,7 @@ struct HouseholdView: View {
       }.accessibilityHint("홈으로 돌아갑니다")
       Spacer()
       if loading { ProgressView() }
-      Button {
-        open()
-      } label: {
-        Image(systemName: "bubble.left").frame(width: 44, height: 44)
-      }.accessibilityLabel("채팅 열기")
-      MenuButton(action: openMenu)
+      SettingsButton { settings = true }
     }.font(.title3).padding(.horizontal, 20).frame(height: 48)
   }
   private var plan: HomePlan {
@@ -368,15 +352,16 @@ struct HouseholdView: View {
     HomeDashboard(
       plan: plan, name: model.displayName.trimmingCharacters(in: .whitespacesAndNewlines),
       budget: snapshot?.preferences.weekly, spent: snapshot?.spent ?? 0,
-      menu: openMenu, notices: { notices = true }, select: selectTask,
+      settings: { settings = true }, notices: { notices = true }, select: selectTask,
       navigate: { page = $0 },
       send: { question in
+        model.startConversation()
         if model.outgoing == nil && model.send(question) {
           open()
         } else {
           open(question, keyboard: true)
         }
-      }, voice: { open("", true) }, photos: photos)
+      }, voice: { model.startConversation(); open("", true) }, photos: photos)
   }
   @ViewBuilder private var cards: some View {
     if let home = snapshot, !home.stock.isEmpty {
@@ -459,6 +444,7 @@ struct HouseholdView: View {
         .submitLabel(.search)
       cards
       Button {
+        model.startConversation()
         if model.send("냉장고 털기", action: "clear_fridge") { open() }
       } label: {
         Label("냉장고 털기 · 기한이 가까운 재료부터", systemImage: "frying.pan").houseAction(primary: false)
@@ -494,6 +480,7 @@ struct HouseholdView: View {
   }
   @ViewBuilder private var calendar: some View {
     FoodCalendar(model: model, revision: reportRevision, stock: snapshot?.stock ?? [], photos: photos, edit: { lot = $0 }) { question in
+      model.startConversation()
       open(question, keyboard: true)
     }
     Divider()

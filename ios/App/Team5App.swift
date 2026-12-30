@@ -33,6 +33,7 @@ struct RootView: View {
   @State private var email = ""
   @State private var password = ""
   @State private var settings = false
+  @State private var showHelp = false
   @AppStorage("useLocalAPI") private var useLocal = false
 
   init(base: URL) {
@@ -120,19 +121,8 @@ struct RootView: View {
         Form {
           if chat.signedIn {
             Section {
-              NavigationLink("우리 집 가전·조리도구 설정") { EquipmentSettings(model: chat) }
-              NavigationLink("개인정보 설정") {
-                Form {
-                  Section("홈에서 부를 이름") {
-                    TextField(
-                      "이름 또는 별명",
-                      text: Binding(get: { chat.displayName }, set: { chat.setDisplayName($0) })
-                    )
-                    .submitLabel(.done)
-                    Text("‘님’을 빼고 입력하세요. 이 기기에서 계정별로 자동 저장돼요.").font(.caption)
-                  }
-                }.navigationTitle("개인정보 설정")
-              }
+              NavigationLink("마이 설정") { EquipmentSettings(model: chat) }
+              Button("고객센터") { showHelp = true }
             }
             Section("첫 살림 설정") {
               Button("처음 안내 다시 보기") {
@@ -159,6 +149,7 @@ struct RootView: View {
         }.navigationTitle("설정").navigationBarTitleDisplayMode(.inline)
           .toolbar { Button("닫기") { settings = false } }
       }
+        .sheet(isPresented: $showHelp) { HouseHelp() }
         .presentationDetents([.fraction(0.72), .large])
     }
   }
