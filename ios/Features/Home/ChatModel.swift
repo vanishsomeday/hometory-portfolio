@@ -11,6 +11,7 @@ final class ChatModel: ObservableObject {
     var result: String?
     var topic: String?
     var threadID: UUID?
+    var archived: Bool? = nil
     var category: String { topic ?? ChatModel.topic(question, reply.type) }
     func context(reference: String?) -> ConversationEntry {
       ConversationEntry(
@@ -68,6 +69,7 @@ final class ChatModel: ObservableObject {
     turns.indices.contains(firstTurn) ? turns[firstTurn].threadID : nil
   }
   var conversation: [Turn] {
+    if let sharedTurns { return sharedTurns }
     let thread = activeThread
     return turns.dropFirst(firstTurn).filter { $0.threadID == thread }
   }
@@ -77,12 +79,76 @@ final class ChatModel: ObservableObject {
     for turn in turns.reversed() {
       guard let thread = turn.threadID, seen.insert(thread).inserted else { continue }
       ids.append(thread)
-      if ids.count == 5 { break }
+      if ids.count == 100 { break }
     }
     return ids.compactMap { thread in turns.first { $0.threadID == thread } }
   }
+  struct Room: Decodable, Identifiable {
+    let thread: UUID
+    let title: String
+    var id: UUID { thread }
+  }
+  struct HistoryPage: Decodable {
+    struct Row: Decodable {
+      let request_id, thread: UUID
+      let question: String
+      let card: Card
+      let selected: String?
+      var turn: Turn {
+        Turn(id: request_id, question: question, reply: card,
+             selected: card.options.firstIndex { $0.label == selected },
+             threadID: thread, archived: true)
+      }
+    }
+    let turns: [Row]
+    let before: UUID?
+  }
+  @Published private(set) var rooms: [Room] = []
+  @Published private(set) var historyError: String?
+  @Published private var sharedTurns: [Turn]?
+  @Published private(set) var before: UUID?
+  private var accountEpoch = UUID()
+  var currentRoom: UUID? { sharedTurns?.first?.threadID ?? activeThread }
+  func refreshRooms() async {
+    let epoch = accountEpoch
+    do {
+      let list: [Room] = try await food("web/history/threads")
+      guard epoch == accountEpoch, !Task.isCancelled else { return }
+      rooms = list
+      historyError = nil
+    } catch {
+      if epoch == accountEpoch && !Task.isCancelled { historyError = "최근 대화를 불러오지 못했어요." }
+    }
+  }
+  func loadRoom(_ thread: UUID, older: Bool = false) async {
+    guard !busy, pending == nil, !older || (currentRoom == thread && before != nil) else { return }
+    let epoch = accountEpoch, view = conversationID
+    busy = true
+    defer { if epoch == accountEpoch { busy = false } }
+    do {
+      var query = [URLQueryItem(name: "thread", value: thread.uuidString)]
+      if older, let before { query.append(URLQueryItem(name: "before", value: before.uuidString)) }
+      let page: HistoryPage = try await api.json("web/history", token: token(), payload: nil, query: query)
+      guard epoch == accountEpoch, view == conversationID else { return }
+      let rows = page.turns.filter { $0.thread == thread }.map(\.turn)
+      if older {
+        sharedTurns = rows + (sharedTurns ?? [])
+      } else {
+        guard !rows.isEmpty else { throw APIError.invalid }
+        sharedTurns = rows
+        outgoing = nil
+        conversationID = UUID()
+      }
+      before = page.before
+      issue = nil
+    } catch {
+      if epoch == accountEpoch { issue = "대화를 열지 못했어요. 메뉴에서 다시 선택해 주세요." }
+    }
+  }
   func resumeConversation(_ thread: UUID) {
     guard !busy, pending == nil, let first = turns.firstIndex(where: { $0.threadID == thread }) else { return }
+    sharedTurns = nil
+    before = nil
     firstTurn = first
     outgoing = nil
     issue = nil
@@ -90,21 +156,39 @@ final class ChatModel: ObservableObject {
     persistJournal()
   }
   private var nextThread: UUID? {
-    firstTurn == turns.count ? conversationID : activeThread
+    sharedTurns?.first?.threadID ?? (firstTurn == turns.count ? conversationID : activeThread)
   }
   @Published var conversationID = UUID()
   func startConversation() {
     guard !busy, pending == nil else { return }
     outgoing = nil
+    sharedTurns = nil
+    before = nil
     firstTurn = turns.count
     conversationID = UUID()
     issue = nil
     persistJournal()
   }
   func select(_ index: Int?, for id: UUID) {
-    guard !busy, conversation.last?.id == id, let position = turns.lastIndex(where: { $0.id == id }) else { return }
-    turns[position].selected = index
-    persistJournal(changed: position)
+    guard !busy, let turn = conversation.last, turn.id == id else { return }
+    if let position = turns.lastIndex(where: { $0.id == id }) {
+      turns[position].selected = index
+      persistJournal(changed: position)
+    }
+    if let position = sharedTurns?.indices.last { sharedTurns?[position].selected = index }
+    guard let index, turn.reply.options.indices.contains(index), let room = turn.threadID,
+      rooms.contains(where: { $0.thread == room }), turn.reply.history_saved != false else { return }
+    let epoch = accountEpoch
+    let payload = ["thread": room.uuidString, "request_id": id.uuidString,
+                   "selected": turn.reply.options[index].label]
+    Task {
+      guard epoch == accountEpoch else { return }
+      do {
+        let _: Bool = try await food("web/history/choice", JSONEncoder().encode(payload))
+      } catch {
+        if epoch == accountEpoch && currentRoom == room { issue = "선택을 계정에 저장하지 못했어요." }
+      }
+    }
   }
   @Published private(set) var signedIn = false
   @Published private(set) var busy = false
@@ -115,6 +199,7 @@ final class ChatModel: ObservableObject {
   struct Reminder: Identifiable, Codable {
     var id = UUID()
     var title: String
+    var archived: Bool? = nil
     var category: String
     var date: Date
     var done = false
@@ -252,6 +337,11 @@ final class ChatModel: ObservableObject {
   }
 
   private func forget() {
+    accountEpoch = UUID()
+    rooms = []
+    sharedTurns = nil
+    before = nil
+    historyError = nil
     stockWriters.values.forEach { $0.invalidate() }
     stockWriters.removeAll()
     #if os(iOS)
@@ -412,6 +502,10 @@ final class ChatModel: ObservableObject {
     let command =
       action
       ?? (text.trimmingCharacters(in: .whitespacesAndNewlines) == "냉장고 털기" ? "clear_fridge" : nil)
+    if nextThread == nil {
+      firstTurn = turns.count
+      conversationID = UUID()
+    }
     let message = Outgoing(question: text, action: command)
     busy = true
     outgoing = message
@@ -454,7 +548,7 @@ final class ChatModel: ObservableObject {
       let history = conversation.suffix(8).filter { !["walk", "delivery"].contains($0.reply.type) }.map {
         $0.context(reference: $0.id == conversation.last?.id ? text : nil)
       }
-      let card = try await api.stream(body, token: access, history: history) { chunk in
+      let card = try await api.stream(body, token: access, history: history, thread: nextThread) { chunk in
         await Self.reveal(chunk) { piece in
           if self.outgoing?.id == id { self.partial += piece }
         }
@@ -476,7 +570,17 @@ final class ChatModel: ObservableObject {
     if outgoing?.id == id { outgoing = nil }
     guard !turns.contains(where: { $0.id == id }) else { return }
     let category = Self.topic(text, card.type, previous: conversation.last?.category)
-    turns.append(Turn(id: id, question: text, reply: card, topic: category, threadID: nextThread))
+    let turn = Turn(id: id, question: text, reply: card, topic: category, threadID: nextThread)
+    turns.append(turn)
+    sharedTurns?.append(turn)
+    if card.history_saved == false {
+      issue = "답변은 이 기기에만 저장됐어요."
+    } else if let thread = turn.threadID {
+      let title = rooms.first { $0.thread == thread }?.title ?? text
+      rooms.removeAll { $0.thread == thread }
+      rooms.insert(Room(thread: thread, title: title), at: 0)
+      rooms = Array(rooms.prefix(100))
+    }
     persistJournal()
   }
 }
@@ -507,6 +611,7 @@ extension ChatModel {
 extension ChatModel {
   func recordChange(_ id: UUID, title: String, summary: String) {
     stockChange += 1
+    if let index = sharedTurns?.firstIndex(where: { $0.id == id }) { sharedTurns?[index].result = summary }
     if let i = turns.firstIndex(where: { $0.id == id }) {
       turns[i].result = summary
       persistJournal(changed: i)

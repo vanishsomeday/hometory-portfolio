@@ -12,7 +12,7 @@ struct MenuButton: View {
 
 enum DrawerAction {
   case page(HousePage)
-  case resume(UUID)
+  case resume(UUID), shared(UUID)
   case newChat, help, settings, logout
 }
 
@@ -80,6 +80,13 @@ struct HouseDrawer: View {
     }.disabled(destructive && busy)
   }
 
+  private func roomButton(_ room: ChatModel.Room) -> some View {
+    Button { select(.shared(room.thread)) } label: {
+      Text(room.title).font(.subheadline).lineLimit(1)
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }.disabled(busy || model.pending != nil)
+  }
   var body: some View {
     GeometryReader { area in
       ScrollView {
@@ -108,7 +115,13 @@ struct HouseDrawer: View {
                 .background(Color.softApricot, in: RoundedRectangle(cornerRadius: 12))
             }.disabled(busy || model.pending != nil).padding(.bottom, 6)
             ForEach(model.menuOrder) { tab in
-              row(tab.menuTitle, tab.menuIcon, tab == .wallet ? 24.5 : 18, .page(tab))
+              HStack(spacing: 0) {
+                row(tab.menuTitle, tab.menuIcon, tab == .wallet ? 24.5 : 18, .page(tab))
+                Image(systemName: "line.3.horizontal").font(.caption).foregroundStyle(.secondary)
+                  .frame(width: 44, height: 54).contentShape(Rectangle())
+                  .gesture(reorder(tab))
+                  .accessibilityLabel(tab.menuTitle + " 순서 변경")
+              }
                 .frame(height: 54)
                 .background(
                   drag?.page == tab ? Color.softApricot : .clear,
@@ -116,19 +129,35 @@ struct HouseDrawer: View {
                 )
                 .offset(y: offset(tab)).zIndex(drag?.page == tab ? 1 : 0)
                 .animation(.easeOut(duration: 0.15), value: drag?.page == tab ? 0 : offset(tab))
-                .highPriorityGesture(reorder(tab))
             }
-            if !model.recentChats.isEmpty {
+            if let error = model.historyError {
+              Text(error).font(.caption)
+              Button("다시 불러오기") { Task { await model.refreshRooms() } }
+            }
+            if !model.rooms.isEmpty {
               Text("최근 대화").font(.caption).foregroundStyle(.secondary).padding(.top, 18)
-              ForEach(model.recentChats) { first in
-                if let thread = first.threadID {
-                  Button {
-                    select(.resume(thread))
-                  } label: {
-                    Text(first.question).font(.subheadline).lineLimit(1)
-                      .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                      .contentShape(Rectangle())
-                  }.disabled(busy || model.pending != nil)
+              ForEach(model.rooms.prefix(5)) { room in
+                roomButton(room)
+              }
+              if model.rooms.count > 5 {
+                DisclosureGroup("이전 대화") {
+                  ForEach(model.rooms.dropFirst(5)) { room in roomButton(room) }
+                }
+              }
+            }
+            let local = model.recentChats.filter { turn in
+              !model.rooms.contains { $0.thread == turn.threadID }
+            }
+            if !local.isEmpty {
+              DisclosureGroup("이 기기 기록") {
+                ForEach(local) { first in
+                  if let thread = first.threadID {
+                    Button { select(.resume(thread)) } label: {
+                      Text(first.question).font(.subheadline).lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }.disabled(busy || model.pending != nil)
+                  }
                 }
               }
             }
@@ -143,6 +172,7 @@ struct HouseDrawer: View {
       .frame(width: type.isAccessibilitySize ? 300 : 226)
       .background(.white, in: UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9))
       .compositingGroup().shadow(color: Color(white: 87 / 255).opacity(0.25), radius: 5)
+      .task { await model.refreshRooms() }
       .accessibilityAction(.escape, close)
   }
 }

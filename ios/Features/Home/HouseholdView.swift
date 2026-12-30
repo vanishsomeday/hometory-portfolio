@@ -277,6 +277,11 @@ struct HouseholdView: View {
         introduced = true
         page = tab
       }
+    case .shared(let thread):
+      Task {
+        await model.loadRoom(thread)
+        if model.signedIn { open() }
+      }
     case .resume(let thread):
       model.resumeConversation(thread)
       open()
@@ -298,7 +303,7 @@ struct HouseholdView: View {
       ) { action in
         menu = false
         switch action {
-        case .newChat, .resume: navigate(action)
+        case .newChat, .resume, .shared: navigate(action)
         default:
           if chat {
             afterChat = action
@@ -376,7 +381,7 @@ struct HouseholdView: View {
   @ViewBuilder private var cards: some View {
     if let home = snapshot, !home.stock.isEmpty {
       let term = stockQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-      let sorted = StockGroup.list(home.stock).filter { group in
+      let sorted = StockGroup.display(home.stock).filter { group in
         term.isEmpty || group.id.name.localizedCaseInsensitiveContains(term)
           || group.lots.contains { $0.name.localizedCaseInsensitiveContains(term) }
       }
@@ -395,7 +400,7 @@ struct HouseholdView: View {
               PantryArt(name: x.name, photo: photos[x.name], size: 52)
             } quantity: {
               if group.lots.count > 1 {
-                Text(group.id.unit == "보유분" ? "보유" : group.total.formatted() + x.displayUnit)
+                Text(group.amounts).font(.subheadline.bold())
               } else {
                 StockQuantity(model: model, item: x)
               }
@@ -440,7 +445,7 @@ struct HouseholdView: View {
       }
       ShoppingView(model: model, revision: reportRevision)
       HStack {
-        Text("보관 중 \(StockGroup.list(home.stock).count)건").font(.headline)
+        Text("보관 중 \(StockGroup.display(home.stock).count)건").font(.headline)
         Spacer()
         Button {
           voiceEntry = true
@@ -448,7 +453,7 @@ struct HouseholdView: View {
           Label("음성으로 추가", systemImage: "mic.fill").font(.footnote.bold()).frame(minHeight: 44)
         }.disabled(model.busy || model.pending != nil)
       }
-      Text(home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "기한이 가까운 순서예요. 재료를 눌러 수량과 날짜를 바꿔요.")
+      Text(home.stock.isEmpty ? "영수증이나 사진으로 첫 재료를 추가해 보세요." : "먼저 구매한 순서예요. 재료를 눌러 수량과 날짜를 바꿔요.")
         .font(.caption).foregroundStyle(.secondary)
       TextField("보관 중인 재료 검색", text: $stockQuery).textFieldStyle(.roundedBorder)
         .submitLabel(.search)
@@ -522,7 +527,8 @@ private struct PurchaseList: View {
               HStack {
                 VStack(alignment: .leading, spacing: 6) {
                   Text(item.dateHint ?? "기한 미입력").font(.headline)
-                  if let date = item.purchased_at { Text(date + " 구매").font(.subheadline) }
+                  if item.name != group.id.name { Text(item.name) }
+                  Text(item.purchased_at.map { $0 + " 구매" } ?? "구매일 미입력").font(.subheadline)
                   if let place = item.location, !place.isEmpty { Text(place).font(.subheadline) }
                 }
                 Spacer()
@@ -532,7 +538,7 @@ private struct PurchaseList: View {
             }
           }
         }
-      }.houseSurface().navigationTitle(group.first.name)
+      }.houseSurface().navigationTitle(group.id.name)
         .toolbar { Button("닫기") { dismiss() } }
         .sheet(item: $selected, onDismiss: { dismiss() }) { item in
           UseStock(model: model, item: item) { selected = nil }

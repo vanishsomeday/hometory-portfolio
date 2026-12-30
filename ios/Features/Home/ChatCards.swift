@@ -43,7 +43,7 @@ struct ChoiceGrid: View {
   let select: (ChatChoice) -> Void
 
   static func side(_ space: CGSize, count: Int) -> CGFloat {
-    let rows = CGFloat(count / 2)
+    let rows = CGFloat(max(1, (count + 1) / 2))
     return max(
       44,
       min(
@@ -54,9 +54,9 @@ struct ChoiceGrid: View {
   var body: some View {
     let side = Self.side(space, count: choices.count)
     VStack(spacing: 12) {
-      ForEach(0..<(choices.count / 2), id: \.self) { row in
+      ForEach(0..<((choices.count + 1) / 2), id: \.self) { row in
         HStack(spacing: 12) {
-          ForEach(0..<2, id: \.self) { column in
+          ForEach(0..<min(2, choices.count - row * 2), id: \.self) { column in
             let choice = choices[row * 2 + column]
             let primary = choice == .cook
             Button {
@@ -146,6 +146,7 @@ struct RecipeCard: View {
       if !recipe.available.isEmpty { ingredients("보유 재료", recipe.available, owned: true) }
       if !recipe.extra.isEmpty { ingredients("추가 재료", recipe.extra, owned: false) }
       Divider()
+      if let note = recipe.stock_note { Text(note).font(.subheadline.bold()) }
       Text("만드는 법").font(.headline)
       ForEach(Array(recipe.instructions.enumerated()), id: \.offset) {
         index, step in

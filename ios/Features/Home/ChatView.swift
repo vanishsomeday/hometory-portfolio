@@ -49,6 +49,7 @@ struct ChatView: View {
     if shortcuts { return ChatChoice.home }
     guard text.isEmpty else { return [] }
     if model.conversation.isEmpty { return [] }
+    if model.conversation.last?.reply.data?.recipe != nil { return [] }
     if let turn = model.conversation.last, !turn.reply.options.isEmpty {
       return turn.selected == nil ? ChatChoice.contextual(turn.id, turn.reply) : []
     }
@@ -69,6 +70,11 @@ struct ChatView: View {
                   Text("취향이나 집에 있는 도구를 알려 주세요.").foregroundStyle(Color.noteInk)
                 }.frame(maxWidth: .infinity).padding(.vertical, 24)
               }
+              if model.before != nil, let room = model.currentRoom {
+                Button("이전 대화 불러오기") {
+                  Task { await model.loadRoom(room, older: true) }
+                }.disabled(model.busy)
+              }
               ForEach(model.conversation) { turn in
                 questionBubble(turn.question)
                 if let index = turn.selected, turn.reply.options.indices.contains(index) {
@@ -80,7 +86,7 @@ struct ChatView: View {
                       Text(option.label).font(.title3.bold())
                       Text(option.detail ?? "").textSelection(.enabled)
                     }
-                    if turn.id == model.conversation.last?.id {
+                    if turn.id == model.conversation.last?.id && turn.reply.options.count > 1 {
                       Button {
                         focus = false
                         shortcuts = false
@@ -104,12 +110,14 @@ struct ChatView: View {
                     .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
                     .textSelection(.enabled)
                 }
-                if turn.reply.type == "receipt" {
+                if turn.archived == true && ["receipt", "confirmation"].contains(turn.reply.type) {
+                  Text("이전 요청입니다. 저장 여부는 냉장노트와 살림지갑에서 확인해 주세요.").font(.footnote)
+                } else if turn.reply.type == "receipt" {
                   Button(turn.reply.data?.expense == nil ? "영수증 등록" : "지출 확인 및 수정") {
                     receiptTurn = turn
                   }.houseAction()
                 }
-                ProposalButton(model: model, turn: turn)
+                if turn.archived != true { ProposalButton(model: model, turn: turn) }
                 if turn.id == model.conversation.last?.id {
                   if turn.reply.type == "meal_selection" {
                     MealContextView(model: model) { panel = .taste }
@@ -179,7 +187,7 @@ struct ChatView: View {
             .onChange(of: model.outgoing?.id) {
               if model.outgoing != nil { proxy.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: model.conversation.count) {
+            .onChange(of: model.conversation.last?.id) {
               if let last = model.conversation.last, last.reply.data?.recipe != nil {
                 proxy.scrollTo(last.id, anchor: .top)
               } else {
@@ -290,7 +298,7 @@ struct ChatView: View {
       guard let turn = model.conversation.last, turn.id == id,
         turn.reply.options.indices.contains(index)
       else { return }
-      model.select(index, for: id)
+      if turn.reply.isReplyPrompt { submit(choice.label) } else { model.select(index, for: id) }
     case .cook, .clearFridge:
       model.send(choice.label, action: choice == .cook ? "cook" : "clear_fridge")
     }

@@ -128,6 +128,7 @@ struct RootView: View {
                 settings = false
               }.disabled(chat.busy)
             }
+            EquipmentSettings(model: chat)
             Section("홈에서 부를 이름") {
               TextField(
                 "이름 또는 별명",
