@@ -7,7 +7,7 @@ from time import monotonic
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, SecretStr
 
-from . import session
+from . import presentation, session
 
 COOKIE = "__Secure-chagok-session"
 PATH = "/web/session"
@@ -116,6 +116,10 @@ async def restore(request: Request, response: Response):
     clear_demo(request, response)
     token = request.cookies.get(COOKIE)
     if not token:
+        if request.headers.get("X-Presentation") == "start":
+            guest = await presentation.demo.start()
+            if guest:
+                return guest
         return Response(status_code=204)
     try:
         credentials = await session.exchange("refresh_token", {"refresh_token": token})

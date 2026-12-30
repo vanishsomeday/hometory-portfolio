@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field, SecretStr
 
+from .presentation import PREFIX, demo
+
 router = APIRouter()
 bearer = HTTPBearer(auto_error=False)
 
@@ -42,7 +44,7 @@ def verified_id(user: dict) -> UUID:
     return UUID(user["id"])
 
 
-async def exchange(grant: str, data: dict):
+async def exchange(grant: str, data: dict, *, required_email: str | None = None):
     async with database() as client:
         r = await client.post("/auth/v1/token", params={"grant_type": grant}, json=data)
     if not r.is_success:
@@ -52,6 +54,8 @@ async def exchange(grant: str, data: dict):
         )
     payload = r.json()
     verified_id(payload["user"])
+    if required_email and payload["user"].get("email") != required_email:
+        raise HTTPException(403, "presentation_account_required")
     return Session.model_validate(payload)
 
 
@@ -73,7 +77,10 @@ async def refresh(body: Refresh):
 async def current(credentials: HTTPAuthorizationCredentials | None = Depends(bearer)):
     if not credentials:
         raise HTTPException(401, "sign_in_required")
-    async with database(credentials.credentials) as client:
+    token = credentials.credentials
+    if token.startswith(PREFIX):
+        token = await demo.resolve(token)
+    async with database(token) as client:
         r = await client.get("/auth/v1/user")
         if not r.is_success:
             raise HTTPException(
@@ -88,7 +95,13 @@ async def me(ctx=Depends(current)):
 
 
 @router.post("/auth/logout", status_code=204)
-async def logout(ctx=Depends(current)):
+async def logout(
+    ctx=Depends(current),
+    credentials: HTTPAuthorizationCredentials = Depends(bearer),
+):
+    if credentials.credentials.startswith(PREFIX):
+        demo.visitors.discard(credentials.credentials)
+        return Response(status_code=204)
     r = await ctx[1].post("/auth/v1/logout", params={"scope": "local"})
     if not r.is_success:
         raise HTTPException(503, "logout_failed")

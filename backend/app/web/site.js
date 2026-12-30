@@ -213,7 +213,12 @@ function resetChat() {
   resizeQuestion();
   showRecent();
 }
+let presentationTimer;
 function changeAccount(session) {
+  clearTimeout(presentationTimer);
+  if (session?.presentation) {
+    presentationTimer = setTimeout(() => location.reload(), session.expires_in * 1000);
+  }
   epoch++;
   ledgerFilters = {};
   threadKey = null;
@@ -252,6 +257,7 @@ async function request(path, body, token, onDelta) {
   const r = await fetch(path, {
     method: body ? "POST" : "GET",
     headers: {
+      ...(path === "/web/session/restore" && body?.presentation ? { "X-Presentation": "start" } : {}),
       ...(path.startsWith("/web/session/") ? { "X-Chagok-Web": "1" } : {}),
       ...(path === "/chat" && activeThread?.id ? { "X-Conversation-Id": activeThread.id } : {}),
       ...(token ? { Authorization: "Bearer " + token } : {}),
@@ -1067,7 +1073,9 @@ async function boot() {
     if (demo) history.replaceState(null, "", location.pathname);
     let session;
     try {
-      session = demo ? await webSession("demo", { code }) : await webSession("restore");
+      session = demo
+        ? await webSession("demo", { code })
+        : await webSession("restore", { presentation: true });
     } catch (error) {
       if (!demo) throw error;
       session = await webSession("restore");
