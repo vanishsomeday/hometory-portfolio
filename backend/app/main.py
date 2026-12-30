@@ -6,7 +6,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import (
     chat,
@@ -75,16 +75,31 @@ class EquipmentChange(BaseModel, extra="forbid"):
 
 @app.post("/web/equipment")
 async def edit_equipment(change: EquipmentChange, ctx=Depends(session.current)):
-    if change.name not in memory.HOME | memory.TOOLS:
+    return await save_equipment([change], ctx)
+
+
+class EquipmentBatch(BaseModel, extra="forbid"):
+    changes: list[EquipmentChange] = Field(min_length=1, max_length=64)
+
+
+@app.post("/web/equipment/batch")
+async def edit_equipment_batch(batch: EquipmentBatch, ctx=Depends(session.current)):
+    return await save_equipment(batch.changes, ctx)
+
+
+async def save_equipment(changes, ctx):
+    names = {change.name for change in changes}
+    if len(names) != len(changes) or not names <= memory.HOME | memory.TOOLS:
         raise HTTPException(422)
     profile = await profile_store.read(ctx[1])
-    if profile.get(change.name) != change.previous:
-        raise HTTPException(409)
     updated = profile.copy()
-    if change.state is None:
-        updated.pop(change.name, None)
-    else:
-        updated[change.name] = change.state
+    for change in changes:
+        if profile.get(change.name) != change.previous:
+            raise HTTPException(409)
+        if change.state is None:
+            updated.pop(change.name, None)
+        else:
+            updated[change.name] = change.state
     if len(updated) > memory.LIMIT:
         raise HTTPException(422)
     if updated != profile and not await profile_store.replace(

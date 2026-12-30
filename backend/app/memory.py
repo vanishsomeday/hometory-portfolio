@@ -8,7 +8,7 @@ from .food_units import DEFAULT
 from .ingredient_photos import TITLES
 
 TOOLS = set(
-    "전자레인지 오븐 에어프라이어 인덕션 가스레인지 프라이팬 냄비 믹서기 밥솥 전기밥솥 전기포트 토스터기 찜기 전기레인지 그릴".split()
+    "쿡탑 전자레인지 오븐 에어프라이어 인덕션 가스레인지 프라이팬 냄비 믹서기 밥솥 전기밥솥 전기포트 토스터기 찜기 전기레인지 그릴".split()
 )
 HOME = set(
     "건조기 세탁기 드럼세탁기 통돌이세탁기 식기세척기 제습기 가습기 환풍기 에어컨 공기청정기 베란다 창문 냉장고 냉동실 청소기 빨래건조대".split()
