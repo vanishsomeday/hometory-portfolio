@@ -53,6 +53,7 @@ struct Card: Codable, Identifiable {
     let available, extra: [String]
     let prepare, cook, finish: String
     let steps: [String]?
+    var stock_note: String? = nil
     var instructions: [String] {
       if let steps, !steps.isEmpty { return steps }
       return [prepare, cook, finish].filter { !$0.isEmpty }
@@ -79,10 +80,15 @@ struct Card: Codable, Identifiable {
     let recipe: Recipe?
     let options: [Option]?
   }
+  var isReplyPrompt: Bool { type == "chat" && state == "needs_input" }
   var options: [Option] {
-    guard let list = data?.options, [2, 4].contains(list.count),
+    if type == "recipe", let recipe = data?.recipe {
+      return [Option(label: recipe.title, recipe: recipe, detail: nil)]
+    }
+    let minimum = type == "recipe" ? 1 : 2
+    guard let list = data?.options, (minimum...4).contains(list.count),
       Set(list.map(\.label)).count == list.count,
-      list.allSatisfy({ !$0.label.isEmpty && ($0.recipe != nil || $0.detail?.isEmpty == false) })
+      list.allSatisfy({ !$0.label.isEmpty && (isReplyPrompt || $0.recipe != nil || $0.detail?.isEmpty == false) })
     else { return [] }
     return list
   }
@@ -95,7 +101,7 @@ struct Card: Codable, Identifiable {
         parsed.password == nil,
         let host = parsed.host,
         ["www.kca.go.kr", "www.foodsafetykorea.go.kr", "www.foodsafety.gov", "www.epa.gov",
-         "www.cdc.gov", "ask.fsis.usda.gov", "www.lg.com", "www.easylaw.go.kr", "www.myhome.go.kr"]
+         "www.cdc.gov", "ask.fsis.usda.gov", "www.lg.com", "www.easylaw.go.kr", "www.myhome.go.kr", "aggie-horticulture.tamu.edu"]
           .contains(host)
       else { return nil }
       return parsed
@@ -104,7 +110,8 @@ struct Card: Codable, Identifiable {
   let sources: [Source]?
   let actions: [Action]
   let data: Details?
-  enum CodingKeys: CodingKey { case version, type, state, message, actions, data, sources }
+  var history_saved: Bool? = nil
+  enum CodingKeys: CodingKey { case history_saved, version, type, state, message, actions, data, sources }
 }
 
 enum APIError: LocalizedError {
@@ -214,8 +221,9 @@ struct TeamAPI {
     return bytes
   }
 
-  func json<T: Decodable>(_ path: String, token: String, payload: Data?) async throws -> T {
+  func json<T: Decodable>(_ path: String, token: String, payload: Data?, query: [URLQueryItem] = []) async throws -> T {
     var req = try request(path, token: token, body: nil)
+    if !query.isEmpty { req.url = req.url?.appending(queryItems: query) }
     if let payload {
       req.httpMethod = "POST"
       req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -244,12 +252,13 @@ struct TeamAPI {
   }
 
   func stream(
-    _ body: [String: String], token: String, history: [ConversationEntry] = [],
+    _ body: [String: String], token: String, history: [ConversationEntry] = [], thread: UUID? = nil,
     delta: @MainActor (String) async -> Void
   )
     async throws -> Card
   {
     var req = try request("chat", token: token, body: body)
+    if let thread { req.setValue(thread.uuidString, forHTTPHeaderField: "X-Conversation-Id") }
     if !history.isEmpty {
       struct Prompt: Encodable {
         let request_id: String

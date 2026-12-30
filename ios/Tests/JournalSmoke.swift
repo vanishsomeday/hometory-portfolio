@@ -3,6 +3,17 @@ import Foundation
 @main
 struct JournalSmoke {
   @MainActor static func main() throws {
+    let page = #"{"turns":[{"request_id":"00000000-0000-0000-0000-000000000001","thread":"00000000-0000-0000-0000-000000000002","question":"질문","card":{"type":"comparison","message":"선택","state":"ready","version":1,"actions":[],"data":{"options":[{"label":"가","detail":"첫째"},{"label":"나","detail":"둘째"}]}},"selected":"나"}],"before":null}"#
+    let restoredPage = try JSONDecoder().decode(ChatModel.HistoryPage.self, from: Data(page.utf8))
+    let row = restoredPage.turns[0]
+    precondition(row.turn.selected == 1 && row.turn.archived == true && row.turn.threadID == row.thread)
+    let profile = EquipmentSettings.Profile(facts: ["오븐": "있음", "취향": "담백한 맛"],
+      groups: ["주방": ["오븐", "전기밥솥"]], limit: 24)
+    let edit = try JSONSerialization.jsonObject(with: profile.change("오븐", "")) as! [String: Any]
+    precondition(edit["state"] is NSNull && edit["previous"] as? String == "있음")
+    let add = try JSONSerialization.jsonObject(with: profile.change("전기밥솥", "없음")) as! [String: Any]
+    precondition(add["previous"] is NSNull && add["state"] as? String == "없음")
+    precondition(profile.other == ["취향"])
     let model = ChatModel(base: URL(string: "https://example.invalid")!)
     model.recordChange(UUID(), title: "첫 대화", summary: "1")
     let firstThread = model.recentChats.first!.threadID!

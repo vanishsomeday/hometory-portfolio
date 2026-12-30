@@ -31,6 +31,25 @@ struct ChatView: View {
   let listen: Bool
   let startTyping: Bool
   @State private var started = false
+  @State private var followEnd = true
+  @State private var reviewing: StockReviewRequest?
+  private var activeRequest: ChatModel.Turn? {
+    guard let turn = model.conversation.last, turn.archived != true, turn.result == nil,
+          !model.busy, model.pending == nil, !focus, text.isEmpty, !recording,
+          turn.reply.type == "receipt" || turn.reply.data?.changes?.isEmpty == false
+    else { return nil }
+    return turn
+  }
+  private var panelTitle: String {
+    if shortcuts { return "바로가기" }
+    switch model.conversation.last?.reply.type {
+    case "recipe": return choices.count == 1 ? "레시피 보기" : "메뉴 선택"
+    case "meal_selection": return "요리 방식 선택"
+    case "confirmation": return "재료 확인"
+    case "receipt": return "입력 필요"
+    default: return "선택 필요"
+    }
+  }
   init(
     model: ChatModel, settingsOpen: Bool, initial: String = "", listen: Bool = false,
     keyboard: Bool = false
@@ -62,16 +81,15 @@ struct ChatView: View {
         ScrollViewReader { proxy in
           ScrollView {
             LazyVStack(alignment: .leading, spacing: 18) {
-              if model.conversation.isEmpty && model.outgoing == nil && !model.busy {
-                VStack(spacing: 12) {
-                  ToriPortrait()
-                  Text("안녕하세요, 토리예요!").font(.title3.bold())
-                  Text("취향이나 집에 있는 도구를 알려 주세요.").foregroundStyle(Color.noteInk)
-                }.frame(maxWidth: .infinity).padding(.vertical, 24)
+              if model.before != nil, let room = model.currentRoom {
+                Button("이전 대화 불러오기") {
+                  Task { await model.loadRoom(room, older: true) }
+                }.disabled(model.busy)
               }
               ForEach(model.conversation) { turn in
                 questionBubble(turn.question)
                 if let index = turn.selected, turn.reply.options.indices.contains(index) {
+                  Text(turn.reply.message).textSelection(.enabled)
                   let option = turn.reply.options[index]
                   VStack(alignment: .leading, spacing: 12) {
                     if let recipe = option.recipe {
@@ -80,7 +98,7 @@ struct ChatView: View {
                       Text(option.label).font(.title3.bold())
                       Text(option.detail ?? "").textSelection(.enabled)
                     }
-                    if turn.id == model.conversation.last?.id {
+                    if turn.id == model.conversation.last?.id && turn.reply.options.count > 1 {
                       Button {
                         focus = false
                         shortcuts = false
@@ -91,25 +109,21 @@ struct ChatView: View {
                       }
                     }
                   }.id(turn.id)
-                } else if turn.reply.type == "recipe", let recipe = turn.reply.data?.recipe {
-                  Text(turn.reply.message).textSelection(.enabled)
-                  CookingView(model: model, recipe: recipe).id(turn.id)
                 } else if !turn.reply.options.isEmpty && turn.id != model.conversation.last?.id {
+                  Text(turn.reply.message)
                   Text(turn.reply.options.map(\.label).joined(separator: " · ")).foregroundStyle(
                     .secondary)
                 } else if turn.reply.data?.changes?.isEmpty != false {
                   Text(verbatim: turn.reply.message).foregroundStyle(Color.chagokBlack).font(
                     turn.reply.type == "meal_selection" ? .title3.bold() : .body
                   ).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
-                    .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
+                    .padding(.vertical, 5)
                     .textSelection(.enabled)
                 }
-                if turn.reply.type == "receipt" {
-                  Button(turn.reply.data?.expense == nil ? "영수증 등록" : "지출 확인 및 수정") {
-                    receiptTurn = turn
-                  }.houseAction()
+                if turn.archived == true && ["receipt", "confirmation"].contains(turn.reply.type) {
+                  Text("이전 요청입니다. 저장 여부는 냉장노트와 살림지갑에서 확인해 주세요.").font(.footnote)
                 }
-                ProposalButton(model: model, turn: turn)
+                if turn.archived != true { ProposalButton(model: model, turn: turn, showButton: false) }
                 if turn.id == model.conversation.last?.id {
                   if turn.reply.type == "meal_selection" {
                     MealContextView(model: model) { panel = .taste }
@@ -158,7 +172,7 @@ struct ChatView: View {
                   .fixedSize(
                     horizontal: false, vertical: true
                   )
-                  .padding(14).background(.white, in: RoundedRectangle(cornerRadius: 13))
+                  .padding(.vertical, 5)
               }
               if let issue = model.issue { Text(issue).foregroundStyle(.red).font(.footnote) }
               if model.pending != nil && !model.busy {
@@ -169,22 +183,29 @@ struct ChatView: View {
                 }
               }
               Color.clear.frame(height: 1).id("end")
+                .onAppear { followEnd = true }
             }.padding(.horizontal, 22).padding(.top, 20)
-          }.scrollDismissesKeyboard(.interactively)
+          }.overlay {
+            if model.conversation.isEmpty && model.outgoing == nil && !model.busy && model.issue == nil && model.pending == nil && geometry.size.height > 300 && !shortcuts {
+              VStack(spacing: 14) {
+                Image("Tori").resizable().scaledToFit().frame(width: 104, height: 104).accessibilityHidden(true)
+                Text((model.displayName.isEmpty ? "" : model.displayName + "님, ") + "무엇을 도와드릴까요?")
+                  .font(.title3.bold()).multilineTextAlignment(.center)
+              }.padding(.horizontal, 18).allowsHitTesting(false)
+            }
+          }.simultaneousGesture(DragGesture(minimumDistance: 12).onChanged { drag in
+            if drag.translation.height > 12 { followEnd = false }
+          }).scrollDismissesKeyboard(.interactively)
             .onAppear {
               if !model.conversation.isEmpty || model.outgoing != nil {
                 proxy.scrollTo("end", anchor: .bottom)
               }
             }
             .onChange(of: model.outgoing?.id) {
-              if model.outgoing != nil { proxy.scrollTo("end", anchor: .bottom) }
+              if model.outgoing != nil { followEnd = true; proxy.scrollTo("end", anchor: .bottom) }
             }
-            .onChange(of: model.conversation.count) {
-              if let last = model.conversation.last, last.reply.data?.recipe != nil {
-                proxy.scrollTo(last.id, anchor: .top)
-              } else {
-                proxy.scrollTo("end", anchor: .bottom)
-              }
+            .onChange(of: model.conversation.last?.id) {
+              if followEnd { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: model.conversation.last?.selected) {
               if let last = model.conversation.last, last.selected != nil {
@@ -192,27 +213,48 @@ struct ChatView: View {
               }
             }
             .onChange(of: choices) {
-              if !choices.isEmpty { proxy.scrollTo("end", anchor: .bottom) }
+              if followEnd && !choices.isEmpty { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: focus) { if focus { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: model.partial) { proxy.scrollTo("end") }
+            .onChange(of: model.partial) { if followEnd { proxy.scrollTo("end") } }
         }
-        if !choices.isEmpty {
-          ChoiceGrid(choices: choices, space: geometry.size, select: choose)
-            .layoutPriority(1)
+        if !choices.isEmpty || activeRequest != nil {
+          VStack(spacing: 4) {
+            HStack {
+              Text(panelTitle).font(.subheadline.bold())
+              Spacer()
+              Button("직접 입력") { shortcuts = false; focus = true }
+                .font(.subheadline.bold()).foregroundStyle(Color.inkOrange).frame(minHeight: 40)
+            }
+            if let turn = activeRequest, !shortcuts {
+              if let changes = turn.reply.data?.changes, !changes.isEmpty {
+                Button("수량 확인 및 수정") {
+                  reviewing = StockReviewRequest(id: turn.id, title: turn.question, suggestions: changes)
+                }.houseAction()
+              } else {
+                Button(turn.reply.data?.expense == nil ? "영수증 등록" : "지출 확인 및 수정") {
+                  receiptTurn = turn
+                }.houseAction()
+              }
+            } else {
+              ChoiceGrid(choices: choices, space: geometry.size, select: choose)
+            }
+          }.padding(.horizontal, 12).padding(.bottom, 8)
+            .background(.white, in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, 20).layoutPriority(1)
         }
         HStack(spacing: 4) {
           if !model.busy && model.pending == nil {
             Button {
-              let close = shortcuts && !focus
               focus = false
-              shortcuts = !close
+              if shortcuts { shortcuts = false } else { panel = .receipt }
             } label: {
               Image(systemName: shortcuts && !focus ? "xmark" : "plus")
                 .foregroundStyle(Color.inkOrange).font(.title2).frame(width: 44, height: 44)
-            }.accessibilityLabel(shortcuts && !focus ? "바로가기 닫기" : "바로가기 열기")
+            }.accessibilityLabel(shortcuts && !focus ? "바로가기 닫기" : "영수증 등록")
+              .contextMenu { Button("바로가기 열기") { focus = false; shortcuts = true } }
           }
-          TextField("토리에게 이야기해 보세요", text: $text, axis: .vertical).lineLimit(1...4).focused($focus)
+          TextField("토리에게 물어보세요", text: $text, axis: .vertical).lineLimit(1...4).focused($focus)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(Rectangle())
           Button {
@@ -222,11 +264,11 @@ struct ChatView: View {
             Image(systemName: "mic.fill").font(.title2).foregroundStyle(Color.apricot)
               .frame(width: 44, height: 44).contentShape(Rectangle())
           }.accessibilityLabel("음성 입력 시작").disabled(model.busy || model.pending != nil)
-          if !text.isEmpty {
+          Group {
             Button {
               submit(text)
             } label: {
-              Image(systemName: "arrow.up.circle.fill").font(.title)
+              Image(systemName: "arrow.up").font(.headline).frame(width: 40, height: 40).background(Color.apricot, in: Circle())
             }
             .accessibilityLabel("보내기")
             .disabled(
@@ -241,6 +283,7 @@ struct ChatView: View {
         if text.count > 400 { Text("400자 이하로 입력해 주세요.").font(.caption) }
       }
     }
+    .sheet(item: $reviewing) { request in StockReview(model: model, request: request) }
     .sheet(item: $receiptTurn) { turn in
       FoodView(model: model, initial: .receipt, expense: turn.reply.data?.expense, request: turn.id)
     }
@@ -267,13 +310,14 @@ struct ChatView: View {
         recording = true
       }
     }
+    .onChange(of: text) { if !text.isEmpty { model.cancelAutoRestore() } }
     .onChange(of: settingsOpen) { if settingsOpen { focus = false } }
   }
 
   private func questionBubble(_ question: String) -> some View {
     Text(verbatim: question).foregroundStyle(Color.chagokBlack).fontWeight(.medium).lineSpacing(4)
       .padding(12)
-      .background(Color.softApricot, in: RoundedRectangle(cornerRadius: 16))
+      .background(Color(white: 0.955), in: RoundedRectangle(cornerRadius: 16))
       .frame(maxWidth: .infinity, alignment: .trailing)
       .textSelection(.enabled)
   }
@@ -290,7 +334,7 @@ struct ChatView: View {
       guard let turn = model.conversation.last, turn.id == id,
         turn.reply.options.indices.contains(index)
       else { return }
-      model.select(index, for: id)
+      if turn.reply.isReplyPrompt { submit(choice.label) } else { model.select(index, for: id) }
     case .cook, .clearFridge:
       model.send(choice.label, action: choice == .cook ? "cook" : "clear_fridge")
     }
