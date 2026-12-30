@@ -29,7 +29,7 @@ struct StockCard<Art: View, Quantity: View>: View {
         }
       VStack(alignment: .leading, spacing: 5) {
         HStack {
-          Text(item.name).font(.subheadline.bold())
+          Text(group.id.name).font(.subheadline.bold())
           if group.lots.count > 1 {
             Text("\(group.lots.count)건").font(.caption).foregroundStyle(.secondary)
           }
