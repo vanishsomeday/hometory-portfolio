@@ -849,13 +849,11 @@ body:has(dialog:modal) {
 @media (min-width: 800px) {
   body:has(#drawer[open]) main { margin-left: 244px; }
   #drawer { width: 244px; }
-  body:has(#drawer[open]) #openMenu { display: none; }
+  body:has(#drawer[open]) :is(#openMenu, #headerHome) { display: none; }
 }
 .identity {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding-left: 6px;
   margin-bottom: 18px;
 }
 #exitDrawer { margin-left: auto; }
@@ -890,7 +888,38 @@ body:has(dialog:modal) {
   overflow: hidden;
   min-height: 38px;
 }
-#drawer #helpOpen { margin-top: auto; }
+#headerHome { width: auto; border-radius: 10px; letter-spacing: inherit; }
+#drawer #brandHome {
+  padding: 0 10px 0 6px;
+  gap: 9px;
+  font-size: 20px;
+  letter-spacing: -0.6px;
+  font-weight: 750;
+}
+#drawer #brandHome img { width: 38px; height: 38px; }
+.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  border-top: 1px solid var(--rule);
+  padding: 8px 0 0 8px;
+}
+.account svg {
+  width: 32px;
+  height: 32px;
+  padding: 6px;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--click);
+}
+#nickname {
+  flex: 1;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 #drawer a:hover, #drawer button:not(#exitDrawer, #newChat):hover,
 #drawer #recent button[aria-current] { background: #eeedec; }
 #housePanel {
@@ -1013,7 +1042,6 @@ body:has(#drawer[open]) #reset { display: none; }
 #drawer [href="#fridge"][aria-current] img { content: url("ActiveFridge.svg"); }
 #drawer [href="#money"][aria-current] img { content: url("ActiveAcorn.svg"); }
 #drawer > div img { flex: none; }
-#nickname { min-width: 0; overflow-wrap: anywhere; }
 #seasonLink {
   display: flex;
   align-items: center;
@@ -1045,9 +1073,6 @@ body:has(#drawer[open]) #reset { display: none; }
 #panelContent summary {
   cursor: pointer;
   padding: 10px 0;
-}
-#drawer #drawerAccount {
-  color: var(--accent);
 }
 .purchase-lots {
   padding: 0 12px;

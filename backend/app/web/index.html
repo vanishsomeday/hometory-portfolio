@@ -21,7 +21,7 @@
         <button id="openMenu" aria-label="메뉴 열기" aria-controls="drawer" aria-expanded="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h13M3 18h18"/></svg>
         </button>
-        <h1>홈토리</h1>
+        <h1><button id="headerHome" title="새 채팅">홈토리</button><span id="viewTitle" hidden></span></h1>
         <button id="addReceipt" hidden>영수증 등록</button>
         <small id="mode">예시 데이터</small>
         <button id="reset" aria-label="새 채팅" title="새 채팅">
@@ -262,8 +262,9 @@
     ></template>
     <dialog id="drawer" aria-label="홈토리 메뉴">
       <div class="identity">
-        <img src="/static/HouseMark.png" width="38" alt="" />
-        <b id="nickname">초보 홈토리</b>
+        <button id="brandHome" title="새 채팅">
+          <img src="/static/HouseMark.png" width="38" alt="" />홈토리
+        </button>
         <button id="exitDrawer" aria-label="메뉴 닫기" title="메뉴 닫기">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>
@@ -289,15 +290,15 @@
         <h2>최근 대화</h2>
         <div></div>
       </section>
-      <button id="helpOpen">
-        <img src="/static/MenuInfo.svg" alt="" />고객센터
-      </button>
-      <button id="settingsOpen">
-        <img src="/static/MenuSettings.svg" alt="" />설정
-      </button>
-      <button id="drawerAccount">
-        <img src="/static/MenuLogout.svg" alt="" /><span>로그인</span>
-      </button>
+      <div class="account">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2"/>
+        </svg>
+        <b id="nickname">초보 홈토리</b>
+        <button id="settingsOpen" aria-label="설정" title="설정">
+          <img src="/static/MenuSettings.svg" alt="" />
+        </button>
+      </div>
     </dialog>
     <template id="menuSettings">
       <button id="editMenu">

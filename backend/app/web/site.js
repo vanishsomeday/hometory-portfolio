@@ -173,7 +173,8 @@ async function restoreThreads(rows, selected, id) {
   if (target && !activeThread && !busy && !$("#question").value) await openThread(target, true);
 }
 function showRecent() {
-  $("#newChat").disabled = $("#reset").disabled = busy;
+  for (const id of ["#brandHome", "#headerHome", "#newChat", "#reset"])
+    $(id).disabled = busy;
   if (current) {
     const title = current === "home" && activeThread ? "채팅" : views[current];
     document.title = "홈토리 · " + title;
@@ -353,29 +354,29 @@ async function api(path, body, onDelta) {
     throw e;
   }
 }
-$("#drawerAccount").onclick = async () => {
-  household.closeOverlay();
-  if (!requireUser()) return;
+async function logout(event) {
+  const button = event.currentTarget;
   const token = auth.access_token;
   if (
     hasPendingStock() &&
     !confirm("저장이 진행 중입니다. 저장을 확인하지 않고 로그아웃할까요?")
   )
     return;
-  $("#drawerAccount").disabled = true;
+  button.disabled = true;
   try {
     await webSession("logout");
     changeAccount(null);
     channel?.postMessage("logout");
     await request("/auth/logout", {}, token);
   } catch {
+    $("#housePanel").close();
     $("#alert").textContent = auth
       ? "연결을 확인하고 로그아웃을 다시 시도해 주세요."
       : "이 기기에서 로그아웃했습니다. 서버 종료 여부는 확인하지 못했습니다.";
   } finally {
-    $("#drawerAccount").disabled = false;
+    button.disabled = false;
   }
-};
+}
 $("#close").onclick = () => dialog.close();
 dialog.onclose = () => {
   $("#password").value = "";
@@ -636,8 +637,11 @@ async function render() {
     : "home";
   const home = current === "home",
     id = ++version;
-  $("h1").textContent = home ? "홈토리" : views[current];
-  withIcon($("h1"), viewIcons[current]);
+  $("#headerHome").hidden = !home;
+  const title = $("#viewTitle");
+  title.hidden = home;
+  title.textContent = views[current];
+  withIcon(title, viewIcons[current]);
   showRecent();
   for (const a of document.querySelectorAll("#drawer a")) {
     if (a.hash === "#" + (current === "season" ? "fridge" : current)) a.setAttribute("aria-current", "page");
@@ -969,7 +973,7 @@ $("#question").onkeydown = (e) => {
     $("#ask").requestSubmit();
   }
 };
-$("#newChat").onclick = $("#reset").onclick = () => {
+$("#brandHome").onclick = $("#headerHome").onclick = $("#newChat").onclick = $("#reset").onclick = () => {
   household.closeOverlay();
   resetChat();
   rememberThread();

@@ -19,7 +19,7 @@ def test_web_routes(monkeypatch):
             index = await c.get("/")
             assert "frame-ancestors 'none'" in index.headers["content-security-policy"]
             assert "<title>홈토리 · 새 채팅</title>" in index.text
-            assert "<h1>홈토리</h1>" in index.text
+            assert 'id="headerHome" title="새 채팅">홈토리' in index.text
             # The loading gate covers both following siblings during session restore.
             boot = index.text.index('id="boot"')
             assert boot < index.text.index("<main>") < index.text.index('id="drawer"')
@@ -58,8 +58,16 @@ def test_web_routes(monkeypatch):
             assert 'id="newChat"' in drawer and 'data-menu-key="#home"' in drawer
             for route in ("fridge", "money", "calendar"):
                 assert f'href="#{route}"' in drawer
-            for action in ("journalMenu", "helpOpen", "settingsOpen", "drawerAccount"):
-                assert f'id="{action}"' in drawer
+            assert drawer.index("brandHome") < drawer.index("mainNav")
+            assert drawer.index('id="recent"') < drawer.index('id="nickname"')
+            assert drawer.index('id="nickname"') < drawer.index('id="settingsOpen"')
+            assert "고객센터" not in drawer and "drawerAccount" not in drawer
+            house = (await c.get("/static/house.js")).text
+            settings = house.split("function settings()", 1)[1].split(
+                "function help()", 1
+            )[0]
+            assert 'action("고객센터", help)' in settings
+            assert 'action("로그아웃", logout)' in settings
             assert "#walk" not in index.text and "walk.js" not in index.text
             assert (await c.post("/external/walk")).status_code == 404
             for file in [
