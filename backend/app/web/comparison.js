@@ -24,7 +24,29 @@ function comparisonPeriods(end) {
   ];
 }
 
-function spendingComparison(data) {
+// One reader per wallet render, shared by comparison and the open history list.
+function expenseMonthReader() {
+  const months = new Map();
+  return (month) => {
+    if (!months.has(month)) {
+      const [year, number] = month.split("-").map(Number);
+      const pending = auth ? api("/expenses/period", {
+        first_day: month + "-01",
+        last_day: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10),
+      }) : Promise.resolve([]);
+      months.set(month, pending.then((rows) => rows?.map((item) => {
+        const lines = item.lines || [];
+        return { ...item, lines, total: lines.reduce((sum, line) => sum + line.amount, 0) };
+      })).catch((error) => {
+        months.delete(month);
+        throw error;
+      }));
+    }
+    return months.get(month);
+  };
+}
+
+function spendingComparison(data, readMonth = expenseMonthReader()) {
   const section = el("section");
   section.className = "spending-comparison";
   const heading = el("div");
@@ -37,7 +59,6 @@ function spendingComparison(data) {
   result.setAttribute("aria-live", "polite");
   section.append(heading, result);
 
-  const months = new Map();
   let requestId = 0;
   async function update() {
     const id = ++requestId;
@@ -48,18 +69,10 @@ function spendingComparison(data) {
     }
     result.textContent = "지출을 불러오고 있어요…";
     const month = past[0].slice(0, 7);
-    if (!months.has(month)) {
-      const [y, m] = month.split("-").map(Number);
-      months.set(month, auth ? api("/expenses/period", {
-        first_day: month + "-01",
-        last_day: new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10),
-      }) : Promise.resolve([]));
-    }
     let rows;
     try {
-      rows = await months.get(month);
+      rows = await readMonth(month);
     } catch {
-      months.delete(month);
       if (id === requestId)
         result.replaceChildren(el("span", "비교 내역을 불러오지 못했어요."), action("다시 시도", update));
       return;
@@ -67,10 +80,7 @@ function spendingComparison(data) {
     if (!rows || id !== requestId) return;
 
     const within = ([start, end]) => (item) => start <= item.day && item.day <= end;
-    const history = rows.filter(within(past)).map((item) => {
-      const lines = item.lines || [];
-      return { ...item, lines, total: lines.reduce((sum, line) => sum + line.amount, 0) };
-    });
+    const history = rows.filter(within(past));
     const total = (items) => items.reduce((sum, item) => sum + item.total, 0);
     const now = data.expenses.filter(within(current));
     const a = total(now), b = total(history);
@@ -96,5 +106,89 @@ function spendingComparison(data) {
   }
   select.onchange = update;
   void update();
+  return section;
+}
+
+function expenseHistory(end, readMonth, filters) {
+  const first = new Date(end);
+  first.setUTCDate(0);
+  const previous = first.toISOString().slice(0, 7);
+  const section = el("div");
+  const heading = el("div");
+  heading.className = "heading";
+  const title = el("h3");
+  const summary = el("b");
+  summary.setAttribute("aria-live", "polite");
+  heading.append(title, summary);
+  const controls = el("div");
+  controls.className = "ledger-filters";
+  const month = el("input");
+  month.type = "month";
+  month.max = previous;
+  month.placeholder = "YYYY-MM";
+  month.setAttribute("aria-label", "과거 결제 연월");
+  month.value = filters.month || previous;
+  const search = el("input");
+  search.type = "search";
+  search.placeholder = "상호·품목 검색";
+  search.setAttribute("aria-label", search.placeholder);
+  search.value = filters.query || "";
+  const reset = action("지난달로", () => {
+    month.value = previous;
+    search.value = "";
+    void load();
+  });
+  controls.append(month, search, reset);
+  const list = el("div");
+  section.append(heading, controls, list);
+
+  let rows;
+  let request = 0;
+  function draw() {
+    filters.query = search.value;
+    if (!rows) return;
+    const term = search.value.trim().toLowerCase();
+    const matches = rows.filter((item) => !term ||
+      [item.merchant, ...item.lines.map(line => line.name)]
+        .some(value => value?.toLowerCase().includes(term)));
+    summary.textContent = matches.length + "건 · " + won(matches.reduce((sum, x) => sum + x.total, 0));
+    list.replaceChildren(...matches.map(item => household.expenseRow({
+      ...item, items: item.lines.map(line => line.name).join(", "),
+    })));
+    if (!matches.length)
+      list.append(el("p", rows.length ? "검색 결과가 없어요." : "이달에 등록한 지출이 없어요."));
+  }
+
+  async function load() {
+    const id = ++request;
+    rows = null;
+    summary.textContent = "";
+    const value = month.value;
+    if (!/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value) || value > previous) {
+      title.textContent = "과거 결제 내역";
+      list.textContent = "지난달 또는 그 이전의 연월을 선택해 주세요.";
+      return;
+    }
+    filters.month = value === previous ? "" : value;
+    filters.query = search.value;
+    const [year, number] = value.split("-");
+    title.textContent = value === previous ? "지난달 결제 내역" : year + "년 " + Number(number) + "월 결제 내역";
+    list.textContent = "결제 내역을 불러오고 있어요…";
+    try {
+      const result = await readMonth(value);
+      if (id !== request || !result) return;
+      rows = result;
+    } catch {
+      if (id !== request) return;
+      const retry = action("다시 시도", load);
+      retry.className = "retry";
+      list.replaceChildren(el("p", "결제 내역을 불러오지 못했어요."), retry);
+      return;
+    }
+    draw();
+  }
+  month.onchange = load;
+  search.oninput = draw;
+  void load();
   return section;
 }

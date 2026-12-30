@@ -1289,8 +1289,25 @@ body:has(#drawer[open]) #reset { display: none; }
 .purchase button, .purchase summary > b, .purchase details > div span:last-child {
   flex: none;
 }
-#ledger > details { margin: 0; padding: 0; }
-#ledger summary { padding: 10px 0; }
+#ledger {
+  padding-bottom: 20px;
+  margin-bottom: 24px;
+  border-bottom: 1px solid var(--rule);
+  font-variant-numeric: tabular-nums;
+}
+#ledger .row div { overflow-wrap: anywhere; }
+#ledger .row small { color: var(--muted); line-height: 1.5; }
+#ledger .heading, .ledger-filters { flex-wrap: wrap; }
+#ledger .heading b { color: var(--accent); font-size: 15px; }
+.ledger-filters { display: flex; gap: 8px; margin: 14px 0; }
+.ledger-filters input { padding: 10px; max-width: 100%; flex: 1 1 10em; }
+.ledger-filters input[type="search"] { flex-grow: 3; }
+.ledger-filters button, #ledger button.retry {
+  padding: 10px 14px;
+  color: var(--accent);
+  background: var(--soft);
+  font-size: 15px;
+}
 @media (max-width: 1150px) {
   #monthReport { grid-template-columns: minmax(0, 1fr); }
   .budget-periods { margin-bottom: 20px; }

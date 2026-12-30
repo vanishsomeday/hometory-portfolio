@@ -59,3 +59,48 @@ test("late previous-month response cannot overwrite last year's details", async 
   assert.equal(result.children[2].text, "8000원 더 썼어요.");
   assert.equal(calls.length, 2);
 });
+
+test("open history shares the full previous month and ignores stale filter results", async () => {
+  const calls = [];
+  const el = (tag, text) => ({
+    tag, text, children: [],
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; },
+    setAttribute() {},
+  });
+  Object.assign(api, {
+    el, auth: true, won: n => n + "원", action: (text, onclick) => ({ text, onclick }),
+    household: { expenseRow: item => item },
+    api: (_, body) => new Promise(resolve => calls.push({ body, resolve })),
+  });
+  const read = api.expenseMonthReader();
+  const previous = read("2026-12");
+  const section = api.expenseHistory("2027-01-03", read, {});
+  const [heading, controls, list] = section.children;
+  const [month, search, reset] = controls.children;
+  assert.equal(month.value, "2026-12");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.last_day, "2026-12-31");
+  calls[0].resolve([
+    { merchant: "마트", day: "2026-12-31", lines: [{name:"우유", amount:3000}, {name:"두부", amount:2000}] },
+    { merchant: "카페", day: "2026-12-01", lines: [{name:"차", amount:4000}] },
+  ]);
+  await previous;
+  await new Promise(setImmediate);
+  assert.equal(list.children.length, 2);
+  search.value = "두부";
+  search.oninput();
+  assert.equal(heading.children[1].textContent, "1건 · 5000원");
+  search.value = "카페";
+  search.oninput();
+  assert.equal(list.children[0].total, 4000);
+  month.value = "2024-02";
+  const late = month.onchange();
+  assert.equal(calls[1].body.last_day, "2024-02-29");
+  reset.onclick();
+  calls[1].resolve([]);
+  await late;
+  assert.equal(search.value, "");
+  assert.equal(list.children.length, 2);
+  assert.equal(calls.length, 2);
+});
