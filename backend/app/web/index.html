@@ -6,6 +6,7 @@
     <title>홈토리 · 새 채팅</title>
     <link rel="icon" href="/static/HouseMark.png" />
     <link rel="stylesheet" href="/static/site.css" />
+    <script src="/static/comparison.js" defer></script>
     <script src="/static/site.js" defer></script>
     <script src="/static/pantry.js" defer></script>
     <script src="/static/stock.js" defer></script>
@@ -83,11 +84,11 @@
         <section id="wallet">
           <div id="monthReport" aria-live="polite"></div>
           <div id="recentLedger" hidden>
+            <div id="ledger"></div>
             <p>이번 주 남은 식비</p>
             <strong id="left"></strong>
             <progress id="bar" aria-label="이번 주 식비 사용 비율"></progress>
             <div id="amounts"></div>
-            <div id="ledger"></div>
           </div>
         </section>
       </div>

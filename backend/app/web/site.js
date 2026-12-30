@@ -215,6 +215,7 @@ function resetChat() {
 }
 function changeAccount(session) {
   epoch++;
+  ledgerFilters = {};
   threadKey = null;
   photoCache.clear();
   $("#photoCredits").hidden = true;
@@ -485,7 +486,7 @@ function balanceText(limit, spent) {
   return amount < 0 ? won(-amount) + " 초과" : won(amount) + " 남음";
 }
 
-function monthReport(data) {
+function monthReport(data, readMonth) {
   const report = $("#monthReport");
   const date = (day) => day.slice(5).replace("-", ".");
   const heading = el("div");
@@ -522,8 +523,9 @@ function monthReport(data) {
     periods.append(card);
   }
   report.replaceChildren(heading, periods);
+  const comparison = spendingComparison(data, readMonth);
   if (!data.expenses.length) {
-    report.append(el("p", "이번 달에 등록한 지출이 없어요."));
+    report.append(el("p", "이번 달에 등록한 지출이 없어요."), comparison);
     return;
   }
   const categories = el("div");
@@ -542,8 +544,12 @@ function monthReport(data) {
     line.append(withIcon(el("span", category), categoryIcons[category] || "Wallet"), bar, el("b", won(amount)));
     categories.append(line);
   }
-  report.append(categories, withIcon(el("h3", "이번 달 결제 내역 · " + data.expenses.length + "건"), "Bag"));
-  for (const item of data.expenses) {
+  report.append(categories, comparison, withIcon(el("h3", "이번 달 결제 내역 · " + data.expenses.length + "건"), "Bag"));
+  appendPurchases(report, data.expenses);
+}
+
+function appendPurchases(report, expenses) {
+  for (const item of expenses) {
     const entry = el("div");
     entry.className = "purchase";
     const receipt = el("details");
@@ -551,7 +557,7 @@ function monthReport(data) {
     title.title = "품목별 금액 보기";
     const info = el("span");
     const description = [
-      date(item.day),
+      item.day.slice(5).replace("-", "."),
       item.fixed ? "고정지출" : "",
       item.lines.map((x) => x.name).join(", "),
     ].filter(Boolean).join(" · ");
@@ -569,6 +575,7 @@ function monthReport(data) {
   }
 }
 
+let ledgerFilters = {};
 async function loadMonth(id) {
   const report = $("#monthReport");
   $("#recentLedger").hidden = true;
@@ -576,7 +583,9 @@ async function loadMonth(id) {
   try {
     const month = auth ? await api("/web/expenses/month") : exampleMonth();
     if (id === version && month) {
-      monthReport(month);
+      const readMonth = expenseMonthReader();
+      monthReport(month, readMonth);
+      $("#ledger").replaceChildren(expenseHistory(month.end, readMonth, ledgerFilters));
       showBudget(month.recent);
       $("#recentLedger").hidden = false;
     }
@@ -622,14 +631,6 @@ function showBudget(data) {
     el("span", "지출 " + won(data.spent)),
     el("span", data.weekly == null ? "" : "예산 " + won(data.weekly)),
   );
-  $("#ledger").replaceChildren(
-    ...data.ledger.map((x) => household.expenseRow(x)),
-  );
-  if (!data.ledger.length)
-    $("#ledger").append(el("p", "기록된 지출이 없어요."));
-  const recent = el("details");
-  recent.append(el("summary", "최근 지출 내역 · 다른 달 포함"), ...$("#ledger").childNodes);
-  $("#ledger").replaceChildren(recent);
 }
 async function render() {
   current = Object.hasOwn(views, location.hash.slice(1))
@@ -662,6 +663,7 @@ async function render() {
   if (home) resizeQuestion();
   $("#alert").textContent = "";
   if (current === "money") return loadMonth(id);
+  ledgerFilters = {};
   if (auth && current === "season") return loadSeason(id);
   if (current !== "fridge" && current !== "calendar") return;
   try {
