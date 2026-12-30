@@ -70,11 +70,8 @@ struct HouseholdView: View {
     }
   }
   private func newChat() {
-    guard !model.busy, model.pending == nil else {
-      waiting = true
-      return
-    }
-    model.startConversation()
+    waiting = model.busy || model.pending != nil
+    if !waiting { model.startConversation() }
     open(keyboard: true)
   }
   private func open(_ text: String = "", _ mic: Bool = false, keyboard: Bool = false) {
@@ -161,12 +158,6 @@ struct HouseholdView: View {
         }
       }
     }.buttonStyle(.plain)
-      .alert("이전 요청을 처리 중이에요", isPresented: $waiting) {
-        if model.pending != nil && !model.busy {
-          Button("결과 확인") { Task { await model.recover() } }
-        }
-        Button("닫기", role: .cancel) {}
-      }
       .sheet(isPresented: $help) { HouseHelp() }
       .sheet(
         isPresented: $voiceEntry,
@@ -216,6 +207,7 @@ struct HouseholdView: View {
         isPresented: $chat,
         onDismiss: {
           menu = false
+          waiting = false
           if let action = afterChat {
             afterChat = nil
             navigate(action)
@@ -237,9 +229,24 @@ struct HouseholdView: View {
             }.disabled(model.busy || model.pending != nil).accessibilityLabel("새 채팅")
             MenuButton(action: openMenu).foregroundStyle(Color.apricot)
           }.padding(.trailing, 20)
-          ChatView(
-            model: model, settingsOpen: menu, initial: draft, listen: voice, keyboard: typing
-          ).id(model.conversationID)
+          if waiting {
+            VStack(spacing: 16) {
+              if model.busy {
+                ProgressView("이전 요청을 마치고 새 채팅을 열어요.")
+              } else if model.pending != nil {
+                Text(model.issue ?? "이전 요청 결과를 확인해 주세요.")
+                Button("결과 확인") { Task { await model.recover() } }
+                Button("조회 그만하고 새 채팅 시작") { model.dismissPending() }
+              }
+            }.padding().frame(maxWidth: .infinity, maxHeight: .infinity)
+              .onChange(of: !model.busy && model.pending == nil, initial: true) {
+                if !model.busy && model.pending == nil && chat { newChat() }
+              }
+          } else {
+            ChatView(
+              model: model, settingsOpen: menu, initial: draft, listen: voice, keyboard: typing
+            ).id(model.conversationID)
+          }
         }.accessibilityHidden(menu)
           .overlay(alignment: .trailing) { if menu { drawer } }.background(
             Color.paper.ignoresSafeArea()
@@ -267,10 +274,12 @@ struct HouseholdView: View {
       page = tab
     case .shared(let thread):
       Task {
+        waiting = false
         await model.loadRoom(thread)
         if model.signedIn { open() }
       }
     case .resume(let thread):
+      waiting = false
       model.resumeConversation(thread)
       open()
     case .newChat:
