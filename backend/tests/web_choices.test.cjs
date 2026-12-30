@@ -154,3 +154,31 @@ test("a delayed history response cannot restore a different account's conversati
   ctx.restoreThreads([{ thread: "old", question: "개인 질문" }], null, 2);
   assert.equal(vm.runInContext("threads.length", ctx), 0);
 });
+
+test("Tori opens on five consecutive taps and always starts with the greeting", () => {
+  const { ctx, get } = chat();
+  let now = 0;
+  ctx.performance = { now: () => now };
+  const story = get("#toriStory");
+  story.open = false;
+  story.showModal = () => { story.open = true; };
+  story.close = () => { story.open = false; };
+  const tap = get("#tori").onclick;
+  tap();
+  now += 1001;
+  for (let i = 0; i < 4; i++) tap();
+  assert.equal(story.open, false);
+  tap();
+  assert.equal(story.open, true);
+  assert.equal(get("#storyTeam").hidden, true);
+  get("#meetTeam").onclick();
+  assert.equal(get("#storyTeam").hidden, false);
+  get("#storyBack").onclick();
+  assert.equal(get("#storyIntro").hidden, false);
+  get("#meetTeam").onclick();
+  get("#storyDone").onclick();
+  assert.equal(story.open, false);
+  for (let i = 0; i < 5; i++) tap();
+  assert.equal(story.open, true);
+  assert.equal(get("#storyTeam").hidden, true);
+});

@@ -1041,3 +1041,31 @@ window.addEventListener("DOMContentLoaded", boot);
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
+
+{
+  const story = $("#toriStory");
+  const title = $("#storyTitle");
+  const greeting = title.textContent;
+  let taps = 0;
+  let previous = 0;
+  function showTeam(team) {
+    $("#storyIntro").hidden = team;
+    $("#storyTeam").hidden = !team;
+    title.textContent = team ? "나를 만든 친구들이야!" : greeting;
+    story.scrollTop = 0;
+    title.focus({ preventScroll: true });
+  }
+  $("#tori").onclick = () => {
+    const now = performance.now();
+    taps = now - previous <= 1000 ? taps + 1 : 1;
+    previous = now;
+    if (taps === 5) {
+      taps = 0;
+      story.showModal();
+      showTeam(false);
+    }
+  };
+  $("#meetTeam").onclick = () => showTeam(true);
+  $("#storyBack").onclick = () => showTeam(false);
+  $("#storyDone").onclick = () => story.close();
+}

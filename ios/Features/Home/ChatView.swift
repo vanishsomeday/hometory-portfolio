@@ -65,7 +65,7 @@ struct ChatView: View {
             LazyVStack(alignment: .leading, spacing: 18) {
               if model.conversation.isEmpty && model.outgoing == nil && !model.busy {
                 VStack(spacing: 12) {
-                  ToriPortrait()
+                  ToriPortrait().modifier(ToriStoryTrigger())
                   Text("안녕하세요, 토리예요!").font(.title3.bold())
                   Text("취향이나 집에 있는 도구를 알려 주세요.").foregroundStyle(Color.noteInk)
                 }.frame(maxWidth: .infinity).padding(.vertical, 24)

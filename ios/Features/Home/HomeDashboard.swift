@@ -48,8 +48,7 @@ struct HomeDashboard: View {
           if !type.isAccessibilitySize {
             Color.clear.frame(maxWidth: 166).aspectRatio(166 / 160, contentMode: .fit)
               .overlay { Image("Tori").resizable().scaledToFill().scaleEffect(1.34) }.clipped()
-              .accessibilityHidden(
-                true)
+              .modifier(ToriStoryTrigger())
           }
         }.padding(.leading, 20).padding(.trailing, 5).frame(minHeight: 160)
       }.padding(.bottom, 30).padding(.top, 4)
