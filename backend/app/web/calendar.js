@@ -39,7 +39,7 @@ const foodCalendar = (() => {
   let request = 0;
   const iso = (date) => date.toISOString().slice(0, 10);
   const pad = (n) => String(n).padStart(2, "0");
-  const levels = { urgent: "임박·경과", middle: "중간", early: "여유", check: "확인일" };
+  const levels = { urgent: "임박·경과", middle: "중간", early: "여유", check: "확인일", used: "사용 완료" };
   const priority = Object.keys(levels);
   let midnight;
 
@@ -72,23 +72,22 @@ const foodCalendar = (() => {
       return;
     }
     draw(stock, totals, "loading");
-    try {
-      const rows = await api("/expenses/period", {
-        first_day: first,
-        last_day: last < today ? last : today,
-      });
-      if (id !== request || !rows || current !== "calendar") return;
-      for (const record of rows) {
-        const amount = (record.lines || []).reduce((sum, line) => sum + line.amount, 0);
-        if (amount > 0) totals.set(record.day, (totals.get(record.day) || 0) + amount);
-      }
-      draw(stock, totals);
-    } catch {
-      if (id === request && current === "calendar") draw(stock, totals, "error");
+    const period = { first_day: first, last_day: last < today ? last : today };
+    const [expenses, history] = await Promise.allSettled([
+      api("/expenses/period", period), api("/web/calendar/used", period),
+    ]);
+    if (id !== request || current !== "calendar") return;
+    for (const record of expenses.value || []) {
+      const amount = (record.lines || []).reduce((sum, line) => sum + line.amount, 0);
+      if (amount > 0) totals.set(record.day, (totals.get(record.day) || 0) + amount);
     }
+    const missing = [];
+    if (!expenses.value) missing.push("지출");
+    if (!history.value) missing.push("사용 이력");
+    draw(stock, totals, missing.join("과 "), history.value || []);
   }
 
-  function draw(stock, totals, status) {
+  function draw(stock, totals, status, history = []) {
     const today = koreaDay();
     clearTimeout(midnight);
     const tomorrow = Date.parse(today + "T00:00:00+09:00") + 86400000;
@@ -104,6 +103,10 @@ const foodCalendar = (() => {
       if (!byDate.has(key)) byDate.set(key, []);
       byDate.get(key).push({ item, ...calendarTiming(item, today) });
     }
+    for (const item of history) {
+      if (!byDate.has(item.day)) byDate.set(item.day, []);
+      byDate.get(item.day).push({ item, level: "used", kind: "사용 완료", when: item.day });
+    }
     // Keep the first three dots in the same order as the full list below.
     for (const entries of byDate.values()) {
       entries.sort((a, b) => priority.indexOf(a.level) - priority.indexOf(b.level));
@@ -111,7 +114,7 @@ const foodCalendar = (() => {
     function choose(key) {
       const sameMonth = key.slice(0, 7) === selected.slice(0, 7);
       selected = key;
-      if (sameMonth) draw(stock, totals, status);
+      if (sameMonth) draw(stock, totals, status, history);
       else void load(stock);
       root.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
     }
@@ -171,6 +174,12 @@ const foodCalendar = (() => {
     details.append(title);
     if (!items.length) details.append(el("p", "이날 확인할 재료가 없어요."));
     for (const { item: x, kind, level, when } of items) {
+      if (level === "used") {
+        const line = row(x.name, "", levels.used, true);
+        line.dataset.level = level;
+        details.append(line);
+        continue;
+      }
       const line = row(x.name, "",
         x.unit === "보유분" ? "보유" : x.quantity + displayUnit(x), true);
       const info = line.querySelector("small");
@@ -190,8 +199,8 @@ const foodCalendar = (() => {
       details.append(line);
     }
     const names = new Set();
-    for (const { item: x } of items) {
-      if (selected < today || x.expiry_type === "check") continue;
+    for (const { item: x, level } of items) {
+      if (level === "used" || selected < today || x.expiry_type === "check") continue;
       if ([...names,x.name].join(", ").length <= 360) names.add(x.name);
     }
     if (names.size) details.append(withIcon(action("이 재료로 요리 추천받기", () => {
@@ -203,8 +212,8 @@ const foodCalendar = (() => {
     root.replaceChildren(toolbar, grid, legend, details);
     if (activeDay === selected)
       grid.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
-    if (status === "error") {
-      const warning = el("p", "지출을 불러오지 못했어요. ");
+    if (status && status !== "loading") {
+      const warning = el("p", status + " 조회에 실패했어요. ");
       warning.append(action("다시 시도", () => load(stock)));
       grid.after(warning);
     } else if (status === "loading") {

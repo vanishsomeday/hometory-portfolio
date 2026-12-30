@@ -77,3 +77,37 @@ def test_inspection_is_read_only(monkeypatch, kind):
         assert result.observation == "수전"
     else:
         assert result.items[0].quantity is None and result.items[0].kind == "add"
+
+
+def test_calendar_used_korea_midnight_and_remaining_stock():
+    import httpx
+
+    def read(request):
+        assert request.url.params["used.kind"] == "eq.use"
+        assert request.url.params["used.created_at"] == "gte.2025-09-01T00:00:00+09:00"
+        assert request.url.params["used.and"] == "(created_at.lt.2025-10-01T00:00:00+09:00)"
+
+        def lot(name, kind, qty, day):
+            return {
+                "ingredient_name": name,
+                "events": [
+                    dict(kind=kind, quantity_delta=qty, created_at=day + "T15:00:00Z"),
+                    dict(kind="in", quantity_delta=1, created_at="2025-08-29T01:00:00Z"),
+                ],
+            }
+
+        return httpx.Response(200, json=[
+            lot("두부", "use", -1, "2025-08-31"),
+            lot("계란", "use", -0.5, "2025-09-03"),
+            lot("감자", "discard", -1, "2025-09-04"),
+            lot("숙주", "use", -1, "2025-09-30"),
+        ])
+
+    async def run():
+        async with httpx.AsyncClient(base_url="https://test", transport=httpx.MockTransport(read)) as client:
+            period = w.Period(first_day="2025-09-01", last_day="2025-09-30")
+            assert await w.calendar_used(period, (None, client)) == [
+                {"day": "2025-09-01", "name": "두부"}
+            ]
+
+    asyncio.run(run())
