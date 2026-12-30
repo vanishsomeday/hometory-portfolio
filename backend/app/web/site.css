@@ -535,6 +535,8 @@ dialog::backdrop {
 #login button {
   background: #bd4512;
 }
+#login #makeDemo { background: transparent; color: #983810; border: 1px solid currentColor; }
+#demoResult p { font-size: 14px; }
 #error,
 #alert {
   color: #a63211;

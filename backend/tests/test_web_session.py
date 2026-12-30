@@ -77,3 +77,48 @@ def test_browser_expired_or_unavailable(monkeypatch, status):
             assert ("set-cookie" in r.headers) == (status == 401)
 
     asyncio.run(run())
+
+
+def test_demo_link(monkeypatch):
+    async def login(body):
+        return session.Session(
+            access_token="demo", refresh_token="private", expires_in=3600
+        )
+
+    monkeypatch.setattr(session, "login", login)
+    monkeypatch.setattr(web_session, "pending", {})
+    monkeypatch.setattr(web_session, "active", {})
+    monkeypatch.setattr(web_session, "monotonic", lambda: 0)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="https://test"
+        ) as c:
+            data = {"email": "demo@example.invalid", "password": "test"}
+            path = "/web/session/demo"
+            assert (await c.post(path + "-link", json=data)).status_code == 403
+            c.headers["X-Chagok-Web"] = "1"
+            r = await c.post(path + "-link", json=data)
+            assert set(r.json()) == {"code", "expires_in"} and not c.cookies
+            code = {"code": r.json()["code"]}
+            c.cookies.set(web_session.COOKIE, "existing")
+            assert (await c.post(path, json=code)).status_code == 409
+            c.cookies.clear()
+            r = await c.post(path, json=code)
+            assert r.json()["access_token"] == "demo"
+            assert (
+                "private" not in r.text
+                and "max-age" not in r.headers["set-cookie"].lower()
+            )
+            assert web_session.COOKIE not in c.cookies
+            assert (await c.post("/web/session/restore")).json() == r.json()
+            await c.post("/web/session/logout")
+            assert not c.cookies and not web_session.active
+            assert (await c.post(path, json=code)).status_code == 401
+            r = await c.post(path + "-link", json=data)
+            monkeypatch.setattr(web_session, "monotonic", lambda: 901)
+            assert (
+                await c.post(path, json={"code": r.json()["code"]})
+            ).status_code == 401
+
+    asyncio.run(run())
