@@ -379,21 +379,50 @@ async function logout(event) {
   }
 }
 $("#close").onclick = () => dialog.close();
+function resetLink() {
+  $("#demoResult").hidden = true;
+  $("#demoURL").value = "";
+  $("#copyDemo").textContent = "링크 복사";
+}
+$("#copyDemo").onclick = async () => {
+  const url = $("#demoURL");
+  url.select();
+  try {
+    await navigator.clipboard.writeText(url.value);
+    $("#copyDemo").textContent = "복사했어요";
+  } catch {
+    $("#error").textContent = "선택된 링크를 직접 복사해 주세요.";
+  }
+};
+$("#login").oninput = resetLink;
 dialog.onclose = () => {
+  resetLink();
   $("#password").value = "";
   $("#error").textContent = "";
 };
 $("#login").onsubmit = async (e) => {
   e.preventDefault();
   const button = $("#login button");
-  button.disabled = true;
+  const demo = e.submitter === $("#makeDemo");
+  resetLink();
+  button.disabled = $("#makeDemo").disabled = true;
   $("#close").disabled = true;
-  $("#error").textContent = "로그인 중…";
+  $("#error").textContent = demo ? "링크 만드는 중…" : "로그인 중…";
   try {
-    const session = await webSession("login", {
+    const session = await webSession(demo ? "demo-link" : "login", {
       email: $("#email").value.trim(),
       password: $("#password").value,
     });
+    if (demo) {
+      $("#password").value = "";
+      $("#demoURL").value = location.origin + "/#demo=" + session.code;
+      $("#demoNotice").textContent = Math.floor(session.expires_in / 60) +
+        "분 안에 시연할 컴퓨터의 시크릿 창에서 여세요. 링크를 연 사람은 이 계정의 데이터를 보고 수정할 수 있어요. 시연 후 로그아웃하세요.";
+      $("#demoResult").hidden = false;
+      $("#error").textContent = "";
+      $("#copyDemo").focus();
+      return;
+    }
     channel?.postMessage("login");
     const draft = $("#question").value;
     dialog.close();
@@ -405,7 +434,7 @@ $("#login").onsubmit = async (e) => {
     $("#error").textContent =
       e.status === 401 ? "이메일과 비밀번호를 확인해 주세요." : e.message;
   } finally {
-    $("#close").disabled = false;
+    $("#close").disabled = $("#makeDemo").disabled = false;
     button.disabled = false;
   }
 };
@@ -677,6 +706,12 @@ async function render() {
   }
 }
 window.addEventListener("hashchange", () => {
+  if (location.hash.startsWith("#demo=")) {
+    if (!auth) return location.reload();
+    history.replaceState(null, "", location.pathname + "#" + current);
+    $("#alert").textContent = "기존 로그인을 유지했어요. 시연 링크는 새 시크릿 창에서 열어 주세요.";
+    return;
+  }
   scrollTo(0, 0);
   render();
 });
@@ -1027,7 +1062,22 @@ dialog.oncancel = (e) => {
 async function boot() {
   const start = epoch;
   try {
-    const session = await webSession("restore");
+    const demo = location.hash.startsWith("#demo=");
+    const code = location.hash.slice(6);
+    if (demo) history.replaceState(null, "", location.pathname);
+    let session;
+    try {
+      session = demo ? await webSession("demo", { code }) : await webSession("restore");
+    } catch (error) {
+      if (!demo) throw error;
+      session = await webSession("restore");
+      if (start !== epoch) return;
+      changeAccount(session || null);
+      $("#alert").textContent = error.status === 409
+        ? "기존 로그인을 유지했어요. 시연 링크는 새 시크릿 창에서 열어 주세요."
+        : "시연 링크를 열 수 없어요. 새 링크를 만들거나 직접 로그인해 주세요.";
+      return;
+    }
     if (start === epoch) changeAccount(session || null);
   } catch (e) {
     if (start !== epoch) return;

@@ -122,6 +122,12 @@
         /></label>
         <p id="error" role="alert"></p>
         <button>로그인</button>
+        <button id="makeDemo" type="submit">다른 컴퓨터용 시연 링크 만들기</button>
+        <div id="demoResult" hidden>
+          <label>한 번만 열 수 있는 시연 링크<input id="demoURL" readonly /></label>
+          <p id="demoNotice"></p>
+          <button type="button" id="copyDemo">링크 복사</button>
+        </div>
       </form>
     </dialog>
     <dialog id="edit" aria-labelledby="editTitle">
