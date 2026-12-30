@@ -1176,6 +1176,22 @@ body:has(#drawer[open]) #reset { display: none; }
 }
 .budget-periods .weekly { --bar: var(--sub); }
 .budget-periods progress::-moz-progress-bar { background: var(--bar, var(--main)); }
+#panelContent .budget-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+#panelContent .budget-steps button {
+  min-height: 44px;
+  padding: 6px 2px;
+  font-size: 14px;
+  color: var(--accent);
+}
+#panelContent .budget-words {
+  color: var(--accent);
+  text-align: right;
+  font-size: 16px;
+}
 #panelContent output {
   background: var(--paper);
   border-radius: 10px;

@@ -1,4 +1,16 @@
 "use strict";
+function budgetInWords(amount) {
+  if (amount == null) return "미설정";
+  const parts = [];
+  const hundredMillions = Math.floor(amount / 100000000);
+  const tenThousands = Math.floor(amount / 10000) % 10000;
+  if (hundredMillions) parts.push(hundredMillions + "억");
+  if (tenThousands) parts.push(tenThousands.toLocaleString("ko-KR") + "만");
+  const rest = amount % 10000;
+  if (rest || !parts.length) parts.push(rest.toLocaleString("ko-KR"));
+  return parts.join(" ") + (amount && !rest ? " 원" : "원");
+}
+
 const household = (() => {
   const drawer = $("#drawer"),
     panel = $("#housePanel"),
@@ -441,19 +453,41 @@ const household = (() => {
       input.inputMode = "numeric";
       input.required = false;
       input.placeholder = "미설정";
+      const steps = el("div");
+      steps.className = "budget-steps";
+      steps.setAttribute("role", "group");
+      steps.setAttribute("aria-label", label + " 더하기");
+      const increments = [100000, 50000, 10000].map((delta) => {
+        const button = action("+" + budgetInWords(delta), () => {
+          const amount = calculate()[key] ?? 0;
+          if (button.disabled) return;
+          input.value = String(amount + delta);
+          calculate();
+        });
+        button.type = "button";
+        steps.append(button);
+        return { button, delta };
+      });
+      const words = el("strong");
+      words.className = "budget-words";
+      words.setAttribute("aria-live", "polite");
       const preview = el("output");
       preview.setAttribute("aria-live", "polite");
-      form.append(preview);
-      fields.push({ key, input, spent, preview });
+      form.append(steps, words, preview);
+      fields.push({ key, input, spent, preview, words, increments });
     }
     function calculate() {
       const values = { as_of: data.end };
-      for (const { key, input, spent, preview } of fields) {
+      for (const { key, input, spent, preview, words, increments } of fields) {
         const raw = input.value.trim();
         const valid = !raw || /^(?:[0-9]{1,9}|[0-9]{1,3}(?:,[0-9]{3}){1,2})$/.test(raw);
         const amount = raw ? Number(raw.replaceAll(",", "")) : null;
         const error = valid ? "" : "0부터 999,999,999까지 원 단위로 입력해 주세요.";
         input.setCustomValidity(error);
+        words.textContent = valid ? budgetInWords(amount) : "";
+        for (const { button, delta } of increments) {
+          button.disabled = !valid || (amount ?? 0) + delta > 999999999;
+        }
         preview.textContent = error || "지출 " + won(spent) + " · " + balanceText(amount, spent);
         preview.className = !valid || (amount != null && spent > amount) ? "over" : "";
         values[key] = amount;
@@ -469,7 +503,7 @@ const household = (() => {
     form.onsubmit = (event) => {
       event.preventDefault();
       const values = calculate();
-      if (form.reportValidity()) commit(form, "/web/budgets", values, () => {});
+      if (form.reportValidity()) commit(form, "/web/budgets", values, () => {}).then(calculate);
     };
     body.append(form);
   }

@@ -88,6 +88,7 @@ test("open history shares the full previous month and ignores stale filter resul
   await previous;
   await new Promise(setImmediate);
   assert.equal(list.children.length, 2);
+  assert.equal(heading.children[0].textContent, "지난 결제 내역");
   search.value = "두부";
   search.oninput();
   assert.equal(heading.children[1].textContent, "1건 · 5000원");
