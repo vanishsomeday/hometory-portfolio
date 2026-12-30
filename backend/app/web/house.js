@@ -124,7 +124,6 @@ const household = (() => {
     closeOverlay();
     panel.close();
     body.replaceChildren();
-    $("#drawerAccount span").textContent = session ? "로그아웃" : "로그인";
     showName();
     if (!session) return;
     const id = epoch;
@@ -252,6 +251,7 @@ const household = (() => {
       $("#editMenu").onclick = editMenu;
     }
     body.append(action("처음 안내 다시 보기", intro));
+    body.append(withIcon(action("고객센터", help), "MenuInfo"));
     if (auth) equipmentSettings();
     if (auth && profile) {
       const name = field(body, "홈에서 부를 이름", profile.name, "text", 16);
@@ -267,6 +267,7 @@ const household = (() => {
     } else {
       notice("계정 정보를 불러온 뒤 다시 열어 주세요.");
     }
+    if (auth) body.append(withIcon(action("로그아웃", logout), "MenuLogout"));
     const status = el("small", "서버 연결 확인 중…");
     body.append(status);
     function checkHealth() {
@@ -285,7 +286,7 @@ const household = (() => {
   }
   function help() {
     open("고객센터", "MenuInfo");
-    body.append(el("h3", "자주 묻는 질문"));
+    body.append(action("설정으로 돌아가기", settings), el("h3", "자주 묻는 질문"));
     for (const [question, answer] of [
       ["음성으로 재료를 추가하려면요?", "홈에서 음성 입력을 누르고 ‘우유 한 팩 샀어’처럼 말하세요. 입력한 문장을 보낸 뒤 품목과 수량을 확인하고 저장하세요."],
       ["마이크가 작동하지 않아요", "브라우저의 사이트 설정에서 홈토리의 마이크 권한을 확인하세요. 음성 인식을 지원하는 브라우저에서만 음성 입력이 보여요."],
@@ -694,7 +695,6 @@ const household = (() => {
     if (saving) e.preventDefault();
   };
   $("#settingsOpen").onclick = settings;
-  $("#helpOpen").onclick = help;
   $("#journalMenu").onclick = () => historyView();
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (Speech) {
