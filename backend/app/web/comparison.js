@@ -172,7 +172,7 @@ function expenseHistory(end, readMonth, filters) {
     filters.month = value === previous ? "" : value;
     filters.query = search.value;
     const [year, number] = value.split("-");
-    title.textContent = value === previous ? "지난달 결제 내역" : year + "년 " + Number(number) + "월 결제 내역";
+    title.textContent = value === previous ? "지난 결제 내역" : year + "년 " + Number(number) + "월 결제 내역";
     list.textContent = "결제 내역을 불러오고 있어요…";
     try {
       const result = await readMonth(value);
