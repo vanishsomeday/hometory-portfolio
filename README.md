@@ -2,6 +2,18 @@
 
 AI Team5의 1인 가구 생활 도우미입니다. 웹과 iPhone에서 홈토리를 열어 토리에게 냉장고 재료, 요리와 살림에 관해 물어보세요. 기존 계정으로 계속 이용할 수 있습니다.
 
+## 팀별 구현 기록
+
+[시연 버전](https://github.com/vanishsomeday/hometory-portfolio/tree/218395c69a6129a804df320a30416bc2ca3fed23)에서 웹과 iPhone 앱이 같은 계정의 냉장노트를 어떻게 사용하는지 확인할 수 있습니다. 작성자는 역할별 별칭으로 표시합니다.
+
+| 역할 | 구현 내용과 변경 기록 |
+| --- | --- |
+| App Developer | [iPhone 앱](ios/Features)과 [웹](backend/app/web)을 FastAPI에 연결했습니다. [계정별 대화 복원](https://github.com/vanishsomeday/hometory-portfolio/commit/5c4fbd0ad866d34ea07c0997556e2a62ff489de5)과 [재고 변경 확인](https://github.com/vanishsomeday/hometory-portfolio/commit/72341eac58d2d4db6c7e8d9fb816c6af4496b05a) 과정을 확인할 수 있습니다. |
+| Guide Editor | [조리 전 손 씻기 자료에 같은 뜻의 질문을 추가](https://github.com/vanishsomeday/hometory-portfolio/commit/565d899644289924a2b49a0da5fa4d7e1a20d182)해 표현이 달라도 근거를 찾도록 했습니다. |
+| Ingredient Editor | 식재료에 따라 [개](https://github.com/vanishsomeday/hometory-portfolio/commit/30b5683ad98f635d3ea0785f2c173b253c2aa5ec), [포기](https://github.com/vanishsomeday/hometory-portfolio/commit/f3d340048453ca7267149b6c8c61e8e337557e23), [송이](https://github.com/vanishsomeday/hometory-portfolio/commit/249037bd10ac22542d831d6c2dae8e079ff7526d), [마리](https://github.com/vanishsomeday/hometory-portfolio/commit/57dbac5af4525bbaeb8bf3d7d233cef3b91c0636), [캔](https://github.com/vanishsomeday/hometory-portfolio/commit/4b4756709332467c428a7a824bc4e49d64ee541b)을 구분해 기록하도록 단위를 보완했습니다. |
+
+## 홈토리 둘러보기
+
 웹 새 채팅이나 iPhone 홈·새 대화에서 홈토리 그림을 다섯 번 연속 눌러 보세요. 토리의 자기소개를 읽고 ‘친구들 만나기’를 누르면 만든 사람들을 만날 수 있어요.
 
 ## 토리의 대화 기억
