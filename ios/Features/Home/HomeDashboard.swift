@@ -5,7 +5,7 @@ struct HomeDashboard: View {
   let name: String
   let budget: Int?
   let spent: Int
-  let menu, notices: () -> Void
+  let settings, notices: () -> Void
   let select: (HomePlan.Task) -> Void
   let navigate: (HousePage) -> Void
   let send: (String) -> Void
@@ -32,9 +32,9 @@ struct HomeDashboard: View {
           Spacer()
           Button(action: notices) { Image(systemName: "bell").frame(width: 44, height: 44) }
             .accessibilityLabel("알림")
-          MenuButton(action: {
+          SettingsButton(action: {
             focused = false
-            menu()
+            settings()
           })
         }.font(.title2).foregroundStyle(.white).padding(.leading, 18).padding(.trailing, 11)
         HStack(alignment: .bottom, spacing: 0) {

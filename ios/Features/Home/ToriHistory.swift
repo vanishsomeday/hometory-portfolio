@@ -45,19 +45,7 @@ struct ToriHistory: View {
     } message: {
       Text("진행 중인 요청이나 기기의 저장 공간을 확인하고 다시 시도해 주세요.")
     }
-    HStack(spacing: 6) {
-      ForEach(["전체", "냉장고", "식사", "지출", "생활"], id: \.self) { label in
-        Button {
-          filter = label
-        } label: {
-          Text(label).font(.footnote).bold(filter == label).frame(
-            maxWidth: .infinity, minHeight: 40
-          )
-          .background(filter == label ? Color.apricot : .white, in: Capsule()).shadow(
-            color: .apricot.opacity(0.16), radius: 4, y: 2)
-        }
-      }
-    }
+    HistoryFilters(filter: $filter)
     if filtered.isEmpty { Button("아직 대화가 없어요. 토리에게 물어보기") { open() }.font(.subheadline) }
     ForEach(grouped.keys.sorted(by: >), id: \.self) { day in
       let entries = grouped[day] ?? []
@@ -144,6 +132,134 @@ struct LogDetail: View {
         }.padding(20)
       }.background(Color.paper).navigationTitle("토리로그").navigationBarTitleDisplayMode(.inline)
         .toolbar { Button("닫기") { dismiss() } }
+    }
+  }
+}
+
+struct HistorySheet: View {
+  @ObservedObject var model: ChatModel
+  let newChat: () -> Void
+  let stock: () -> Void
+  @Environment(\.dismiss) private var dismiss
+  @State private var local = false
+  @State private var filter = "전체"
+  @State private var detail: ChatModel.Turn?
+  @State private var rows = [ChatModel.HistoryPage.Row]()
+  @State private var before: UUID?
+  @State private var loading = false
+  @State private var failed = false
+  @State private var removal: ChatModel.HistoryPage.Row?
+  @State private var deleteFailed = false
+  @State private var showingStock = false
+
+  private func load() async {
+    guard !loading else { return }
+    loading = true
+    defer { loading = false }
+    do {
+      let page = try await model.historyPage(before: before)
+      rows.append(contentsOf: page.turns.reversed())
+      before = page.before
+      failed = false
+    } catch { failed = true }
+  }
+
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        LazyVStack(alignment: .leading, spacing: 14) {
+          Picker("기록 위치", selection: $local) {
+            Text("계정").tag(false)
+            Text("이 기기").tag(true)
+          }.pickerStyle(.segmented)
+          if local {
+            ToriHistory(model: model, detail: $detail, filter: $filter) {
+              dismiss()
+              newChat()
+            }
+          } else {
+            accountLog
+          }
+        }.padding(16)
+      }.background(Color.paper).navigationTitle("토리로그").navigationBarTitleDisplayMode(.inline)
+        .toolbar { Button("닫기") { dismiss() } }
+        .task { await load() }
+        .sheet(item: $detail, onDismiss: {
+          if showingStock { stock() }
+        }) { turn in
+          LogDetail(model: model, turn: turn) {
+            showingStock = true
+            detail = nil
+          }
+        }
+        .alert("대화방 전체를 삭제할까요?", isPresented: Binding(
+          get: { removal != nil }, set: { if !$0 { removal = nil } }
+        ), presenting: removal) { row in
+          Button("취소", role: .cancel) {}
+          Button("대화방 삭제", role: .destructive) {
+            Task {
+              do {
+                try await model.removeRoom(row.thread)
+                rows = []
+                before = nil
+                await load()
+              } catch { deleteFailed = true }
+            }
+          }
+        } message: { row in
+          Text("‘\(row.title ?? row.question)’ 방의 모든 문답이 웹 계정과 이 기기에서 삭제돼요. 되돌릴 수 없어요. 재고와 지출은 남아요.")
+        }
+        .alert("삭제 결과를 확인하지 못했어요", isPresented: $deleteFailed) {
+          Button("다시 불러오기") { rows = []; before = nil; Task { await load() } }
+        }
+    }
+    .interactiveDismissDisabled(model.busy)
+  }
+
+  @ViewBuilder private var accountLog: some View {
+    HistoryFilters(filter: $filter)
+    Text("웹과 공유하는 최근 대화방 100개의 기록이에요.").font(.footnote).foregroundStyle(.secondary)
+    let entries = rows.filter { filter == "전체" || $0.category == filter }
+    ForEach(entries, id: \.request_id) { row in
+      DisclosureGroup {
+        VStack(alignment: .leading, spacing: 10) {
+          Text(row.card.message).textSelection(.enabled)
+          ForEach(row.card.options.indices, id: \.self) { i in
+            Text(row.card.options[i].label)
+          }
+          Button("대화방 전체 삭제", role: .destructive) { removal = row }
+            .frame(minHeight: 44).disabled(!model.canDeleteHistory || loading)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
+      } label: {
+        Text(row.category + " · " + row.question).font(.body.weight(.medium)).frame(minHeight: 44)
+      }
+      Divider()
+    }
+    if loading { ProgressView() }
+    else if failed || before != nil {
+      Button(failed ? "대화를 다시 불러오기" : "이전 문답 더 보기") { Task { await load() } }
+        .frame(minHeight: 44).disabled(model.busy)
+    } else if entries.isEmpty {
+      Text("아직 이 주제로 나눈 이야기가 없어요.").foregroundStyle(.secondary)
+    }
+  }
+}
+
+private struct HistoryFilters: View {
+  @Binding var filter: String
+  var body: some View {
+    HStack(spacing: 6) {
+      ForEach(["전체", "냉장고", "식사", "지출", "생활"], id: \.self) { label in
+        Button {
+          filter = label
+        } label: {
+          Text(label).font(.footnote).bold(filter == label).frame(
+            maxWidth: .infinity, minHeight: 40
+          )
+          .background(filter == label ? Color.apricot : .white, in: Capsule()).shadow(
+            color: .apricot.opacity(0.16), radius: 4, y: 2)
+        }
+      }
     }
   }
 }

@@ -7,6 +7,7 @@ struct JournalSmoke {
     let restoredPage = try JSONDecoder().decode(ChatModel.HistoryPage.self, from: Data(page.utf8))
     let row = restoredPage.turns[0]
     precondition(row.turn.selected == 1 && row.turn.archived == true && row.turn.threadID == row.thread)
+    precondition(row.category == "생활")
     let profile = EquipmentSettings.Profile(facts: ["오븐": "있음", "취향": "담백한 맛"],
       groups: ["주방": ["오븐", "전기밥솥"]], limit: 24)
     let edit = try JSONSerialization.jsonObject(with: profile.change("오븐", "")) as! [String: Any]
@@ -30,6 +31,10 @@ struct JournalSmoke {
     precondition(model.turns[1].selected == 0 && model.turns[2].selected == nil)
     model.startConversation()
     precondition(model.conversation.isEmpty)
+    let blank = model.conversationID
+    model.startConversation()
+    precondition(model.conversationID != blank && model.conversation.isEmpty)
+    precondition(model.currentRoom == nil && model.recentChats.count == 2)
     let root = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent(
       UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

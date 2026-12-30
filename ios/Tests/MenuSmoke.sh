@@ -7,6 +7,7 @@ trap 'rm -f "$d/Drawer.swift" "$d/menu"; rmdir "$d"' EXIT
 sed -n '1,/^struct HouseHelp:/{ /^struct HouseHelp:/!p; }' Features/Home/HouseDrawer.swift > "$d/Drawer.swift"
 sed -n '/^extension HousePage {/,/^}/p' Features/Home/HouseDrawer.swift >> "$d/Drawer.swift"
 sed -n '/^enum HousePage:/,/^}/p' Features/Home/HouseStyle.swift >> "$d/Drawer.swift"
+sed -n '/^struct HouseTabs:/,/^}/p' Features/Home/HouseStyle.swift >> "$d/Drawer.swift"
 cat >> "$d/Drawer.swift" <<'SWIFT'
 @MainActor class ChatModel: ObservableObject {
   struct Room: Identifiable { let thread: UUID; var id: UUID { thread }; let title: String }
@@ -52,6 +53,24 @@ cat >> "$d/Drawer.swift" <<'SWIFT'
   for y: CGFloat in [172,229,283,337,391,445,808,858,908] { click(72,y) }
   print("Menu taps",results)
   if results != ["새 채팅"] + model.menuOrder.map({$0.menuTitle}) + ["고객센터","설정","로그아웃"] { exit(1) }
+  var starts = 0
+  var page = HousePage.home
+  let tabs = HouseTabs(page: Binding(get: { page }, set: { page = $0 })) { starts += 1 }
+  let bar = NSHostingView(rootView: tabs.buttonStyle(.plain).frame(width: 390, height: 88))
+  window.contentView = bar
+  window.setContentSize(NSSize(width: 390, height: 88))
+  bar.layoutSubtreeIfNeeded()
+  RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+  for x: CGFloat in [40, 40, 118, 40] {
+    for kind in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      window.sendEvent(NSEvent.mouseEvent(with: kind, location: NSPoint(x: x, y: 40),
+        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)!)
+      RunLoop.main.run(until: Date().addingTimeInterval(0.035))
+    }
+  }
+  print("New chat taps", starts, "return page", page)
+  precondition(starts == 3 && page == .stock)
  }
 }
 SWIFT

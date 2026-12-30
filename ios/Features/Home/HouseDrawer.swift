@@ -10,6 +10,15 @@ struct MenuButton: View {
   }
 }
 
+struct SettingsButton: View {
+  let action: () -> Void
+  var body: some View {
+    Button(action: action) {
+      Image(systemName: "gearshape").font(.title2).frame(width: 44, height: 44)
+    }.accessibilityLabel("설정")
+  }
+}
+
 enum DrawerAction {
   case page(HousePage)
   case resume(UUID), shared(UUID)
@@ -72,9 +81,9 @@ struct HouseDrawer: View {
     } label: {
       HStack(spacing: 9) {
         Image(icon).resizable().scaledToFit().frame(width: size, height: size)
-          .foregroundStyle(destructive ? Color.apricot : .black)
+          .foregroundStyle(destructive ? Color.red : .black)
           .frame(width: 24)
-        Text(title).foregroundStyle(destructive ? Color.apricot : Color.clickButton)
+        Text(title).foregroundStyle(destructive ? Color.red : Color.clickButton)
       }.frame(maxWidth: .infinity, minHeight: bottom ? 50 : 54, alignment: .leading)
         .contentShape(Rectangle())
     }.disabled(destructive && busy)

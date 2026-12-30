@@ -29,6 +29,7 @@ begin
   assert exists(select from public.web_turns() where request_id=recipe and selected='덮밥');
   perform set_config('request.jwt.claims',jsonb_build_object('sub',current_setting('test.b'),'app_metadata',jsonb_build_object('team5',true))::text,true);
   assert not exists(select from public.web_turns() where thread=t);
+  assert public.remove_web_thread(t); -- another account must not lose its records
   assert not public.save_web_turn(t,r,null,null,'두 번째');
   begin
     perform public.save_web_turn(t,gen_random_uuid(),'다른 계정',c,null);
@@ -75,6 +76,11 @@ begin
   assert (select count(*) from public.messages where conversation_id=t)=204;
   assert not exists(select from public.messages where conversation_id=oldest);
   assert exists(select from public.jobs where request_key=r and result is null and error_code='history_removed');
+  assert public.remove_web_thread(t);
+  assert public.remove_web_thread(t); -- retry after a lost response
+  assert not exists(select from public.messages where conversation_id=t);
+  assert not exists(select from public.conversations where id=t);
+  assert (select count(*) from public.web_threads())=99;
   assert exists(select from public.memories where memory_key='test_tools' and value->>'오븐'='있음');
   perform set_config('request.jwt.claims',jsonb_build_object('sub',current_setting('test.a'),'app_metadata',jsonb_build_object('team5',true))::text,true);
   assert (select count(*) from public.web_threads())=1;

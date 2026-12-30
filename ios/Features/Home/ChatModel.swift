@@ -94,6 +94,15 @@ final class ChatModel: ObservableObject {
       let question: String
       let card: Card
       let selected: String?
+      let title: String?
+      var category: String {
+        switch card.type {
+        case "inventory", "confirmation", "checklist": "냉장고"
+        case "meal_selection", "recipe": "식사"
+        case "budget", "receipt": "지출"
+        default: "생활"
+        }
+      }
       var turn: Turn {
         Turn(id: request_id, question: question, reply: card,
              selected: card.options.firstIndex { $0.label == selected },
@@ -120,6 +129,30 @@ final class ChatModel: ObservableObject {
       if epoch == accountEpoch && !Task.isCancelled { historyError = "최근 대화를 불러오지 못했어요." }
     }
   }
+  func historyPage(before cursor: UUID?) async throws -> HistoryPage {
+    let epoch = accountEpoch
+    let query = cursor.map { [URLQueryItem(name: "before", value: $0.uuidString)] } ?? []
+    let page: HistoryPage = try await api.json("web/history", token: token(), payload: nil, query: query)
+    guard epoch == accountEpoch, !Task.isCancelled else { throw CancellationError() }
+    return page
+  }
+
+  func removeRoom(_ thread: UUID) async throws {
+    guard canDeleteHistory else { throw APIError.invalid }
+    let epoch = accountEpoch
+    let ids = Set(turns.filter { $0.threadID == thread }.map(\.id))
+    let active = currentRoom == thread
+    busy = true
+    defer { if epoch == accountEpoch { busy = false } }
+    let body = try JSONEncoder().encode(["thread": thread])
+    let removed: Bool = try await food("web/history/remove", body)
+    guard removed, epoch == accountEpoch else { throw APIError.invalid }
+    rooms.removeAll { $0.thread == thread }
+    busy = false
+    if active { startConversation() }
+    if !ids.isEmpty { try deleteHistory(ids) }
+  }
+
   func loadRoom(_ thread: UUID, older: Bool = false) async {
     guard !busy, pending == nil, !older || (currentRoom == thread && before != nil) else { return }
     let epoch = accountEpoch, view = conversationID

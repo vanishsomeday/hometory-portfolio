@@ -33,29 +33,17 @@ enum HousePage: String, CaseIterable, Identifiable {
 
 struct HouseTabs: View {
   @Binding var page: HousePage
+  let newChat: () -> Void
   var body: some View {
     HStack(spacing: 0) {
-      ForEach([HousePage.log, .stock, .home, .wallet, .calendar]) { tab in
-        Button {
-          page = tab
-        } label: {
-          VStack(spacing: 6) {
-            if tab == .home {
-              Image(systemName: tab == page ? "house.fill" : "house").font(.system(size: 20)).frame(
-                width: 21, height: 21)
-            } else {
-              Image(
-                tab == page && tab == .log
-                  ? "ActiveChat" : tab == page && tab == .stock ? "ActiveFridge" : tab.icon
-              )
-              .resizable().scaledToFit().frame(width: 21, height: 21)
-            }
-            Text(tab == .home ? "홈" : tab == .calendar ? "캘린더" : tab.rawValue).font(
-              .system(size: 13, weight: .medium)
-            )
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-          }.frame(maxWidth: .infinity, minHeight: 60).contentShape(Rectangle())
+      Button(action: newChat) {
+        tabLabel("새 채팅", icon: "DiaryChat")
+      }
+      ForEach([HousePage.stock, .home, .wallet, .calendar]) { tab in
+        Button { page = tab } label: {
+          tabLabel(tab == .home ? "홈" : tab.rawValue,
+                   icon: tab == page && tab == .stock ? "ActiveFridge" : tab.icon,
+                   home: tab == .home)
         }.foregroundStyle(tab == page ? Color.apricot : Color.primary).accessibilityAddTraits(
           tab == page ? .isSelected : [])
       }
@@ -64,6 +52,18 @@ struct HouseTabs: View {
         UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30).fill(.white)
           .ignoresSafeArea(edges: .bottom).shadow(color: .apricot.opacity(0.17), radius: 10, y: -4)
       }
+  }
+
+  private func tabLabel(_ title: String, icon: String, home: Bool = false) -> some View {
+    VStack(spacing: 6) {
+      if home {
+        Image(systemName: page == .home ? "house.fill" : "house")
+          .font(.system(size: 20)).frame(width: 21, height: 21)
+      } else {
+        Image(icon).resizable().scaledToFit().frame(width: 21, height: 21)
+      }
+      Text(title).font(.system(size: 13, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+    }.frame(maxWidth: .infinity, minHeight: 60).contentShape(Rectangle())
   }
 }
 
@@ -81,14 +81,16 @@ struct ToriPortrait: View {
 
 struct Tutorial: View {
   let ask: (String, Bool) -> Void
+  let settings: () -> Void
   let done: () -> Void
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       HStack(alignment: .top) {
         Text("홈토리와 함께\n첫 살림 시작해볼까요?").font(.system(size: 26, weight: .bold))
         Spacer()
-        MenuButton(action: done).foregroundStyle(Color.apricot)
+        SettingsButton(action: settings).foregroundStyle(Color.apricot)
       }
+      Button("홈으로 이동", action: done).font(.subheadline.bold()).frame(minHeight: 44)
       Spacer(minLength: 10)
       VStack(spacing: 12) {
         ToriPortrait()
