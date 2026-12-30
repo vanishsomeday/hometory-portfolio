@@ -199,8 +199,13 @@ const household = (() => {
     }
     function render({ facts, groups, limit }) {
       const names = new Set(Object.values(groups).flat());
-      const hidden = new Set(["냄비", "찜기", "프라이팬", "가스레인지", "전기레인지", "인덕션"]);
-      const ranges = ["쿡탑", "가스레인지", "전기레인지", "인덕션"];
+      const variants = {
+        쿡탑: ["가스레인지", "전기레인지", "인덕션"],
+        세탁기: ["드럼세탁기", "통돌이세탁기"],
+        밥솥: ["전기밥솥"],
+      };
+      const hidden = new Set(["냄비", "찜기", "프라이팬", ...Object.values(variants).flat()]);
+      const keys = name => [name, ...(variants[name] || [])];
       const other = Object.entries(facts).filter(([key]) => !names.has(key));
       const draft = new Map();
       const scroll = area.scrollTop;
@@ -209,7 +214,7 @@ const household = (() => {
         let count = Object.keys(facts).length;
         for (const [name, state] of draft) {
           // Check every legacy type together so another device's edit cannot be lost.
-          for (const key of name === "쿡탑" ? ranges : [name]) {
+          for (const key of keys(name)) {
             const previous = facts[key] || null;
             const next = key === name ? state : null;
             changes.push({ name: key, previous, state: next });
@@ -231,9 +236,8 @@ const household = (() => {
         area.append(el("h3", label), grid);
         for (const name of groups[label]) {
           if (hidden.has(name)) continue;
-          const previous = name === "쿡탑"
-            ? ranges.some(key => facts[key] === "있음") ? "있음" : facts[name] || null
-            : facts[name] || null;
+          const states = keys(name).map(key => facts[key]);
+          const previous = states.includes("있음") ? "있음" : states.includes("없음") ? "없음" : null;
           let value = previous;
           const title = name === "쿡탑" ? "가스레인지·전기레인지·인덕션" : name;
           const tile = action(title, () => {

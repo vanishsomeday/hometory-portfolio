@@ -1427,6 +1427,9 @@ body:has(#drawer[open]) #reset { display: none; }
 #panelContent button.sign-out { color: #b42318; background: #fff2ef; }
 #panelContent .equipment {
   min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   max-height: clamp(150px, 90dvh - 310px, 520px);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1434,17 +1437,17 @@ body:has(#drawer[open]) #reset { display: none; }
 }
 #panelContent button.equipment-save { background: var(--main); min-height: 44px; }
 #panelContent button.equipment-save:disabled { background: #eeeae6; color: var(--muted); opacity: 1; cursor: default; }
-.equipment h3 { font-size: 16px; margin: 20px 0 10px; }
+.equipment h3 { font-size: 15px; margin: 14px 0 8px; }
 .equipment h3:first-child { margin-top: 0; }
 .equipment p { margin: 0; overflow-wrap: anywhere; }
 .equipment-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(104px, 100%), 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fit, minmax(min(86px, 100%), 1fr));
+  gap: 6px;
 }
 #panelContent .equipment-grid button {
-  min-height: 54px;
-  padding: 10px 4px;
+  min-height: 44px;
+  padding: 7px 3px;
   color: var(--muted);
   background: #f7f7f7;
   border: 1px solid var(--rule);
@@ -1460,7 +1463,7 @@ body:has(#drawer[open]) #reset { display: none; }
 }
 #panelContent .equipment details { margin: 16px 0 0; padding: 0; }
 #panelContent .equipment details button { margin: 6px 6px 0 0; font-size: 13px; }
-.equipment-grid .range-tile { grid-column: 1 / -1; }
+.equipment-grid .range-tile { grid-column: 1 / -1; order: 1; }
 .equipment-grid button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 
 #tori:active { transform: scale(0.95); }
